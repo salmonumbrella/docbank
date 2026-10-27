@@ -1032,6 +1032,7 @@ func IsCanonicalUUIDv4(value string) bool {
 type SearchOptions struct {
 	PDFFilter      string
 	SourcePresent  bool
+	SkipMissLog    bool
 	Fuzzy          bool
 	TagID          string
 	MIMEType       string
@@ -1096,6 +1097,9 @@ func (c *Connection) SearchWithOptions(
 	if opts.SourcePresent {
 		params.SourcePresent = new(true)
 	}
+	if opts.SkipMissLog {
+		params.SkipMissLog = new(true)
+	}
 	params.Q = new(query)
 	params.Limit = new(int64(limit))
 	if opts.Fuzzy {
@@ -1121,6 +1125,9 @@ func (c *Connection) SearchWithOptions(
 		return out, err
 	}
 	out = *apiResponse
+	if !validMissLogID(out.MissLogID) || (out.MissLogID != "" && (opts.SkipMissLog || len(out.Hits) != 0)) {
+		return api.SearchReport{}, errors.New("search response returned an invalid miss log receipt")
+	}
 	directoryMatches := out.UnderNodeID == opts.UnderNodeID
 	if opts.UnderPath != "" {
 		directoryMatches = out.UnderNodeID > 0

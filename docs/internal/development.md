@@ -261,6 +261,12 @@ file. If `main` already records that version, preserve its record, remove your
 old record, bump `currentStorageSchemaVersion`, rerun the test against the
 combined layout, and add the new record.
 
+The private `miss_log_records` table is local state. Keep it outside the metadata
+JSONL registry, portable bundles, imports, and federation. Existing released
+layouts predate it, so their upgrades create an empty table. A cutover from a
+released layout that contains private local state must preserve it separately
+from public metadata, as it does for local operation state.
+
 Keep the record after release; the unreleased-version test then skips it.
 
 Every release's storage schema version belongs in

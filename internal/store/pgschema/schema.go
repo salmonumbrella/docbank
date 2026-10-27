@@ -303,5 +303,36 @@ func readIdentity(ctx context.Context, tx *sql.Tx, c Config) (schemaIdentity, er
 	if count != 1 || singleton != 1 || installed.id == uuid.Nil() || installed.id[6]>>4 != 4 || installed.id[8]>>6 != 2 {
 		return schemaIdentity{}, errors.New("postgres metadata has no valid vault identity")
 	}
+	if err := validateMissLogTable(ctx, tx, c); err != nil {
+		return schemaIdentity{}, err
+	}
 	return installed, nil
+}
+
+func validateMissLogTable(ctx context.Context, tx *sql.Tx, c Config) error {
+	var relation int64
+	var owner, kind, persistence string
+	err := tx.QueryRowContext(ctx, `SELECT c.oid, pg_get_userbyid(c.relowner), c.relkind, c.relpersistence
+		FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+		WHERE n.nspname=$1 AND c.relname='miss_log_records'`, c.Schema).Scan(&relation, &owner, &kind, &persistence)
+	if err != nil {
+		return fmt.Errorf("read postgres miss log table: %w", err)
+	}
+	if owner != c.SchemaOwner || kind != "r" || persistence != "p" {
+		return errors.New("postgres miss log must be a permanent table owned by the setup role")
+	}
+	var columns, keys int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pg_attribute WHERE attrelid=$1 AND attnum>0 AND NOT attisdropped
+		AND attnotnull AND atttypid='text'::regtype AND attname IN ('id','created_at','receipt')`, relation).Scan(&columns); err != nil {
+		return err
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM pg_constraint c
+		JOIN pg_attribute a ON a.attrelid=c.conrelid AND c.conkey=ARRAY[a.attnum]
+		WHERE c.conrelid=$1 AND c.convalidated AND NOT c.condeferrable AND c.contype='p' AND a.attname='id'`, relation).Scan(&keys); err != nil {
+		return err
+	}
+	if columns != 3 || keys != 1 {
+		return errors.New("postgres miss log has an unsupported table layout")
+	}
+	return nil
 }

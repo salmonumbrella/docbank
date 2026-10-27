@@ -24,6 +24,7 @@ import (
 	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/hostedvault"
 	"go.kenn.io/docbank/internal/jobs"
+	"go.kenn.io/docbank/internal/misslog"
 	"go.kenn.io/docbank/internal/processing"
 	"go.kenn.io/docbank/internal/store"
 	"go.kenn.io/docbank/internal/telemetry"
@@ -62,6 +63,7 @@ type Deps struct {
 	LocalText             *processing.LocalTextSetup
 	Faces                 *processing.FaceSetup
 	FaceDownloadBytes     func(context.Context) (int64, error)
+	MissLog               *misslog.Service
 	Store                 *store.Store
 	Blobs                 *blob.Store
 	VaultRoot             string // live vault root; backup restore must remain disjoint
@@ -204,8 +206,15 @@ func NewServer(d Deps) *Server {
 	if d.StartedAt.IsZero() {
 		d.StartedAt = time.Now()
 	}
+	if d.Gate == nil {
+		d.Gate = NewOperationGate()
+	}
+	if d.MissLog == nil {
+		d.MissLog = misslog.New(d.Store, d.Cfg.MissLog, d.Logger, d.Gate.MutateContext, d.Gate.TryMutateContext)
+	}
 	mux := http.NewServeMux()
 	cfg := newHumaConfig()
+	cfg.Transformers = append(cfg.Transformers, sanitizeMissLogErrorResponse)
 	// Every /api/v1 operation sits behind authMiddleware; the document-level
 	// security requirement tells generated clients that credentials are
 	// mandatory (either header form works, see the middleware).
@@ -236,9 +245,6 @@ func NewServer(d Deps) *Server {
 		s.termReports = store.NewReportCache(time.Now, s.reportBudget)
 	}
 	g := d.Gate
-	if g == nil {
-		g = NewOperationGate()
-	}
 	s.webSessions = newWebSessionRegistry(func(owner string) {
 		if d.Exports != nil {
 			d.Exports.CancelOwner(owner)
@@ -271,6 +277,7 @@ func NewServer(d Deps) *Server {
 
 	s.webSessions.login = newWebLoginPolicy(d)
 
+	registerMissLogRoutes(humaAPI, d, g)
 	registerReadRoutes(humaAPI, d) // Task 5 (stat-by-id lands in this task)
 	registerCollectionRoutes(humaAPI, d, g)
 	registerPeopleRebuildRoutes(humaAPI, d, g)

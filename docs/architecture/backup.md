@@ -143,6 +143,9 @@ records. When a vector source cannot be rebuilt locally, restore records that
 missing coverage instead of calling an external provider. Restore grants
 physical authority only after content has been verified and published.
 
+Private [search miss records](../configuration.md#private-search-miss-log) are
+local state and never enter snapshot metadata or a restored vault.
+
 Import targets must be fresh current-schema databases. A malformed or
 referentially incomplete stream leaves the target unchanged.
 

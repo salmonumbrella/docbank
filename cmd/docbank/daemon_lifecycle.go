@@ -189,6 +189,7 @@ daemon was running.`,
 func init() {
 	daemonRestartCmd.Flags().BoolVar(&daemonRestartOpenWeb, "open-web", false, "open the web application after restarting")
 	_ = daemonRestartCmd.Flags().MarkHidden("open-web")
+	daemonRunCmd.Flags().BoolVar(&daemonMissLog, "miss-log", false, "record private empty searches for this daemon run")
 	daemonStatusCmd.Flags().BoolVar(&daemonStatusJSON, "json", false, "print JSON to stdout")
 	daemonCmd.AddCommand(daemonRunCmd, daemonStartCmd, daemonStatusCmd, daemonStopCmd, daemonRestartCmd)
 	rootCmd.AddCommand(daemonCmd)

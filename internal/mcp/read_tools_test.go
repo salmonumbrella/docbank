@@ -460,11 +460,14 @@ func TestSearchReadRejectsResultsOutsideResolvedFence(t *testing.T) {
 
 func TestSearchReadScopedEmptySearchSkipsVaultInfo(t *testing.T) {
 	for _, test := range []struct {
-		name, query, profile string
-		rerank               bool
+		name, query, profile, wantCode string
+		wantError, rerank              bool
 	}{
 		{name: "valid empty result", query: "synthetic", profile: "local"},
 		{name: "reranked empty result", query: "synthetic", profile: "local", rerank: true},
+		{name: "whitespace query", query: "   ", profile: "local", wantCode: "processing_failed", wantError: true},
+		{name: "unconfigured profile", query: "synthetic", profile: "missing",
+			wantCode: "processing_profile_unavailable", wantError: true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			searchCalls := 0
@@ -486,7 +489,19 @@ func TestSearchReadScopedEmptySearchSkipsVaultInfo(t *testing.T) {
 					assert.True(t, body.Scope.Filters.SourcePresent)
 					assert.Empty(t, body.Fence)
 					assert.Equal(t, test.rerank, body.Rerank)
-					report := api.DocumentSearchReport{RequestedMode: "lexical", ActualMode: "lexical",
+					if test.wantError {
+						status := http.StatusInternalServerError
+						if test.wantCode == "processing_profile_unavailable" {
+							status = http.StatusUnprocessableEntity
+						}
+						response.Header().Set("Content-Type", "application/problem+json")
+						response.WriteHeader(status)
+						writeDaemonJSON(t, response, map[string]any{
+							"status": status, "title": "Request failed", "code": test.wantCode,
+						})
+						return
+					}
+					report := api.DocumentSearchReport{MissLogID: strings.Repeat("a", 48), RequestedMode: "lexical", ActualMode: "lexical",
 						Coverage:     api.DocumentSearchCoverage{State: "unknown"},
 						Degradations: []string{}, Results: []api.DocumentSearchResult{}}
 					if test.rerank {
@@ -508,9 +523,18 @@ func TestSearchReadScopedEmptySearchSkipsVaultInfo(t *testing.T) {
 			})
 			assert.Equal(t, 1, searchCalls)
 			assert.Zero(t, infoCalls)
+			if test.wantError {
+				require.Error(t, err)
+				facts, ok := daemonProblemFacts(err)
+				require.True(t, ok)
+				assert.Equal(t, test.wantCode, facts.Code)
+				assert.Nil(t, result)
+				return
+			}
 			require.NoError(t, err)
 			output := structuredMap(t, result.StructuredContent)
 			assert.Equal(t, []any{}, output["results"])
+			assert.Equal(t, strings.Repeat("a", 48), output["miss_log_id"])
 			assert.NotContains(t, output, "vault_id")
 			assert.NotContains(t, output, "fence")
 			assert.NotContains(t, output, "fence_fingerprint")
