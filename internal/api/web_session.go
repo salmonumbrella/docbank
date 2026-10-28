@@ -310,6 +310,9 @@ func webSessionRequestAllowed(r *http.Request) bool {
 		return r.Method == http.MethodGet && err == nil &&
 			(len(values) == 0 || len(values) == 1 && len(values["source_id"]) == 1 && invalid == nil)
 	}
+	if r.URL.Path == "/api/v1/miss-log" {
+		return r.Method == http.MethodPost && r.URL.RawQuery == ""
+	}
 	if strings.HasPrefix(r.URL.Path, "/api/v1/redaction/") {
 		return redactionBrowserRequestAllowed(r)
 	}
