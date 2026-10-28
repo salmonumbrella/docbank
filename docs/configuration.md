@@ -1860,7 +1860,8 @@ no results, including searches with no documents in scope and web searches with
 advanced syntax or filters. The daemon stores these receipts. Name and folder
 matches count as results. Errors, refreshes, Run again, re-freezes, reranking
 requests, and in-document finds create no record. Photo smart sets without query
-text, bare search API calls, and embedded library calls create no record.
+text. Hidden photo searches, bare search API calls, and embedded library calls
+create no record.
 
 Receipts preserve the query, time, vault, requested and actual search modes,
 profile, search options, fence fingerprint or live filters, coverage,
