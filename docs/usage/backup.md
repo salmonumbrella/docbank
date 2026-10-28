@@ -261,16 +261,16 @@ a binary predating that coverage format. Older binaries refuse publication
 with a statistics mismatch, and the manifest's physical reader version does
 not express this application requirement.
 
-Coverage excludes browser sessions, hidden unlock sessions, transient storage
-operations, checkout destination bindings, and rebuildable search indexes,
-photo timelines, quality signals, `photo_technical_metadata`, vector indexes,
-and pending photo suggestion text. Suggestion dismissals and accepted-field
-decisions are backed up but not counted in coverage, and restore describes the
-undecided fields again after fresh consent. Hidden passcodes, lockout
-decisions, ingest provenance, saved-query runs, and term-report history remain
-included. The trashed-photo count includes any asset with at least one trashed
-managed file, even when another member remains live. Restored checkouts stay
-unbound until you explicitly rebind them.
+Coverage excludes the private search miss log, browser sessions, hidden unlock
+sessions, transient storage operations, checkout destination bindings, and
+rebuildable search indexes, photo timelines, quality signals,
+`photo_technical_metadata`, vector indexes, and pending photo suggestion text.
+Suggestion dismissals and accepted-field decisions are backed up but not counted
+in coverage, and restore describes the undecided fields again after fresh
+consent. Hidden passcodes, lockout decisions, ingest provenance, saved-query
+runs, and term-report history remain included. The trashed-photo count includes
+any asset with at least one trashed managed file, even when another member
+remains live. Restored checkouts stay unbound until you explicitly rebind them.
 
 ## Remove recovery points and reclaim storage
 

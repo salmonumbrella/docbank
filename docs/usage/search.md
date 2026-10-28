@@ -68,6 +68,8 @@ and coverage reflect this final check. This revalidation runs for both
 automatic and explicit semantic or hybrid searches, even when expansion and
 reranking are disabled.
 
+Empty submitted searches can be kept in the opt-in [private search miss log](../configuration.md#private-search-miss-log). Receipts stay out of backups and portable bundles. In-document finds and explicit `--source-version` searches create no record.
+
 ## Choose exact versions and a profile
 
 Explicit processing search searches only the source set you name, using
