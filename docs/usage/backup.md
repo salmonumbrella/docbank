@@ -261,10 +261,11 @@ a binary predating that coverage format. Older binaries refuse publication
 with a statistics mismatch, and the manifest's physical reader version does
 not express this application requirement.
 
-Coverage excludes the private search miss log, browser sessions, hidden unlock
-sessions, transient storage operations, checkout destination bindings, and
-rebuildable search indexes, photo timelines, quality signals,
-`photo_technical_metadata`, vector indexes, and pending photo suggestion text.
+The private search miss log stays out of backups and coverage counts. Coverage
+excludes browser sessions, hidden unlock sessions, transient storage operations,
+checkout destination bindings, and rebuildable search indexes, photo timelines,
+quality signals, `photo_technical_metadata`, vector indexes, and pending photo
+suggestion text.
 Suggestion dismissals and accepted-field decisions are backed up but not counted
 in coverage, and restore describes the undecided fields again after fresh
 consent. Hidden passcodes, lockout decisions, ingest provenance, saved-query
