@@ -1876,11 +1876,11 @@ the daemon. These operations require the master API credential. List responses
 use `Cache-Control: no-store`. Browser sessions and MCP have no history
 management tools. Management remains available when recording is disabled. Lists
 exclude records older than `retention_days`, including on idle daemons. Enabled
-startup and writes prune records by age and count. Disabled startup preserves
-existing rows.
+startup and writes prune records by age and count. Disabling recording preserves
+existing rows and keeps them visible.
 
 The log is excluded from anonymous telemetry, logical backups, portable bundle
-metadata, imports, and federation. A restored vault has no miss records.
+metadata, imports, and federation. Backups carry no miss records; a restore target keeps its own.
 Filesystem snapshots, raw database copies, and retained SQLite upgrade recovery
 databases can contain them. Deleting records is not secure erasure: database
 free pages, WAL files, snapshots, and external backups can retain old bytes.

@@ -144,7 +144,7 @@ missing coverage instead of calling an external provider. Restore grants
 physical authority only after content has been verified and published.
 
 Private [search miss records](../configuration.md#private-search-miss-log) are
-local state and never enter snapshot metadata or a restored vault.
+local state excluded from snapshot metadata. A restore target keeps its own miss records.
 
 Import targets must be fresh current-schema databases. A malformed or
 referentially incomplete stream leaves the target unchanged.
