@@ -207,7 +207,7 @@ func answerQuestion(ctx context.Context, session answerReadSession, raw []byte) 
 			return response{}, err
 		}
 		run := func(profile, binding, mode string) (api.DocumentSearchReport, error) {
-			return searchResolvedDocuments(ctx, c, api.DocumentSearchRequest{Query: input.Question, Mode: mode, Profile: profile, BindingID: binding, Limit: input.Limit, Rerank: input.Rerank, ContentFirst: true, Fence: api.DocumentSourceFence{VaultUID: fence.Fence.VaultUID, ContentVersionIDs: fence.Fence.ContentVersionIDs}})
+			return searchResolvedDocuments(ctx, c, api.DocumentSearchRequest{Query: input.Question, Mode: mode, Profile: profile, BindingID: binding, Limit: input.Limit, Rerank: input.Rerank, ContentFirst: true, Fence: api.DocumentSearchFence{VaultUID: fence.Fence.VaultUID, ContentVersionIDs: fence.Fence.ContentVersionIDs}})
 		}
 		attempt, err := tryProfileSearch(ctx, profiles, selected, candidates, func(code string) bool {
 			return input.Profile == "" && daemonconn.BindingSearchFailure(code)
