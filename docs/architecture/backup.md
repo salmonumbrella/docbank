@@ -144,7 +144,7 @@ missing coverage instead of calling an external provider. Restore grants
 physical authority only after content has been verified and published.
 
 Private [search miss records](../configuration.md#private-search-miss-log) are
-local state excluded from snapshot metadata. An overwrite restore replaces the database, so the target's own miss records are discarded.
+files in `miss-log/`, excluded from backups. An overwrite restore leaves the target's own miss records in place. Filesystem snapshots and copies of the vault directory can retain them.
 
 Import targets must be fresh current-schema databases. A malformed or
 referentially incomplete stream leaves the target unchanged.
