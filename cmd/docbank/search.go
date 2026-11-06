@@ -235,6 +235,7 @@ var searchCmd = &cobra.Command{
 					}
 					if automatic.report != nil || automatic.receipt.Query != "" {
 						receipt = automatic.receipt
+						receipt.Truncated = receipt.Truncated || rep.Truncated
 					}
 					c.RecordMiss(cmd.Context(), receipt)
 				}
