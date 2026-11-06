@@ -1871,6 +1871,7 @@ and source ID lists. The request body is capped at 64 KiB. Larger requests are r
 writes wait at most 100 ms for mutation admission and storage. A failed write leaves
 the search available and logs a fixed diagnostic.
 
+<<<<<<< HEAD
 Use `docbank miss-log list`, `delete <id>`, or `purge` to manage records through
 the daemon. These operations require the master API credential. List responses
 use `Cache-Control: no-store`. Browser sessions and MCP have no history
@@ -1878,6 +1879,9 @@ management tools. Management remains available when recording is disabled. Lists
 exclude records older than `retention_days`, including on idle daemons. Enabled
 startup and writes prune records by age and count. Disabling recording preserves
 existing rows and keeps them visible.
+=======
+Use `docbank miss-log list`, `delete <id>`, or `purge` to manage records through the daemon. These operations require the master API credential. List responses use `Cache-Control: no-store`. Browser sessions and MCP have no history management tools. Management remains available when recording is disabled. Lists exclude records older than `retention_days`, including on idle daemons. Startup and writes prune records by age and count. Disabling recording stops new receipts; existing receipts remain subject to retention and record limits.
+>>>>>>> d6dff050b (fix(miss-log): keep published receipts managed and bounded)
 
 The log is excluded from anonymous telemetry, logical backups, portable bundle
 metadata, imports, and federation. Backups carry no miss records, and an overwrite restore discards the target's own.
