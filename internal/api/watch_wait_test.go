@@ -102,6 +102,7 @@ func TestWaitWatchedSourceValidatesInputAndUnknownWatch(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &result))
 	require.Equal(t, "timeout", result.Outcome)
 	require.False(t, result.Recorded)
+	require.NotContains(t, body, `"node_id"`)
 	require.NotContains(t, body, `"size"`)
 	require.NotContains(t, body, `"is_current"`)
 }
@@ -154,6 +155,7 @@ func TestWaitWatchedSourceReportsChangedAtDeadline(t *testing.T) {
 		require.Equal(t, http.StatusOK, responseValue.status, responseValue.body)
 		require.NoError(t, json.Unmarshal([]byte(responseValue.body), &got))
 		require.Equal(t, "source_changed", got.Outcome)
+		require.NotContains(t, responseValue.body, `"node_id"`)
 		require.Equal(t, testHash("different"), got.AcceptedSHA256)
 	})
 }
@@ -201,6 +203,7 @@ func TestWaitWatchedSourceReportsNewAbsence(t *testing.T) {
 		require.Equal(t, http.StatusOK, responseValue.status, responseValue.body)
 		require.NoError(t, json.Unmarshal([]byte(responseValue.body), &got))
 		require.Equal(t, "source_missing", got.Outcome)
+		require.NotContains(t, responseValue.body, `"node_id"`)
 	})
 }
 

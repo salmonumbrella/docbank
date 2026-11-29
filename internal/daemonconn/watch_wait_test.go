@@ -25,6 +25,7 @@ func TestWaitWatchedSourceValidatesReceipt(t *testing.T) {
 		{"wrong watch", func(r *api.WatchedSourceWait) { r.Watch = "other" }, true},
 		{"wrong ref", func(r *api.WatchedSourceWait) { r.SourceRef = "other" }, true},
 		{"wrong expected hash", func(r *api.WatchedSourceWait) { r.ExpectedSHA256 = strings.Repeat("b", 64) }, true},
+		{"missing node", func(r *api.WatchedSourceWait) { r.NodeID = 0 }, true},
 		{"wrong version", func(r *api.WatchedSourceWait) { r.ContentVersionID = "invalid" }, true},
 		{"missing size", func(r *api.WatchedSourceWait) { r.Size = nil }, true},
 		{"missing current", func(r *api.WatchedSourceWait) { r.IsCurrent = nil }, true},

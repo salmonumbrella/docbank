@@ -1598,7 +1598,7 @@ type WatchedSourceWait struct {
 	Recorded         bool                   `json:"recorded"`
 	AcceptedSHA256   string                 `json:"accepted_sha256,omitempty"`
 	AbsentSince      string                 `json:"absent_since,omitempty"`
-	NodeID           int64                  `json:"node_id,omitempty"`
+	NodeID           int64                  `json:"node_id,omitzero"`
 	ContentVersionID string                 `json:"content_version_id,omitempty"`
 	SHA256           string                 `json:"sha256,omitempty"`
 	Size             *int64                 `json:"size,omitempty"`
