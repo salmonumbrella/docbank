@@ -38,10 +38,6 @@ function readPins(storage: StorageRead, vaultID: string): string[] | null | unde
   }
 }
 
-export function loadPins(storage: StorageRead, vaultID: string): string[] {
-  return readPins(storage, vaultID) ?? [];
-}
-
 export function savePins(storage: StorageWrite, vaultID: string, ids: string[]): boolean {
   const value = normalized(ids);
   if (!isTagHotkeyVaultID(vaultID) || !value) return false;

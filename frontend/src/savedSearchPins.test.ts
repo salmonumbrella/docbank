@@ -1,33 +1,39 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import {
-  loadPins,
-  savePins,
-  savedSearchPinsKey,
-  SavedSearchPins,
-} from "./savedSearchPins.svelte.js";
+import { savePins, savedSearchPinsKey, SavedSearchPins } from "./savedSearchPins.svelte.js";
 
 const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const id = "11111111-1111-4111-8111-111111111111";
 const id2 = "22222222-2222-4222-8222-222222222222";
+const canonical =
+  '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+const record = (queryID = id, name = "Test", revision = 1) => ({
+  id: queryID,
+  name,
+  description: "",
+  kind: "query",
+  payload: JSON.parse(canonical),
+  revision,
+  fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+});
+const stored = (vaultID = vault): string[] =>
+  JSON.parse(localStorage.getItem(savedSearchPinsKey(vaultID)) ?? '{"ids":[]}').ids;
 
 afterEach(() => {
   localStorage.clear();
   vi.restoreAllMocks();
 });
 
-it("stores only ordered, unique IDs under each vault and rejects malformed envelopes", () => {
+it("stores only ordered, unique IDs under each vault and reports blocked writes", () => {
   expect(savePins(localStorage, vault, [id, id2, id])).toBe(true);
   expect(JSON.parse(localStorage.getItem(savedSearchPinsKey(vault))!)).toEqual({
     version: 1,
     ids: [id, id2],
   });
-  expect(loadPins(localStorage, other)).toEqual([]);
-  localStorage.setItem(
-    savedSearchPinsKey(vault),
-    JSON.stringify({ version: 1, ids: [id], extra: true }),
-  );
-  expect(loadPins(localStorage, vault)).toEqual([]);
+  expect(stored(other)).toEqual([]);
   expect(
     savePins(
       {
@@ -51,7 +57,7 @@ it("resolves pins by ID, removes deleted definitions, and keeps transient failur
   const pins = new SavedSearchPins(vi.fn());
   await pins.load("session", vault);
   expect(pins.ids).toEqual([id2]);
-  expect(loadPins(localStorage, vault)).toEqual([id2]);
+  expect(stored()).toEqual([id2]);
   expect(pins.error).toBeTruthy();
   pins.dispose();
 });
@@ -76,7 +82,7 @@ it("drops a load that finishes after the vault changes", async () => {
   expect(pins.ids).toEqual([]);
   expect(pins.error).toBe("");
   expect(failure).not.toHaveBeenCalled();
-  expect(loadPins(localStorage, vault)).toEqual([id]);
+  expect(stored()).toEqual([id]);
   pins.dispose();
 });
 
@@ -95,25 +101,12 @@ it("limits pins without modifying storage and reports current authentication fai
   expect(failure).toHaveBeenCalled();
   expect(guarded.ids).toEqual(ids);
   expect(guarded.toggle({ id: id2, kind: "query" } as never, true)).toBe("full");
-  expect(loadPins(localStorage, vault)).toEqual(ids);
+  expect(stored()).toEqual(ids);
   guarded.dispose();
 });
 
 it("does not restore a deleted pin when an older load finishes", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   savePins(localStorage, vault, [id]);
   let finish!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch")
@@ -133,7 +126,7 @@ it("does not restore a deleted pin when an older load finishes", async () => {
   await loading;
   expect(pins.ids).toEqual([]);
   expect(pins.items).toEqual([]);
-  expect(loadPins(localStorage, vault)).toEqual([]);
+  expect(stored()).toEqual([]);
   pins.dispose();
 });
 
@@ -145,9 +138,9 @@ it("merges pin and unpin actions from two tabs with the latest stored IDs", asyn
   await second.load("session", vault);
   first.toggle({ id, kind: "query" } as never, true);
   second.toggle({ id: id2, kind: "query" } as never, true);
-  expect(loadPins(localStorage, vault)).toEqual([id, id2]);
+  expect(stored()).toEqual([id, id2]);
   first.toggle({ id, kind: "query" } as never, false);
-  expect(loadPins(localStorage, vault)).toEqual([id2]);
+  expect(stored()).toEqual([id2]);
   first.dispose();
   second.dispose();
 });
@@ -177,7 +170,7 @@ it.each(["load", "open"])(
     savePins(localStorage, vault, [id, added]);
     finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
     await pending;
-    expect(loadPins(localStorage, vault)).toEqual([added]);
+    expect(stored()).toEqual([added]);
     pins.dispose();
   },
 );
@@ -188,10 +181,10 @@ it("honors the displayed action when another tab already made the same change", 
   await pins.load("session", vault);
   savePins(localStorage, vault, [id]);
   expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("ok");
-  expect(loadPins(localStorage, vault)).toEqual([id]);
+  expect(stored()).toEqual([id]);
   savePins(localStorage, vault, []);
   expect(pins.toggle({ id, kind: "query" } as never, false)).toBe("ok");
-  expect(loadPins(localStorage, vault)).toEqual([]);
+  expect(stored()).toEqual([]);
   pins.dispose();
 });
 
@@ -205,7 +198,7 @@ it("refreshes another tab after a storage event and checks the latest cap", asyn
   );
   savePins(localStorage, vault, ids);
   expect(pins.toggle({ id: id2, kind: "query" } as never, true)).toBe("full");
-  expect(loadPins(localStorage, vault)).toEqual(ids);
+  expect(stored()).toEqual(ids);
   savePins(localStorage, vault, [id]);
   window.dispatchEvent(new StorageEvent("storage", { key: savedSearchPinsKey(vault) }));
   expect(pins.ids).toEqual([id]);
@@ -213,20 +206,7 @@ it("refreshes another tab after a storage event and checks the latest cap", asyn
 });
 
 it("opens a pin after an unrelated list refresh completes", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   const receipt = () => new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } });
   savePins(localStorage, vault, [id]);
   let finish!: (response: Response) => void;
@@ -301,20 +281,7 @@ it.each(["unpin", "vault", "session"])(
 );
 
 it("shows and opens a resolved pin while another definition is still pending", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   savePins(localStorage, vault, [id2, id]);
   let finish!: (response: Response) => void;
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
@@ -334,20 +301,7 @@ it("shows and opens a resolved pin while another definition is still pending", a
 });
 
 it("rechecks an opening definition after a refresh observes a newer revision", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   const receipt = (revision: number) =>
     new Response(
       JSON.stringify({ ...saved, name: revision === 2 ? "Updated" : "Test", revision }),
@@ -396,20 +350,7 @@ it.each(['{"version":2,"ids":["future"]}', '{"version":1,"ids":[],"extra":true}'
 );
 
 it("keeps known pins and offers retry when a same-vault preference read fails, then recovers", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   savePins(localStorage, vault, [id]);
   vi.spyOn(globalThis, "fetch").mockImplementation(
     async () => new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } }),
@@ -431,20 +372,7 @@ it("keeps known pins and offers retry when a same-vault preference read fails, t
 });
 
 it("bounds freshness retries and fails instead of opening an older definition", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Test",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record();
   const receipt = (revision: number) =>
     new Response(JSON.stringify({ ...saved, revision }), { headers: { ETag: `"${revision}"` } });
   savePins(localStorage, vault, [id]);
@@ -483,20 +411,7 @@ it("does not prune an unsupported envelope that appears while opening a pin", as
 });
 
 it("updates the visible label from a newly opened definition", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Before",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record(id, "Before");
   const receipt = (name: string, revision: number) =>
     new Response(JSON.stringify({ ...saved, name, revision }), {
       headers: { ETag: `"${revision}"` },
@@ -513,31 +428,19 @@ it("updates the visible label from a newly opened definition", async () => {
 });
 
 it("reports an incompatible envelope on startup and does not overwrite it", async () => {
-  const raw = '{"version":2,"ids":[]}';
-  localStorage.setItem(savedSearchPinsKey(vault), raw);
-  const pins = new SavedSearchPins(vi.fn());
-  await pins.load("session", vault);
-  expect(pins.error).toMatch(/incompatible/i);
-  expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("incompatible");
-  expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
-  pins.dispose();
+  for (const raw of ['{"version":2,"ids":[]}', `{"version":1,"ids":["${id}"],"extra":true}`]) {
+    localStorage.setItem(savedSearchPinsKey(vault), raw);
+    const pins = new SavedSearchPins(vi.fn());
+    await pins.load("session", vault);
+    expect(pins.error).toMatch(/incompatible/i);
+    expect(pins.ids).toEqual([]);
+    expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("incompatible");
+    expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
+    pins.dispose();
+  }
 });
 
 it("keeps a newer opened revision when an older refresh arrives and publishes other pins", async () => {
-  const { createHash } = await import("node:crypto");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const record = (queryID: string, name: string, revision: number) => ({
-    id: queryID,
-    name,
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  });
   const receipt = (queryID: string, name: string, revision: number) =>
     new Response(JSON.stringify(record(queryID, name, revision)), {
       headers: { ETag: `"${revision}"` },
@@ -578,21 +481,8 @@ it("keeps a newer opened revision when an older refresh arrives and publishes ot
 });
 
 it("lets the definition coordinator finish while shortcut refresh continues independently", async () => {
-  const { createHash } = await import("node:crypto");
   const { refreshDefinitionViews } = await import("./savedQueries.js");
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const saved = {
-    id,
-    name: "Refreshed",
-    description: "",
-    kind: "query",
-    payload: JSON.parse(canonical),
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
+  const saved = record(id, "Refreshed");
   const receipt = (name = "Refreshed") =>
     new Response(JSON.stringify({ ...saved, name }), { headers: { ETag: '"1"' } });
   savePins(localStorage, vault, [id]);

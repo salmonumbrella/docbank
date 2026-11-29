@@ -3947,26 +3947,18 @@
     const session = webSession;
     const vault = vaultID;
     const view = generation;
+    const current = () =>
+      request === pinActivation &&
+      session === webSession &&
+      vault === vaultID &&
+      view === generation;
     try {
       const saved = await pins.open(id);
-      if (
-        request !== pinActivation ||
-        session !== webSession ||
-        vault !== vaultID ||
-        view !== generation
-      )
-        return;
-      if (saved === null) return;
+      if (!current() || saved === null) return;
       if (saved?.kind === "query") runSavedQuery(saved.payload);
       else showToast(`${name} was deleted, so its shortcut was removed.`);
     } catch (cause) {
-      if (
-        request === pinActivation &&
-        session === webSession &&
-        vault === vaultID &&
-        view === generation
-      )
-        handleFailure(cause);
+      if (current()) handleFailure(cause);
     }
   }
 
