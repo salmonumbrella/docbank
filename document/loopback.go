@@ -5,12 +5,13 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // LiteralLoopbackOrigin accepts only an explicit HTTP loopback address and port.
 func LiteralLoopbackOrigin(raw string) (string, netip.Addr, bool) {
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "http" || u.Host == "" || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+	if err != nil || u.Scheme != "http" || u.Host == "" || u.User != nil || u.Opaque != "" || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.Contains(raw, "#") {
 		return "", netip.Addr{}, false
 	}
 	addr, err := netip.ParseAddr(u.Hostname())
