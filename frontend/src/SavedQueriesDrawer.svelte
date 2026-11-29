@@ -407,14 +407,15 @@
                         !pins.vaultID ||
                         (!pinned && pins.ids.length >= PIN_LIMIT)}
                       onclick={() => {
+                        // Toggling updates `pinned`, so word the notice from the state before it.
+                        const message = pinned
+                          ? `Unpinned ${item.name} from the sidebar.`
+                          : `Pinned ${item.name} to the sidebar.`;
                         failure = "";
                         notice = "";
                         if (!pins.toggle(item))
                           failure = "This browser blocked saving sidebar shortcuts.";
-                        else
-                          notice = pinned
-                            ? `Unpinned ${item.name}.`
-                            : `Pinned ${item.name} to the sidebar.`;
+                        else notice = message;
                       }}
                     >
                       {#if pinned}<PinOffIcon size="14" />{:else}<PinIcon size="14" />{/if}

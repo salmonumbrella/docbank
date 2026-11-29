@@ -57,7 +57,9 @@ can open Library at `/photos`, the album index at `/photos/albums`, People at
 In the Documents sidebar, choose **All files**, **Searches**, **Productions**
 (when sets exist), **Imports**, or **Trash**. Searches, Productions, Imports,
 and Trash open full pages at `/searches`, `/productions`, `/imports`, and
-`/trash`. Browser Back and Forward keep you on the right page. Reloading also
+`/trash`. Searches you pin appear by name under **Searches**; see
+[Pin a search to the sidebar](#pin-a-search-to-the-sidebar). Browser Back and
+Forward keep you on the right page. Reloading also
 keeps the page when you sign in with an API key, while `docbank web` starts at
 the root. Under **Export**, you can choose **Download files…** or
 **Bates-numbered PDFs…**. **System** groups **Disk use**, **Running now**,
@@ -577,6 +579,30 @@ discards the kept query draft.
 ![A named query retaining its complete expression, filters, and sort](https://docbank.ai/assets/generated/web-saved-queries.png)
 
 ![A reusable highlight set with literal terms and colors](https://docbank.ai/assets/generated/web-highlight-sets.png)
+
+### Pin a search to the sidebar
+
+Choose the pin button beside a saved search, in **Searches** or in the
+**Advanced → Save…** drawer, to add its name under **Searches** in the
+Documents sidebar. Choosing the name there does the same as **Run**: Docbank
+reads the search's current definition and creates a new result set from
+current documents. For example, tag signed documents `signed`, save a search
+that filters on that tag as "Signed contracts", and pin it to reach those
+documents in one click. Choose the pin button again to unpin. Highlight lists
+cannot be pinned, and you can pin up to 10 searches.
+
+- Renaming a search renames its shortcut. Editing it changes what the shortcut
+  runs.
+- Deleting a search removes its shortcut. If the search was deleted elsewhere,
+  choosing the shortcut removes it and tells you why. A new search with the
+  same name is not pinned.
+- Pins belong to one vault, so another vault served from the same browser
+  origin shows its own pins.
+- Pins are kept in this browser and contain only saved-search IDs, never query
+  text or results. Like tag shortcuts, they last for the current daemon run:
+  reloading or opening `docbank web` again keeps them, while a daemon restart
+  creates a fresh browser origin without them. With a fixed `api_port` and
+  `public_origin`, the origin stays the same and pins survive restarts.
 
 ## Move a node to recoverable trash
 

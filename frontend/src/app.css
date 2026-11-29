@@ -210,6 +210,8 @@ body .app-shell .search-controls .kit-button--outline.kit-button--neutral {
 
 .nav-group {
   display: grid;
+  /* Long shortcut and album names truncate instead of widening the sidebar. */
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
 }
 

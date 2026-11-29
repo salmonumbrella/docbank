@@ -114,6 +114,30 @@ test("saved queries and literal highlight management", async ({ page }) => {
     await expect(
       drawer.getByRole("button", { name: "Rename Proposal terms", exact: true }),
     ).toHaveCount(0);
+
+    // A pinned search follows its rename and truncates inside the sidebar.
+    await drawer.getByRole("button", { name: "Pin Proposal review to sidebar" }).click();
+    await expect(
+      drawer.getByText("Pinned Proposal review to the sidebar.", { exact: true }),
+    ).toBeVisible();
+    const longName = "Proposal review for every regional office awaiting a counter-signature";
+    await drawer.getByRole("button", { name: "Rename Proposal review", exact: true }).click();
+    await drawer.getByLabel("Definition name").fill(longName);
+    await drawer.getByRole("button", { name: "Save changes", exact: true }).click();
+    const nav = page.getByRole("navigation", { name: "Docbank navigation" });
+    const shortcut = nav.getByRole("button", { name: `Run saved search ${longName}` });
+    await expect(shortcut).toBeVisible();
+    const navBox = (await nav.boundingBox())!;
+    const shortcutBox = (await shortcut.boundingBox())!;
+    expect(shortcutBox.x + shortcutBox.width).toBeLessThanOrEqual(navBox.x + navBox.width);
+    expect(
+      await shortcut
+        .locator(".nav-subitem-name")
+        .evaluate((name) => name.scrollWidth > name.clientWidth),
+    ).toBe(true);
+    await drawer.getByRole("button", { name: `Delete ${longName}`, exact: true }).click();
+    await drawer.getByRole("button", { name: "Confirm deletion" }).click();
+    await expect(shortcut).toHaveCount(0);
     await page.getByRole("button", { name: "All files", exact: true }).click();
     await page.getByRole("button", { name: "Lock web session" }).click();
     await expect(page.getByText("Open your Docbank", { exact: true })).toBeVisible();

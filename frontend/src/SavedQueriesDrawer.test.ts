@@ -291,6 +291,9 @@ it("pins a saved search without executing or changing its definition", async () 
       .getByRole("button", { name: "Unpin Review PDFs from sidebar" })
       .getAttribute("aria-pressed"),
   ).toBe("true");
+  expect(screen.getByRole("status").textContent).toBe("Pinned Review PDFs to the sidebar.");
+  await fireEvent.click(screen.getByRole("button", { name: "Unpin Review PDFs from sidebar" }));
+  expect(screen.getByRole("status").textContent).toBe("Unpinned Review PDFs from the sidebar.");
   expect(onopenquery).not.toHaveBeenCalled();
   pins.dispose();
   localStorage.clear();
