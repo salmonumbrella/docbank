@@ -478,7 +478,9 @@ func TestVaultIdentityAllowsBrowserSessionAndRequiresAuthentication(t *testing.T
 	ts, s := newTestServer(t, nil)
 	resp, body := do(t, ts, http.MethodPost, "/api/daemon/web-session", nil, nil)
 	require.Equal(t, http.StatusCreated, resp.StatusCode, body)
-	var session struct{ Token string `json:"token"` }
+	var session struct {
+		Token string `json:"token"`
+	}
 	require.NoError(t, json.Unmarshal([]byte(body), &session))
 	webHeaders := map[string]string{"X-Api-Key": "", api.WebSessionHeader: session.Token}
 
