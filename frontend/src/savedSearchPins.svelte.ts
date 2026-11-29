@@ -14,10 +14,16 @@ function normalized(value: unknown): string[] | undefined {
   return ids.length <= PIN_LIMIT ? ids : undefined;
 }
 
-export function loadPins(storage: StorageRead, vaultID: string): string[] {
-  if (!isTagHotkeyVaultID(vaultID)) return [];
+function readPins(storage: StorageRead, vaultID: string): string[] | undefined {
+  if (!isTagHotkeyVaultID(vaultID)) return;
+  let value: string | null;
   try {
-    const raw: unknown = JSON.parse(storage.getItem(savedSearchPinsKey(vaultID)) ?? "null");
+    value = storage.getItem(savedSearchPinsKey(vaultID));
+  } catch {
+    return;
+  }
+  try {
+    const raw: unknown = JSON.parse(value ?? "null");
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
     const envelope = raw as Record<string, unknown>;
     if (
@@ -29,6 +35,10 @@ export function loadPins(storage: StorageRead, vaultID: string): string[] {
   } catch {
     return [];
   }
+}
+
+export function loadPins(storage: StorageRead, vaultID: string): string[] {
+  return readPins(storage, vaultID) ?? [];
 }
 
 export function savePins(storage: StorageWrite, vaultID: string, ids: string[]): boolean {
@@ -50,8 +60,13 @@ export class SavedSearchPins {
   private session = "";
   private generation = 0;
   private unsubscribe: () => void;
+  private storageChanged = (event: StorageEvent) => {
+    if (this.vaultID && (event.key === savedSearchPinsKey(this.vaultID) || event.key === null))
+      void this.load(this.session, this.vaultID);
+  };
 
   constructor(private onauthfailure: (cause: unknown) => void) {
+    globalThis.addEventListener("storage", this.storageChanged);
     this.unsubscribe = subscribeSavedQueries((session) => {
       if (session === this.session && this.vaultID) return this.load(session, this.vaultID);
     });
@@ -77,16 +92,14 @@ export class SavedSearchPins {
       }),
     );
     if (request !== this.generation) return;
-    const kept: string[] = [];
+    const invalid = new Set<string>();
     const items: SavedQuery[] = [];
     for (const result of results) {
       if (result.saved?.kind === "query") {
-        kept.push(result.id);
         items.push(result.saved);
       } else if (result.saved || (result.cause instanceof APIError && result.cause.status === 404))
-        continue;
+        invalid.add(result.id);
       else {
-        kept.push(result.id);
         const existing = previous.get(result.id);
         if (existing) items.push(existing);
         if (result.cause instanceof APIError && result.cause.status === 401) {
@@ -97,26 +110,44 @@ export class SavedSearchPins {
       }
     }
     if (request !== this.generation) return;
-    if (kept.length !== ids.length && (!storage || !savePins(storage, vaultID, kept))) {
+    const latest = storage && readPins(storage, vaultID);
+    if (!latest) {
       this.error = "Shortcuts unavailable";
-      this.ids = ids;
-    } else this.ids = kept;
-    this.items = items;
+      return;
+    }
+    const kept = latest.filter((id) => !invalid.has(id));
+    if (kept.length !== latest.length && !savePins(storage, vaultID, kept)) {
+      this.error = "Shortcuts unavailable";
+      return;
+    }
+    this.ids = kept;
+    this.items = items.filter((item) => kept.includes(item.id));
+    if (kept.some((id) => !ids.includes(id))) void this.load(session, vaultID);
   }
 
-  toggle(saved: SavedQuery): boolean {
-    if (!this.vaultID || saved.kind !== "query") return false;
-    const pinned = this.ids.includes(saved.id);
-    const ids = pinned ? this.ids.filter((id) => id !== saved.id) : [...this.ids, saved.id];
+  toggle(saved: SavedQuery, pin: boolean): "ok" | "full" | "blocked" {
+    if (!this.vaultID || saved.kind !== "query") return "blocked";
     const storage = localPreferenceStorage();
-    if (!storage || !savePins(storage, this.vaultID, ids)) return false;
+    const latest = storage && readPins(storage, this.vaultID);
+    if (!latest) return "blocked";
+    const present = latest.includes(saved.id);
+    if (pin && !present && latest.length >= PIN_LIMIT) {
+      void this.load(this.session, this.vaultID);
+      return "full";
+    }
+    const ids = pin
+      ? present
+        ? latest
+        : [...latest, saved.id]
+      : latest.filter((id) => id !== saved.id);
+    if (!savePins(storage, this.vaultID, ids)) return "blocked";
     ++this.generation;
     this.ids = ids;
-    this.items = pinned
-      ? this.items.filter((item) => item.id !== saved.id)
-      : [...this.items, saved];
+    this.items = pin
+      ? [...this.items.filter((item) => item.id !== saved.id), saved]
+      : this.items.filter((item) => item.id !== saved.id);
     void this.load(this.session, this.vaultID);
-    return true;
+    return "ok";
   }
 
   async open(id: string): Promise<SavedQuery | undefined | null> {
@@ -131,12 +162,14 @@ export class SavedSearchPins {
       if (!(cause instanceof APIError && cause.status === 404)) throw cause;
     }
     if (request !== this.generation) return null;
-    const ids = this.ids.filter((value) => value !== id);
     const storage = localPreferenceStorage();
-    if (storage && savePins(storage, this.vaultID, ids)) {
+    const latest = storage && readPins(storage, this.vaultID);
+    const ids = latest?.filter((value) => value !== id);
+    if (storage && ids && savePins(storage, this.vaultID, ids)) {
       ++this.generation;
       this.ids = ids;
-      this.items = this.items.filter((item) => item.id !== id);
+      this.items = this.items.filter((item) => ids.includes(item.id));
+      void this.load(this.session, this.vaultID);
     } else {
       this.error = "Shortcuts unavailable";
       throw new Error("This browser blocked saving sidebar shortcuts.");
@@ -154,5 +187,6 @@ export class SavedSearchPins {
   dispose(): void {
     this.clear();
     this.unsubscribe();
+    globalThis.removeEventListener("storage", this.storageChanged);
   }
 }

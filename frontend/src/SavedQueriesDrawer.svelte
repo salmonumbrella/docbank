@@ -413,9 +413,10 @@
                           : `Pinned ${item.name} to the sidebar.`;
                         failure = "";
                         notice = "";
-                        if (!pins.toggle(item))
+                        const result = pins.toggle(item, !pinned);
+                        if (result === "blocked")
                           failure = "This browser blocked saving sidebar shortcuts.";
-                        else notice = message;
+                        else if (result === "ok") notice = message;
                       }}
                     >
                       {#if pinned}<PinOffIcon size="14" />{:else}<PinIcon size="14" />{/if}

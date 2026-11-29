@@ -94,7 +94,7 @@ it("limits pins without modifying storage and reports current authentication fai
   await guarded.load("session", vault);
   expect(failure).toHaveBeenCalled();
   expect(guarded.ids).toEqual(ids);
-  expect(guarded.toggle({ id: id2, kind: "query" } as never)).toBe(false);
+  expect(guarded.toggle({ id: id2, kind: "query" } as never, true)).toBe("full");
   expect(loadPins(localStorage, vault)).toEqual(ids);
   guarded.dispose();
 });
@@ -134,5 +134,80 @@ it("does not restore a deleted pin when an older load finishes", async () => {
   expect(pins.ids).toEqual([]);
   expect(pins.items).toEqual([]);
   expect(loadPins(localStorage, vault)).toEqual([]);
+  pins.dispose();
+});
+
+it("merges pin and unpin actions from two tabs with the latest stored IDs", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
+  const first = new SavedSearchPins(vi.fn());
+  const second = new SavedSearchPins(vi.fn());
+  await first.load("session", vault);
+  await second.load("session", vault);
+  first.toggle({ id, kind: "query" } as never, true);
+  second.toggle({ id: id2, kind: "query" } as never, true);
+  expect(loadPins(localStorage, vault)).toEqual([id, id2]);
+  first.toggle({ id, kind: "query" } as never, false);
+  expect(loadPins(localStorage, vault)).toEqual([id2]);
+  first.dispose();
+  second.dispose();
+});
+
+it.each(["load", "open"])(
+  "prunes only confirmed invalid IDs from latest storage on %s",
+  async (operation) => {
+    savePins(localStorage, vault, [id, id2]);
+    let finish!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation((url) =>
+      String(url).includes(id)
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve(new Response("error", { status: 500 })),
+    );
+    const pins = new SavedSearchPins(vi.fn());
+    let pending: Promise<unknown>;
+    if (operation === "load") pending = pins.load("session", vault);
+    else {
+      savePins(localStorage, vault, []);
+      await pins.load("session", vault);
+      savePins(localStorage, vault, [id, id2]);
+      pending = pins.open(id);
+    }
+    const added = "33333333-3333-4333-8333-333333333333";
+    savePins(localStorage, vault, [id, added]);
+    finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
+    await pending;
+    expect(loadPins(localStorage, vault)).toEqual([added]);
+    pins.dispose();
+  },
+);
+
+it("honors the displayed action when another tab already made the same change", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  savePins(localStorage, vault, [id]);
+  expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("ok");
+  expect(loadPins(localStorage, vault)).toEqual([id]);
+  savePins(localStorage, vault, []);
+  expect(pins.toggle({ id, kind: "query" } as never, false)).toBe("ok");
+  expect(loadPins(localStorage, vault)).toEqual([]);
+  pins.dispose();
+});
+
+it("refreshes another tab after a storage event and checks the latest cap", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("error", { status: 500 }));
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const ids = Array.from(
+    { length: 10 },
+    (_, i) => `${String(i).repeat(8)}-1111-4111-8111-111111111111`,
+  );
+  savePins(localStorage, vault, ids);
+  expect(pins.toggle({ id: id2, kind: "query" } as never, true)).toBe("full");
+  expect(loadPins(localStorage, vault)).toEqual(ids);
+  savePins(localStorage, vault, [id]);
+  window.dispatchEvent(new StorageEvent("storage", { key: savedSearchPinsKey(vault) }));
+  expect(pins.ids).toEqual([id]);
   pins.dispose();
 });
