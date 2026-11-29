@@ -1150,6 +1150,8 @@
   let tagCatalogLoading = $state(false);
   let tagCatalogError = $state("");
   let vaultID = $state("");
+  let vaultIdentityError = $state(false);
+  let vaultIdentityRetry = $state(0);
   const pins = new SavedSearchPins(handleFailure);
   let pinActivation = 0;
   onMount(() => () => pins.dispose());
@@ -1157,6 +1159,7 @@
     const next = isTagHotkeyVaultID(id) ? id : "";
     if (vaultID === next) return;
     vaultID = next;
+    if (next) vaultIdentityError = false;
     ++pinActivation;
     if (next && webSession) void pins.load(webSession, next);
     else pins.clear();
@@ -1166,16 +1169,27 @@
 
   $effect(() => {
     const session = webSession;
+    void vaultIdentityRetry;
     if (!session || untrack(() => !!vaultID)) return;
     const controller = new AbortController();
+    vaultIdentityError = false;
     void generated
       .auditStatus({}, { session, signal: controller.signal })
       .then((status) => {
-        if (controller.signal.aborted) return;
+        if (controller.signal.aborted || session !== webSession || vaultID) return;
+        if (!isTagHotkeyVaultID(status.vault_id)) {
+          vaultIdentityError = true;
+          return;
+        }
         applyVaultID(status.vault_id);
       })
       .catch((cause) => {
-        if (!controller.signal.aborted) handleFailure(cause);
+        if (controller.signal.aborted || session !== webSession) return;
+        if (cause instanceof APIError && cause.status === 401) handleFailure(cause);
+        else if (!vaultID) {
+          vaultIdentityError = true;
+          handleFailure(cause);
+        }
       });
     return () => controller.abort();
   });
@@ -2004,6 +2018,7 @@
     tagCatalogLoading = false;
     tagCatalogError = "";
     vaultID = "";
+    vaultIdentityError = false;
     ++pinActivation;
     pins.clear();
     tagHotkeys = {};
@@ -4200,9 +4215,15 @@
           >
             <BookmarkIcon size="16" aria-hidden="true" />Searches
           </button>
-          {#if pins.error}<span class="nav-subitem-error">Shortcuts unavailable</span>
-            <Button size="sm" onclick={() => void pins.load(webSession, vaultID)}
-              >Retry shortcuts</Button
+          {#if pins.error || vaultIdentityError}<span class="nav-subitem-error"
+              >Shortcuts unavailable</span
+            >
+            <Button
+              size="sm"
+              onclick={() => {
+                if (vaultID) void pins.load(webSession, vaultID);
+                else vaultIdentityRetry++;
+              }}>Retry shortcuts</Button
             >
           {/if}
           {#each pins.items as item (item.id)}

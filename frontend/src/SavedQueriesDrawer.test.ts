@@ -326,3 +326,36 @@ it("disables pinning until the vault is known and reports blocked storage", asyn
   expect(pins.ids).toEqual([]);
   pins.dispose();
 });
+
+it("explains an unknown vault and reports a concurrently reached pin limit", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    json({ items: [record], total: 1, limit: 100, offset: 0 }),
+  );
+  const { SavedSearchPins, savePins } = await import("./savedSearchPins.svelte.js");
+  const pins = new SavedSearchPins(vi.fn());
+  render(SavedQueriesDrawer, {
+    session: "session",
+    initialQuery: parseQuery("{}"),
+    onload: vi.fn(),
+    onclose: vi.fn(),
+    onauthfailure: vi.fn(),
+    pins,
+  });
+  const button = await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" });
+  expect(button.getAttribute("title")).toMatch(/vault/i);
+  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  const ids = Array.from(
+    { length: 10 },
+    (_, i) => `${String(i).repeat(8)}-2222-4222-8222-222222222222`,
+  );
+  savePins(localStorage, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ids);
+  await fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toMatch(/10 shortcuts/i);
+  expect(
+    JSON.parse(
+      localStorage.getItem("docbank:saved-search-pins:v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")!,
+    ).ids,
+  ).toEqual(ids);
+  pins.dispose();
+  localStorage.clear();
+});

@@ -241,3 +241,36 @@ it("opens a pinned search using its current full definition", async () => {
   ).toHaveLength(1);
   localStorage.clear();
 });
+
+it("retries vault identity after a transient failure and enables pinning", async () => {
+  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  let attempts = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/v1/audit/status") {
+      if (++attempts === 1) return Response.json({ detail: "Temporary failure" }, { status: 500 });
+      return Response.json({ vault_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
+    }
+    if (url.includes("/path?")) return Response.json(root);
+    if (url.includes("/children?"))
+      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
+    return Response.json({
+      items: [],
+      total: 0,
+      limit: url.includes("saved-queries") ? 100 : 1000,
+      offset: 0,
+    });
+  });
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: "Retry shortcuts" }));
+  await waitFor(() => expect(attempts).toBe(2));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
+});

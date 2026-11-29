@@ -398,11 +398,13 @@
                       size="sm"
                       ariaPressed={pinned}
                       ariaLabel={`${pinned ? "Unpin" : "Pin"} ${item.name} ${pinned ? "from" : "to"} sidebar`}
-                      title={!pinned && pins.ids.length >= PIN_LIMIT
-                        ? "Maximum 10 shortcuts"
-                        : pinned
-                          ? "Unpin from sidebar"
-                          : "Pin to sidebar"}
+                      title={!pins.vaultID
+                        ? "Vault unavailable"
+                        : !pinned && pins.ids.length >= PIN_LIMIT
+                          ? "Maximum 10 shortcuts"
+                          : pinned
+                            ? "Unpin from sidebar"
+                            : "Pin to sidebar"}
                       disabled={pending ||
                         !pins.vaultID ||
                         (!pinned && pins.ids.length >= PIN_LIMIT)}
@@ -416,7 +418,8 @@
                         const result = pins.toggle(item, !pinned);
                         if (result === "blocked")
                           failure = "This browser blocked saving sidebar shortcuts.";
-                        else if (result === "ok") notice = message;
+                        else if (result === "full") failure = "Maximum 10 shortcuts.";
+                        else notice = message;
                       }}
                     >
                       {#if pinned}<PinOffIcon size="14" />{:else}<PinIcon size="14" />{/if}
