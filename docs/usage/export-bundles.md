@@ -30,9 +30,25 @@ or sanitize them.
 
 Set `[web] public_origin` to the stable address readers use and set
 `[web] base_path` when a proxy mounts Docbank beneath a subpath. Restart the
-daemon after changing either setting. Readers need Docbank credentials to open
-the link. The link names the exact original version, even if a newer version is
-added later.
+daemon after changing either setting. The exported header's source link names
+the exact original version, even if a newer version is added later.
+
+That source link is an authenticated HTTP API route. Readers must send an API
+key in an `X-Api-Key` or `Authorization: Bearer` header to open it. Browser
+sign-in alone cannot open the link, because browser sessions are refused on
+this route. For example, with a synthetic source link:
+
+```bash
+curl --fail \
+  -H "X-Api-Key: $DOCBANK_API_KEY" \
+  "https://docbank.example/api/v1/versions/11111111-1111-4111-8111-111111111111/content" \
+  --output original.bin
+```
+
+Verify the response as described in
+[Download and verify content](../agents/integration.md#download-and-verify-content).
+To view that version in the web app instead, use an
+[exact version link](../agents/integration.md#open-an-exact-version-in-the-browser).
 
 Use the original export request below with exactly one member and include its
 positive `revision`. Add the observed rendition selector:
