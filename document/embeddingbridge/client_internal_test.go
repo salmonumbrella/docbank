@@ -5,11 +5,11 @@ import (
 	"context"
 	"net/netip"
 	"os/exec"
+	"strings"
+	"testing"
 
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/document/providerhttp"
-	"strings"
-	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
