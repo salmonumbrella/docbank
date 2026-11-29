@@ -1186,10 +1186,7 @@
       .catch((cause) => {
         if (controller.signal.aborted || session !== webSession) return;
         if (cause instanceof APIError && cause.status === 401) handleFailure(cause);
-        else if (!vaultID) {
-          vaultIdentityError = true;
-          handleFailure(cause);
-        }
+        else if (!vaultID) vaultIdentityError = true;
       });
     return () => controller.abort();
   });

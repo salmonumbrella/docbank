@@ -270,7 +270,9 @@ it("retries vault identity after a transient failure and enables pinning", async
     });
   });
   render(App);
-  await fireEvent.click(await screen.findByRole("button", { name: "Retry shortcuts" }));
+  const retry = await screen.findByRole("button", { name: "Retry shortcuts" });
+  expect(screen.queryByText("Temporary failure")).toBeNull();
+  await fireEvent.click(retry);
   await waitFor(() => expect(attempts).toBe(2));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
 });

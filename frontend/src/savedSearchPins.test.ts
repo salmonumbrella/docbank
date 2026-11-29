@@ -102,7 +102,7 @@ it("limits pins without modifying storage and reports current authentication fai
 it("does not restore a deleted pin when an older load finishes", async () => {
   const { createHash } = await import("node:crypto");
   const canonical =
-    '{"filters":{},"mode":"lexical","sort":{"direction":"asc","field":"name"},"syntax":"plain","text":"test","v":1}';
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
   const saved = {
     id,
     name: "Test",
@@ -209,5 +209,166 @@ it("refreshes another tab after a storage event and checks the latest cap", asyn
   savePins(localStorage, vault, [id]);
   window.dispatchEvent(new StorageEvent("storage", { key: savedSearchPinsKey(vault) }));
   expect(pins.ids).toEqual([id]);
+  pins.dispose();
+});
+
+it("opens a pin after an unrelated list refresh completes", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const receipt = () => new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } });
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(receipt())
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockImplementation(async () => receipt());
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const opening = pins.open(id);
+  await pins.load("session", vault);
+  finish(receipt());
+  expect(await opening).toMatchObject({ id, payload: saved.payload });
+  pins.dispose();
+});
+
+it("silently starts without shortcuts when browser preference reads are blocked", async () => {
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  expect(pins.ids).toEqual([]);
+  expect(pins.items).toEqual([]);
+  expect(pins.error).toBe("");
+  expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("blocked");
+  pins.dispose();
+});
+
+it("does not fetch or open an ID that is not currently pinned", async () => {
+  const fetch = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValue(new Response("error", { status: 500 }));
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  expect(await pins.open(id)).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  pins.dispose();
+});
+
+it.each(["unpin", "vault", "session"])(
+  "cancels an in-flight open after %s changes",
+  async (change) => {
+    savePins(localStorage, vault, [id]);
+    let finish!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("error", { status: 500 }))
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+    const pins = new SavedSearchPins(vi.fn());
+    await pins.load("session", vault);
+    const opening = pins.open(id);
+    if (change === "unpin") savePins(localStorage, vault, []);
+    else if (change === "vault") await pins.load("session", other);
+    else {
+      savePins(localStorage, vault, []);
+      await pins.load("new-session", vault);
+    }
+    finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
+    expect(await opening).toBeNull();
+    pins.dispose();
+  },
+);
+
+it("shows and opens a resolved pin while another definition is still pending", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  savePins(localStorage, vault, [id2, id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).includes(id2)
+      ? new Promise((resolve) => {
+          finish = resolve;
+        })
+      : new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } }),
+  );
+  const pins = new SavedSearchPins(vi.fn());
+  const loading = pins.load("session", vault);
+  await vi.waitFor(() => expect(pins.items.map((item) => item.id)).toEqual([id]));
+  expect(await pins.open(id)).toMatchObject({ id });
+  finish(new Response("error", { status: 500 }));
+  await loading;
+  pins.dispose();
+});
+
+it("rechecks an opening definition after a refresh observes a newer revision", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const receipt = (revision: number) =>
+    new Response(
+      JSON.stringify({ ...saved, name: revision === 2 ? "Updated" : "Test", revision }),
+      { headers: { ETag: `"${revision}"` } },
+    );
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(receipt(1))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockImplementation(async () => receipt(2));
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const opening = pins.open(id);
+  await pins.load("session", vault);
+  finish(receipt(1));
+  expect(await opening).toMatchObject({ revision: 2, name: "Updated" });
   pins.dispose();
 });
