@@ -169,7 +169,7 @@ func (s *Store) UnlinkExternalIdentity(ctx context.Context, personID, system, ar
 			return err
 		}
 		now := nowRFC3339()
-		updated, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='unlinked',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4 AND person_id=$5`, now, system, archiveID, uid, personID)
+		updated, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='unlinked',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4 AND person_id=$5 AND uid_state='current'`, now, system, archiveID, uid, personID)
 		if err != nil {
 			return err
 		}

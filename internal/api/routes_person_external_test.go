@@ -58,3 +58,37 @@ func TestExternalContactRoutes(t *testing.T) {
 	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", browser, aliases)
 	require.Equal(t, 403, res.StatusCode, body)
 }
+
+func TestExternalContactRetiredAliasCannotBeUnlinked(t *testing.T) {
+	t.Parallel()
+	ts, s := newTestServer(t, nil)
+	old, err := s.CreatePerson(t.Context(), "Old", "operator")
+	require.NoError(t, err)
+	target, err := s.CreatePerson(t.Context(), "Target", "operator")
+	require.NoError(t, err)
+	path := "/api/v1/people/by-id/" + old.PersonID + "/external-identities"
+	request := map[string]any{"system": "msgvault", "archive_id": "archive", "uid": "old", "uid_state": "current"}
+	res, body := do(t, ts, http.MethodPut, path, map[string]string{"If-Match": `"1"`}, request)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	targetPath := "/api/v1/people/by-id/" + target.PersonID + "/external-identities"
+	request["uid"] = "new"
+	res, body = do(t, ts, http.MethodPut, targetPath, map[string]string{"If-Match": `"1"`}, request)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	aliases := map[string]any{"system": "msgvault", "archive_id": "archive", "surviving_uid": "new", "retired_uids": []string{"old"}}
+	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", nil, aliases)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	request["uid"] = "old"
+	request["uid_state"] = "unlinked"
+	res, body = do(t, ts, http.MethodPut, path, map[string]string{"If-Match": `"3"`}, request)
+	require.Equal(t, http.StatusNotFound, res.StatusCode, body)
+	res, body = do(t, ts, http.MethodGet, "/api/v1/people/resolve-external?system=msgvault&archive_id=archive&uid=old", nil, nil)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	var resolved api.ExternalResolution
+	require.NoError(t, json.Unmarshal([]byte(body), &resolved))
+	require.Equal(t, target.PersonID, resolved.PersonID)
+	require.Equal(t, "new", resolved.ResolvedUID)
+	require.True(t, resolved.Forwarded)
+	res, body = do(t, ts, http.MethodGet, "/api/v1/people/by-id/"+old.PersonID, nil, nil)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	require.Equal(t, `"3"`, res.Header.Get("ETag"))
+}
