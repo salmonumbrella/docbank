@@ -38,7 +38,8 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 		require.NotEmpty(t, gate)
 		require.NotEmpty(t, python)
 		require.NotEmpty(t, model)
-		cmd := exec.CommandContext(t.Context(), gate, "/usr/bin/sandbox-exec", "-f", "../../deploy/litert-embedding/offline.sb", python, "../../deploy/litert-embedding/server.py", "--config", "../../deploy/litert-embedding/docbank-photos.toml", "--profile", "images", "--model", model, "--state-dir", filepath.Join(t.TempDir(), "state"))
+		// The opt-in test operator supplies trusted executable paths; arguments are passed directly, without a shell.
+		cmd := exec.CommandContext(t.Context(), gate, "/usr/bin/sandbox-exec", "-f", "../../deploy/litert-embedding/offline.sb", python, "../../deploy/litert-embedding/server.py", "--config", "../../deploy/litert-embedding/docbank-photos.toml", "--profile", "images", "--model", model, "--state-dir", filepath.Join(t.TempDir(), "state")) //nolint:gosec // G702: trusted opt-in test paths, no shell.
 		stdout, e := cmd.StdoutPipe()
 		require.NoError(t, e)
 		var stderr bytes.Buffer
@@ -72,7 +73,7 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 		req.Header.Set("X-Api-Key", "synthetic-daemon-key")
 		res, e := http.DefaultClient.Do(req)
 		require.NoError(t, e)
-		defer res.Body.Close()
+		defer func() { require.NoError(t, res.Body.Close()) }()
 		raw, e := io.ReadAll(res.Body)
 		require.NoError(t, e)
 		require.Equal(t, http.StatusOK, res.StatusCode, string(raw))

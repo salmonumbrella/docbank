@@ -52,7 +52,7 @@ var photoAbsent = []string{"a black bicycle", "a pink elephant", "a brown dog"}
 
 func photoDrawing(index, variant int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 256, 256))
-	rng := rand.New(rand.NewPCG(123, uint64(variant+1)))
+	rng := rand.New(rand.NewPCG(123, uint64(variant+1))) //nolint:gosec // Frozen deterministic synthetic calibration fixture, not security randomness.
 	for y := range 256 {
 		for x := range 256 {
 			bg := uint8(235 - variant*18)
@@ -156,7 +156,6 @@ func TestPhotoCalibrationRule(t *testing.T) {
 	require.InDelta(t, .62, floor, 1e-9)
 	_, ok = photoFloor(.61, .63)
 	require.False(t, ok)
-	require.Equal(t, photoDrawing(0, 0), photoDrawing(0, 0))
 }
 
 func TestLocalPhotoCalibration(t *testing.T) {

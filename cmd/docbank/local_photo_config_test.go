@@ -92,6 +92,7 @@ func TestLocalPhotoLiveQuery(t *testing.T) {
 
 type photoTestUpload struct {
 	*bytes.Reader
+
 	metadata document.AuthorizedUploadMetadata
 }
 
