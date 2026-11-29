@@ -61,7 +61,8 @@ var vaultCmd = &cobra.Command{
 	Use: "vault", Short: "Identify, verify, and reclaim space in the selected vault",
 	Long: `info identifies the vault selected by DOCBANK_HOME (default ~/.docbank).
 verify checks metadata and stored bytes; gc previews unreachable blobs and
-requires --run to reclaim them. Data commands start the daemon if needed.`,
+requires --apply (or --run) to reclaim them. Data commands start the daemon
+if needed.`,
 	GroupID:     groupOperations,
 	Annotations: map[string]string{helpOnlyAnnotation: helpOnlyMarker},
 	RunE:        commandGroupHelp,

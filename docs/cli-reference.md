@@ -859,14 +859,14 @@ the file only after a successful exit.
 ### docbank document versions prune
 
 ```text
-docbank document versions prune <path-or-id> --version <version-uuid> [--version <version-uuid>...] [--run] [--json]
-docbank document versions prune <path-or-id> --keep-newest <n> [--run] [--json]
-docbank document versions prune <path-or-id> --older-than <age> [--run] [--json]
-docbank document versions prune <path-or-id> --all-prior [--run] [--json]
+docbank document versions prune <path-or-id> --version <version-uuid> [--version <version-uuid>...] [--apply] [--json]
+docbank document versions prune <path-or-id> --keep-newest <n> [--apply] [--json]
+docbank document versions prune <path-or-id> --older-than <age> [--apply] [--json]
+docbank document versions prune <path-or-id> --all-prior [--apply] [--json]
 ```
 
 Select prior versions to remove from one file. The command previews by default;
-pass `--run` to apply removal. Choose exactly one selector:
+pass `--apply` to apply removal. Choose exactly one selector:
 
 | Selector | Selection |
 |----------|-----------|
@@ -884,7 +884,7 @@ released safely. Execution uses the node ID and revision inspected immediately
 beforehand, and a concurrent change fails with `stale_revision`.
 
 Age previews report their evaluated cutoff. Because wall-clock aging does not
-advance a node revision, a later `--older-than ... --run` can also select
+advance a node revision, a later `--older-than ... --apply` can also select
 versions that crossed the same age boundary after the preview. To execute the
 exact previewed set, pass its candidate IDs back through repeated `--version`
 flags. Explicit-ID requests accept at most 1,000 IDs; when applying a larger
@@ -894,7 +894,7 @@ Pruning removes version records without reclaiming disk space. Human and JSON
 reports distinguish these storage effects:
 
 - Shared blobs remain reachable through other retained references.
-- Unreferenced loose blobs wait for `docbank vault gc --run`.
+- Unreferenced loose blobs wait for `docbank vault gc --apply`.
 - Dead packed content waits for GC, then `docbank storage repack`.
 
 A blob can have loose and packed locations in different stores. The report
@@ -1153,7 +1153,7 @@ stable `id` and `revision` to identify the node.
 There is no hard-delete flag. GC cannot collect a trashed document because the
 trash entry remains a restorable reference. Permanent metadata deletion,
 unreachable-content collection, and packed-space reclamation are handled by
-the separate `trash empty --run`, `gc --run`, and `storage repack` operations.
+the separate `trash empty --apply`, `gc --apply`, and `storage repack` operations.
 
 ## docbank document restore
 
@@ -1693,7 +1693,7 @@ selection matches the installed server. See the
 
 ```
 docbank trash list [--json]
-docbank trash empty [--older-than <age>] [--run] [--json]
+docbank trash empty [--older-than <age>] [--apply] [--json]
 ```
 
 `list` shows restorable trashed nodes with columns `SELECTOR`, `TRASHED AT`,
@@ -1702,7 +1702,7 @@ and restoring it brings the whole subtree back. Human output renders UTC
 seconds, while `--json` preserves full-precision timestamps.
 
 `empty` reports how many trash roots are eligible without deleting anything by
-default. Pass `--run` to permanently delete them, making their blobs `gc`
+default. Pass `--apply` to permanently delete them, making their blobs `gc`
 candidates unless referenced elsewhere. `--older-than` accepts Go durations
 such as `12h` or `30m` plus a day suffix such as `30d`, and rejects negative
 ages. Without `--older-than`, every trash root is eligible.
@@ -1715,7 +1715,7 @@ suppressed so stdout contains one JSON document.
 ## docbank vault gc
 
 ```
-docbank vault gc [--run]
+docbank vault gc [--apply]
 ```
 
 Garbage-collect unreachable blobs: content referenced by no live node, no
@@ -1729,14 +1729,20 @@ dry run — pass --run to delete
 
 Packed candidates appear separately as stored bytes pending repack, and
 removing their catalog authority does not reclaim the space inside an immutable
-pack. With `--run`, Docbank deletes loose blob files first and then their
+pack. With `--apply`, Docbank deletes loose blob files first and then their
 metadata rows, and reports removed blob records, reclaimed loose files, and
 reclaimed bytes separately. A crash mid-GC leaves rows without files, which the
-next `gc --run` reconciles and `verify` reports in the meantime. While
-`gc --run` runs, the daemon's maintenance gate rejects new mutations with the
+next `gc --apply` reconciles and `verify` reports in the meantime. While
+`gc --apply` runs, the daemon's maintenance gate rejects new mutations with the
 retryable busy exit code `5`, so it never races a concurrent import; see
 [Ownership and concurrency](architecture/locking.md). GC does not invoke
 repack, and no automatic GC or repack scheduler exists today.
+
+`vault gc`, `trash empty`, and `document versions prune` also accept `--run`
+as the same flag, so existing scripts keep working; the dry-run hint still
+names `--run`. Passing both flags with different values, such as
+`--run --apply=false`, fails with usage exit code `2` before Docbank contacts
+the daemon.
 
 ## docbank storage
 

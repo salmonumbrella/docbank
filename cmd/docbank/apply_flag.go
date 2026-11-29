@@ -11,8 +11,8 @@ type applyFlags struct {
 }
 
 func (f *applyFlags) register(cmd *cobra.Command) {
-	cmd.Flags().BoolVar(&f.run, "run", false, "apply the change (default is a dry run)")
-	cmd.Flags().BoolVar(&f.apply, "apply", false, "apply the change")
+	cmd.Flags().BoolVar(&f.run, "run", false, "older spelling of --apply")
+	cmd.Flags().BoolVar(&f.apply, "apply", false, "apply the change (default is a dry run)")
 }
 
 func (f *applyFlags) enabled(cmd *cobra.Command) (bool, error) {

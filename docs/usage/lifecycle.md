@@ -51,14 +51,14 @@ Deletion and physical space reclamation use separate steps:
 
 1. `document remove` moves a node to recoverable trash.
 2. `trash empty` permanently removes old tree entries, and runs as a dry run
-   unless you pass `--run`.
+   unless you pass `--apply`.
 3. `vault gc` reclaims unreachable loose bytes, and also runs as a dry run
-   unless you pass `--run`. Packed bytes become logically dead and wait for
+   unless you pass `--apply`. Packed bytes become logically dead and wait for
    repacking; `vault gc` does not report them as physically reclaimed.
 4. `storage repack` rewrites eligible sparse packs and retires their old files.
 
 There is no `document remove --hard`, and none of these maintenance commands
-runs on an automatic schedule today. Running `vault gc --run` right after
+runs on an automatic schedule today. Running `vault gc --apply` right after
 `document remove` cannot reclaim the document because the recoverable trash
 entry still references it.
 
@@ -66,14 +66,14 @@ entry still references it.
 docbank document remove /inbox/duplicate.pdf
 docbank trash list
 docbank trash empty --older-than 30d
-docbank trash empty --older-than 30d --run
+docbank trash empty --older-than 30d --apply
 docbank vault gc
-docbank vault gc --run
+docbank vault gc --apply
 docbank storage status
 docbank storage repack
 ```
 
-Read each dry-run count before you add `--run`. If you want a trashed document
+Read each dry-run count before you add `--apply`. If you want a trashed document
 back, restore it by its stable selector before emptying trash:
 
 ```bash

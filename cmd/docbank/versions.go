@@ -170,7 +170,7 @@ var versionsCatCmd = &cobra.Command{
 
 var versionsPruneCmd = &cobra.Command{
 	Example: `  docbank document versions prune id:12 --keep-newest 3
-  docbank document versions prune id:12 --keep-newest 3 --run`,
+  docbank document versions prune id:12 --keep-newest 3 --apply`,
 	Use:   "prune <path-or-id>",
 	Short: "Preview or release selected version history",
 	Long: `Release selected immutable history while retaining the current content. This

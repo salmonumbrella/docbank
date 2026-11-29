@@ -70,7 +70,7 @@ var (
 
 var trashEmptyCmd = &cobra.Command{
 	Example: `  docbank trash empty --older-than 30d
-  docbank trash empty --older-than 30d --run`,
+  docbank trash empty --older-than 30d --apply`,
 	Use:   "empty",
 	Short: "Report or permanently delete trashed nodes",
 	Long: `Report or permanently delete trashed tree metadata. Content bytes remain until

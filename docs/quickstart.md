@@ -208,14 +208,14 @@ trashed [id:15] /taxes/2024/return.pdf (restore with: docbank document restore i
 docbank trash list        # what's recoverable
 docbank document restore 15        # put it back where it was
 docbank trash empty --older-than 30d         # dry run: report old trash
-docbank trash empty --older-than 30d --run   # permanently delete old trash
+docbank trash empty --older-than 30d --apply # permanently delete old trash
 ```
 
 ## Reclaim and verify
 
 Emptying the trash deletes tree entries, while the underlying bytes stay on
 disk until you run garbage collection. `gc` runs in dry-run mode by default.
-When you pass `--run`, it removes loose files directly and marks unreachable
+When you pass `--apply`, it removes loose files directly and marks unreachable
 packed payload as pending repack:
 
 ```bash
@@ -228,7 +228,7 @@ dry run — pass --run to delete
 ```
 
 ```bash
-docbank vault gc --run
+docbank vault gc --apply
 docbank storage status     # shows dead packed payload, if any
 docbank storage repack     # compacts eligible sparse packs
 docbank vault verify            # re-hash every stored blob

@@ -17,8 +17,8 @@ automatically:
 flowchart LR
     A[live node] -- "docbank document remove" --> B[trash]
     B -- "docbank document restore" --> A
-    B -- "docbank trash empty --run" --> C[tree metadata gone; blob may be unreachable]
-    C -- "docbank vault gc --run" --> D[blob authority removed]
+    B -- "docbank trash empty --apply" --> C[tree metadata gone; blob may be unreachable]
+    C -- "docbank vault gc --apply" --> D[blob authority removed]
     D -- "loose storage: same GC run" --> E[loose file removed]
     D -- "packed storage" --> F[dead immutable pack range]
     F -- "docbank storage repack" --> G[sparse source pack retired]
@@ -76,17 +76,17 @@ report only the selected node. List the trash afterward to see what remains.
 `trash list --json` returns the roots under `items`. For maintenance
 automation, `trash empty --json` returns `candidate_roots`, `retained_roots`,
 `held_roots`, `deleted`, and `run`, and stays a dry run unless you pass
-`--run`.
+`--apply`.
 
 ## Stage 2: Empty the trash
 
 ```bash
-docbank trash empty                        # dry run: everything
-docbank trash empty --older-than 30d       # dry run: items trashed ≥30 days ago
-docbank trash empty --older-than 30d --run # permanently delete those items
+docbank trash empty                          # dry run: everything
+docbank trash empty --older-than 30d         # dry run: items trashed ≥30 days ago
+docbank trash empty --older-than 30d --apply # permanently delete those items
 ```
 
-`trash empty` runs as a dry run unless you pass `--run`. An executed run
+`trash empty` runs as a dry run unless you pass `--apply`. An executed run
 permanently deletes the selected tree entries, while the document bytes stay on
 disk and may still be referenced by another node or version. Only content with
 no remaining reference becomes a GC candidate.
@@ -152,7 +152,7 @@ can release a prior version's reference without deleting the current file.
 
 ```bash
 docbank vault gc          # dry run: candidate count and reclaimable bytes
-docbank vault gc --run    # remove unreachable authority and loose files
+docbank vault gc --apply  # remove unreachable authority and loose files
 ```
 
 For loose blobs, the reported reclaimable count is the physical number of raw
@@ -161,17 +161,17 @@ packed blob becomes logically dead when GC removes its catalog record, while
 its stored bytes remain in the immutable pack until repack compacts that
 container. GC reports those bytes separately as pending repack.
 
-`vault gc --run` runs behind the daemon's maintenance gate, so a concurrent
+`vault gc --apply` runs behind the daemon's maintenance gate, so a concurrent
 import cannot deduplicate against a blob being deleted (see
 [Ownership and concurrency](../architecture/locking.md)). GC removes files
 before their rows. A crash in between leaves rows without files, which the next
-`vault gc --run` reconciles and `verify` flags in the meantime. Orphan blobs
+`vault gc --apply` reconciles and `verify` flags in the meantime. Orphan blobs
 from interrupted ingests are reclaimed the same way.
 
 ## Stage 4: Repack packed storage (`storage repack`)
 
 GC cannot remove a single range from an immutable pack file. After
-`vault gc --run`, dead packed payload appears in `storage status` as
+`vault gc --apply`, dead packed payload appears in `storage status` as
 `dead_packed_bytes`. Running `docbank storage repack` rewrites eligible sparse
 packs with their live blobs and retires the old source packs, while empty packs
 are retired directly.

@@ -189,10 +189,10 @@ docbank document versions prune /taxes/2025/return.pdf --version <version-uuid>
 docbank document versions prune /taxes/2025/return.pdf --all-prior
 ```
 
-Each command accepts exactly one selector. Nothing changes without `--run`, and
-every request binds to the node ID and revision the client inspected. Docbank
-always keeps the current content, and ordinary selectors never select the
-current row. They also keep any source version still required by a remaining
+Each command accepts exactly one selector. Nothing changes without `--apply`
+(or its older spelling `--run`), and every request binds to the node ID and
+revision the client inspected. Docbank always keeps the current content, and
+ordinary selectors never select the current row. They also keep any source version still required by a remaining
 `content_revert` record, reporting that dependency instead of producing a
 dangling history graph. With `--all-prior`, you can release the complete older
 graph. When the current head is itself a revert, the transaction first installs
@@ -201,7 +201,7 @@ graph, including the superseded revert head.
 
 Docbank evaluates an age selection against the wall-clock cutoff reported in
 that request. Time can advance without changing a node revision, so a later
-`--older-than ... --run` request may include additional versions that crossed
+`--older-than ... --apply` request may include additional versions that crossed
 the boundary after the preview. This never selects a version younger than the
 requested age. If exact replay of a preview matters, run its returned candidate
 IDs with repeated `--version` selectors instead. Explicit-ID requests accept up

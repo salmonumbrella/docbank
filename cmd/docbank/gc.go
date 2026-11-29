@@ -13,13 +13,13 @@ var gcApply applyFlags
 
 var gcCmd = &cobra.Command{
 	Example: `  docbank vault gc
-  docbank vault gc --run`,
+  docbank vault gc --apply`,
 	GroupID: groupOperations,
 	Use:     "gc",
-	Short:   "Reclaim unreachable blobs (dry-run unless --run)",
-	Long: `Remove authority for blobs with no remaining references. With --run, loose files
-are reclaimed immediately; packed payload becomes logically dead and requires a
-separate storage repack to reclaim physical pack space.`,
+	Short:   "Reclaim unreachable blobs (dry-run unless --apply)",
+	Long: `Remove authority for blobs with no remaining references. With --apply, loose
+files are reclaimed immediately; packed payload becomes logically dead and
+requires a separate storage repack to reclaim physical pack space.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		run, err := gcApply.enabled(cmd)
