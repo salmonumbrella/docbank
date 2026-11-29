@@ -84,9 +84,10 @@ Output: JSON.`, Example: `  docbank people resolve-external --archive archive-a1
 two people linked to the merged contacts can then be combined with people
 merge. Record only merges Msgvault already made: a new survivor retargets an
 alias, but aliases cannot be removed and retired UIDs cannot be revived.
-Output: JSON with the request, retired_links (each retired link's person and
-revision; empty on replay), and surviving_person_id. When that is missing,
-no one holds the survivor: link it with people link.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
+Output: JSON with the request, retired_links (current person and revision
+for each sent UID that is retired; rerun to read them again), and
+surviving_person_id. When that is missing, no one holds the survivor: link it
+with people link.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err

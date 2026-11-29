@@ -340,9 +340,12 @@ in one transaction:
 
 The reply repeats your request and adds:
 
-- `retired_links`: each link this request retired, with its `uid`, `person_id`,
-  and that person's `person_revision` after the request. It is empty when the
-  request retired nothing, for example when you send the same merge again.
+- `retired_links`: each UID you sent that is now retired and held by a person
+  who is not retired, once each in request order, with its `uid`,
+  `person_id`, and that person's current `person_revision`. It is read after the write on every request, including a
+  repeat, and follows person merges to the surviving person. If a reply is
+  lost, send the same request again to get the owner and revision back.
+  Unknown, unlinked, and retired people's UIDs are left out.
 - `surviving_person_id`: the person the surviving UID resolves to. It is
   missing when the surviving UID is linked to no one.
 

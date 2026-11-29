@@ -453,8 +453,9 @@ Msgvault contact by archive ID and vCard UID. `link` and `unlink` print the
 contact with the new `person_revision`; pass it as the next `--revision`. A
 contact moves to another person only after it is unlinked. `record-aliases`
 records a Msgvault contact merge and prints the request with `retired_links`
-and `surviving_person_id`. When it retires a current link and no one holds the
-surviving UID, it reminds you on stderr to link that UID yourself.
+and `surviving_person_id`. Rerun it to read the current owner and revision
+again. When `retired_links` is not empty and no one holds the surviving UID,
+it reminds you on stderr to link that UID yourself.
 `resolve-external` follows recorded aliases to the current person. See
 [Link Msgvault contacts](usage/people.md#link-msgvault-contacts).
 

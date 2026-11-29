@@ -1885,8 +1885,10 @@ Unknown and unlinked UIDs return `404 not_found`.
 
 `POST /api/v1/people/external-aliases` takes `system`, `archive_id`,
 `surviving_uid`, and 1–64 `retired_uids`. The reply echoes the request and
-adds `retired_links`, one `{uid, person_id, person_revision}` for each current
-link the request retired (empty on replay), and `surviving_person_id`, omitted
+adds `retired_links`, one `{uid, person_id, person_revision}` for each sent
+UID that is retired and held by an active person, read in the same transaction
+on every call, so a replay returns the current owner and revision. It also
+adds `surviving_person_id`, omitted
 when the surviving UID resolves to no one. In that case the caller links the
 surviving UID explicitly. A retired UID sent with a new survivor is retargeted.
 The route records Msgvault's merge as stated; Docbank has no Msgvault
