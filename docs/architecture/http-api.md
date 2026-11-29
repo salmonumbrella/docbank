@@ -1873,9 +1873,9 @@ revision in a required `If-Match` and a body such as:
 - `display_name_snapshot` is optional, at most 200 bytes, and never used for
   matching. `last_seen_revision` optionally records the Msgvault contact
   revision the caller saw.
-- The response body is the saved contact (`uid_kind` is `vcard_uid`) and the
-  quoted `ETag` is the person's new revision, both read in the same
-  transaction. When the link moved an unlinked contact from another person,
+- The response body is the saved contact (`uid_kind` is `vcard_uid`) with the
+  person's new revision as `person_revision`, and the quoted `ETag` carries the
+  same revision. Both are read in the same transaction. When the link moved an unlinked contact from another person,
   `relinked_from` names that person, whose revision also advanced.
 
 `GET /api/v1/people/resolve-external?system=msgvault&archive_id=…&uid=…`
@@ -1884,7 +1884,11 @@ returns `person_id`, `system`, `archive_id`, `requested_uid`, `resolved_uid`,
 Unknown and unlinked UIDs return `404 not_found`.
 
 `POST /api/v1/people/external-aliases` takes `system`, `archive_id`,
-`surviving_uid`, and 1–64 `retired_uids`, and echoes the request on success.
+`surviving_uid`, and 1–64 `retired_uids`. The reply echoes the request and
+adds `retired_links`, one `{uid, person_id, person_revision}` for each current
+link the request retired (empty on replay), and `surviving_person_id`, omitted
+when the surviving UID resolves to no one. In that case the caller links the
+surviving UID explicitly. A retired UID sent with a new survivor is retargeted.
 The route records Msgvault's merge as stated; Docbank has no Msgvault
 connection to confirm it, so any API-key holder is trusted, as with other
 operator writes. No route removes an alias or restores a retired UID.

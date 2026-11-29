@@ -82,9 +82,11 @@ Output: JSON.`, Example: `  docbank people resolve-external --archive archive-a1
 	aliases := &cobra.Command{Use: "record-aliases", Args: cobra.NoArgs, Short: "Record a Msgvault contact merge", Long: `Record that Msgvault merged contacts: each --retired UID now resolves to
 --surviving. A retired UID that was current on a person becomes retired, so
 two people linked to the merged contacts can then be combined with people
-merge. Record only merges Msgvault already made: aliases cannot be removed
-and retired UIDs cannot be restored. Recording links and merges no person; it
-only changes what resolve-external follows. Output: JSON.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
+merge. Record only merges Msgvault already made: a new survivor retargets an
+alias, but aliases cannot be removed and retired UIDs cannot be revived.
+Output: JSON with the request, retired_links (each retired link's person and
+revision; empty on replay), and surviving_person_id. When that is missing,
+no one holds the survivor: link it with people link.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err

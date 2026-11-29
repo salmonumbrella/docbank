@@ -286,9 +286,10 @@ Link and unlink use the person's revision like any other person edit. Pass it
 as `--revision`, or over HTTP as a quoted `If-Match` value such as `"3"`. A
 missing `If-Match` returns `428 precondition_required`, and a stale one returns
 `412 stale_revision`. Each successful change advances the revision by one. The
-CLI prints the new value as `person_revision`, and HTTP returns it as a quoted
-`ETag` such as `"4"`. The response body and `ETag` come from the same write, so
-you can pass the `ETag` straight to the next `If-Match`.
+reply is the saved contact plus the new value as `person_revision`, in both the
+CLI output and the HTTP body, and HTTP also returns it as a quoted `ETag` such
+as `"4"`. Both come from the same write, so pass either one to the next
+`--revision` or `If-Match`.
 
 ### Unlink and move a contact
 
@@ -320,9 +321,7 @@ Linking also returns `409 person_identity_conflict` when:
 
 When Msgvault merges contacts, it keeps one vCard UID and retires the others.
 Record only merges Msgvault has already made. Recording an alias tells Docbank
-about that merge; it links no person by itself. Docbank cannot remove an alias
-or restore a retired UID, and reconciling a later Msgvault split is separate
-work that is not available yet.
+about that merge; it links no person by itself.
 
 ```text
 docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2
@@ -331,14 +330,38 @@ docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-
 Repeat `--retired` for up to 64 UIDs per request. Recording does the following
 in one transaction:
 
-- Each retired UID now resolves through its surviving UID. Recording a retired
-  UID again points it at the latest survivor you send.
+- Each retired UID now resolves through its surviving UID.
 - A retired UID that was current on a person becomes `retired`, and that
   person's revision advances.
 - An unlinked UID stays unlinked and keeps resolving to `404 not_found`.
 - A retired UID equal to the survivor returns `422 invalid_person`. A cycle, or
   a chain longer than 32 aliases, returns `409 person_identity_conflict` and
   records nothing.
+
+The reply repeats your request and adds:
+
+- `retired_links`: each link this request retired, with its `uid`, `person_id`,
+  and that person's `person_revision` after the request. It is empty when the
+  request retired nothing, for example when you send the same merge again.
+- `surviving_person_id`: the person the surviving UID resolves to. It is
+  missing when the surviving UID is linked to no one.
+
+When `surviving_person_id` is missing and `retired_links` is not empty, neither
+UID resolves until you link the surviving UID yourself, and the CLI says so on
+stderr. Docbank does not choose the person. Pick one, and if it is a person in
+`retired_links`, use the revision listed there:
+`docbank people link <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 5`.
+The retired UID then forwards to that person. If several people lost links,
+link one and merge the others.
+
+Recording an alias retargets; it never revives. Sending a retired UID with a
+different survivor replaces its survivor, and sending the same mapping again
+changes nothing. No command removes an alias or makes a retired UID current
+again: linking it returns `409 person_identity_conflict`, and unlinking it
+returns `404 not_found`, so it keeps forwarding. If Msgvault later splits a
+contact and revives a retired UID, Docbank keeps forwarding it to the
+survivor. Reconciling Msgvault splits is separate work that is not available
+yet.
 
 Recording is the step that lets you merge two Docbank people linked to contacts
 Msgvault merged. Before it, a [merge](#edit-people) between people who each
