@@ -37,7 +37,8 @@ stdio (default): one JSON-RPC message per line on stdin/stdout; logs on stderr.
 Client config: docbank mcp config --client claude-code|codex
 http: needs --listen 127.0.0.1:<port> and, in config.toml, [mcp.http]
 credential_binding = "credential:NAME" naming a [credential_bindings.NAME]
-whose environment_variable holds the bearer token.`,
+whose environment_variable or absolute, owner-only file holds the bearer
+token. The bearer is read once when the listener starts.`,
 	GroupID: groupInterfaces,
 	Use:     "mcp",
 	Short:   "Serve the local vault over Model Context Protocol",

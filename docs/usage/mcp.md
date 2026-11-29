@@ -106,7 +106,12 @@ environment_variable = "DOCBANK_MCP_HTTP_TOKEN"
 ```
 
 Make `DOCBANK_MCP_HTTP_TOKEN` available to the MCP process through your
-machine's secret or process manager, then start the listener:
+machine's secret or process manager. Alternatively, replace
+`environment_variable` with `file = "/etc/docbank/mcp-http.token"`, an
+absolute path to a key file owned by the MCP process user with Unix mode `0400`
+or `0600`, or a private Windows ACL. See
+[Credential bindings](../configuration.md#credential-bindings) for the
+directory and symbolic-link rules. Then start the listener:
 
 ```bash
 docbank mcp --transport http --listen 127.0.0.1:7341
@@ -128,7 +133,8 @@ listener's conventional variable, though the listener still requires its token.
 Make that same variable available to the client as well. Even if the listener
 reads `DOCBANK_MCP_HTTP_TOKEN_FILE`, the client still needs
 `DOCBANK_MCP_HTTP_TOKEN` containing the token itself. A custom binding uses its
-own variable name.
+own variable name. A `file` binding has no variable, so the command prints
+`DOCBANK_MCP_HTTP_TOKEN` and never prints the file's path.
 
 `--listen` accepts an explicit IPv4 or IPv6 address and port, including
 wildcards, and rejects hostnames and IPv6 zone identifiers. Printed URLs replace
@@ -211,10 +217,11 @@ DOCBANK_MCP_HTTP_ALLOWED_HOSTS=docbank:7341 \
 `DOCBANK_MCP_HTTP_TOKEN` or its `_FILE` form selects an environment-backed named
 credential binding and overrides a TOML binding for that process. Alternatively,
 you can keep the TOML example above and supply either its named variable or
-`<variable>_FILE`. Conflicting nonempty values or invalid selected files fail
-HTTP startup and never fall back to another source. The daemon reads the MCP
-bearer only when MCP hosting is enabled explicitly or by default. To rotate the
-bearer, restart the hosting process.
+`<variable>_FILE`, or use a `file` binding. Conflicting nonempty values or
+invalid selected files fail HTTP startup and never fall back to another source.
+The daemon reads the MCP bearer only when MCP hosting is enabled explicitly or
+by default, and reads it once when the listener starts. To rotate the bearer,
+replace the variable or file, then restart the hosting process.
 
 List accepted client authorities in `[mcp.http] allowed_hosts`, with the
 comma-separated `DOCBANK_MCP_HTTP_ALLOWED_HOSTS` replacement, or with additive,

@@ -1603,12 +1603,14 @@ diagnostics to stderr. `--listen` is invalid for stdio.
 
 HTTP mode requires `--transport http`, an explicit IPv4 or IPv6 `--listen`
 address, and a separate named credential binding from TOML or
-`DOCBANK_MCP_HTTP_TOKEN`/`DOCBANK_MCP_HTTP_TOKEN_FILE`. Network addresses opt
-into plain HTTP and require a trusted network or encrypted transport. You can
-repeat `--allowed-host` to add accepted client authorities; it is invalid for
-stdio. Docbank resolves the bearer once at startup, and it must differ from the
-daemon's effective API key. There is no token flag or remote-daemon option. See
-[MCP network access](usage/mcp.md#connect-over-a-trusted-network).
+`DOCBANK_MCP_HTTP_TOKEN`/`DOCBANK_MCP_HTTP_TOKEN_FILE`. A TOML binding names an
+environment variable or a private key file; see
+[Credential bindings](configuration.md#credential-bindings). Network addresses
+opt into plain HTTP and require a trusted network or encrypted transport. You
+can repeat `--allowed-host` to add accepted client authorities; it is invalid
+for stdio. Docbank resolves the bearer once at startup, and it must differ from
+the daemon's effective API key. There is no token flag or remote-daemon option.
+See [MCP network access](usage/mcp.md#connect-over-a-trusted-network).
 
 The default catalog contains read-only tools, including `get_photo_asset`.
 `--allow-processing` adds only the guarded `start_processing` tool. The agent

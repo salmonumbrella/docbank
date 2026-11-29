@@ -87,9 +87,14 @@ settings and named environment credentials remain supported as legacy input. For
 the fields, conversion rules, and adapter limits, see
 [text-service configuration](../configuration.md#text-service-configuration).
 
-Each `[credential_bindings.<name>]` entry names one environment variable.
-`config.toml` holds only that environment-variable name. The secret value stays
-in your environment, and only the selected provider adapter resolves it. Do not
+Each `[credential_bindings.<name>]` entry names either one environment variable
+or one private key file by absolute path. `config.toml` holds only that name or
+path. The secret value stays in your environment or the file, and only the
+selected provider adapter resolves it, on every request. A key file must be
+owned by the daemon user with Unix mode `0400` or `0600`, or a private Windows
+ACL, and Docbank never falls back from a file to a variable. For the directory,
+symbolic-link, and rotation rules, see
+[Credential bindings](../configuration.md#credential-bindings). Do not
 put API keys in a processing profile, fingerprint, plan, provider receipt,
 backup, or source-controlled configuration.
 

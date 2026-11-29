@@ -40,6 +40,12 @@ later are within the
 
 ### New features
 
+- Point a credential binding at a private key file with
+  `file = "/absolute/path"` instead of `environment_variable`, so providers and
+  the MCP HTTP listener no longer need a wrapper script that exports the key.
+  The file must be owned by the daemon user with Unix mode `0400` or `0600`, or
+  a private Windows ACL, and Docbank never falls back to an environment
+  variable. See [Credential bindings](configuration.md#credential-bindings).
 - Search text-based PDFs as soon as they are added, without configuring a
   processing profile. The built-in profile reads PDFs up to 500 MiB and 5,000
   pages locally, and the Text tab shows its page text. Pages without a text

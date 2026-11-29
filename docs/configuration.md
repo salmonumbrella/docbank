@@ -123,8 +123,10 @@ daemon's startup settings and start a daemon if needed.
 Nonempty environment variables override the supported startup fields after
 Docbank loads `config.toml`. Empty values preserve the TOML settings, and
 overrides are never written back to disk. `DOCBANK_HOME` selects the vault.
-Named credential bindings read their configured environment variables, and MCP
-bindings also accept mounted files through corresponding `_FILE` variables.
+Named credential bindings read their configured environment variable or
+private file. MCP bindings that name a variable also accept a mounted file
+through the corresponding `_FILE` variable. See
+[Credential bindings](#credential-bindings).
 Backup commands can override their configured repository with `--repo`.
 
 ```toml
@@ -293,11 +295,77 @@ operation uses it. See
 [Cite documents in Kata](usage/kata-evidence.md#connect-kata) for fields,
 credential sources, and endpoint restrictions.
 
+### Credential bindings
+
+A credential binding is a named `[credential_bindings.<name>]` table that says
+where one secret comes from. Processing profiles, search reranking, media
+origins, and `[mcp.http]` refer to it as
+`credential_binding = "credential:<name>"`. Configuration never holds the
+secret itself. Each binding sets exactly one source:
+
+```toml
+[credential_bindings.mistral]
+environment_variable = "MISTRAL_API_KEY"
+
+[credential_bindings.search-rerank]
+file = "/etc/docbank/search-rerank.key"
+```
+
+Binding names must start with a lowercase letter, contain only lowercase
+letters, digits, `_`, or `-`, and be at most 63 characters long.
+`environment_variable` must use ordinary shell-variable syntax. `file` must be
+an absolute path; Docbank refuses a relative path or `~/` when it loads the
+configuration, and never rewrites the path. Setting both fields, or neither,
+also fails loading.
+
+A `file` binding needs no wrapper script to export the key. On Unix, the key
+file must be a regular file owned by the user running Docbank, with mode `0400`
+or `0600`. Docbank refuses a key file owned by root unless Docbank itself runs
+as root, and refuses a file whose ACL grants anyone else access. Every directory
+on the path must be owned by root or the daemon user and must not be writable by
+group or others, so another local user cannot rename a different file into
+place. Symbolic links are followed only through trusted hops: each link and
+every directory it passes through must meet the same ownership rule, and the
+final target must still be the private key file. On Windows, the file must be
+owned by the current user and have a protected ACL that grants access only to
+that user and trusted administrators, and the final path entry cannot be a
+symbolic link or other reparse point. Windows checks the file but not its parent
+directories, so keep the key in a directory that only the daemon user and
+administrators can change.
+
+These rules differ from `DOCBANK_API_KEY_FILE`, `DOCBANK_MCP_HTTP_TOKEN_FILE`,
+and other `_FILE` variables, which refuse every symbolic link but do not check
+parent directories.
+
+The file must hold 1 to 4,096 bytes with no whitespace or control bytes.
+Docbank strips one trailing LF or CRLF before checking it. A missing,
+unreadable, unprotected, or malformed file fails the request or MCP startup
+that needed it, with the reason. A `file` binding never falls back to an
+environment variable.
+
+Provider requests for document processing, embeddings, search reranking, and
+media origins read the binding each time they run. A changed key file takes
+effect on the next request; a changed environment variable takes effect only
+after the daemon restarts. To rotate a key file, write the new key to a new
+private file in the same directory, then rename it over the old path. The
+rename replaces the file in one step, so no request reads a partly written key.
+MCP HTTP reads its binding once when the listener starts; see
+[MCP HTTP credential](#mcp-http-credential).
+
+An embedding profile that sets `[embedding_profiles.<name>.embedder] api_key`
+cannot also use a `file` binding. Loading fails with
+`api_key conflicts with the legacy credential binding`. Either leave `api_key`
+unset so the binding's file supplies the key, or remove the
+`[credential_bindings.<name>]` table, keep the profile's `credential_binding`
+name, and set `api_key = { file = "..." }`, which follows
+[Kit's file rules](#text-service-configuration).
+
 ### MCP HTTP credential
 
-The MCP HTTP listener requires a named credential binding. Configuration stores
-only the environment-variable name, and you supply the bearer to the hosting
-process through that variable or its `_FILE` counterpart:
+The MCP HTTP listener requires a named
+[credential binding](#credential-bindings). The binding can name an
+environment variable, which you supply to the hosting process directly or
+through its `_FILE` counterpart, or a private key file:
 
 ```toml
 [mcp.http]
@@ -305,13 +373,15 @@ credential_binding = "credential:mcp-http"
 
 [credential_bindings.mcp-http]
 environment_variable = "DOCBANK_MCP_HTTP_TOKEN"
+# or, instead of environment_variable:
+# file = "/etc/docbank/mcp-http.token"
 ```
 
-Binding names must start with a lowercase letter, contain only lowercase
-letters, digits, `_`, or `-`, and be at most 63 characters long. The configured
-environment-variable name must use ordinary shell-variable syntax. The bearer
-must be non-empty, contain no spaces or control bytes, and be at most 4,096
-bytes.
+With `environment_variable`, Docbank also accepts `<variable>_FILE`, which
+follows the `_FILE` rules under [Environment variables](#environment-variables).
+Setting both the variable and its `_FILE` form to nonempty values fails startup.
+With `file`, Docbank reads only that file. The bearer must be non-empty, contain
+no spaces or control bytes, and be at most 4,096 bytes.
 
 To start without TOML, set `DOCBANK_MCP_HTTP_TOKEN` or
 `DOCBANK_MCP_HTTP_TOKEN_FILE`. This selects a process-local named binding and
@@ -321,8 +391,9 @@ existing entries in `[credential_bindings]`; if the preferred internal name is
 already taken, Docbank picks an unused name. See
 [MCP network access](usage/mcp.md#connect-over-a-trusted-network).
 
-Docbank resolves the bearer once when the MCP HTTP listener starts. To rotate
-it, restart the hosting daemon or standalone MCP process. The bearer must
+Docbank resolves the bearer once when the MCP HTTP listener starts, including
+from a `file` binding. To rotate it, replace the variable or file, then restart
+the hosting daemon or standalone MCP process. The bearer must
 differ from `[server] api_key` and from any ephemeral daemon key published in
 the runtime record. HTTP startup checks the effective daemon key and refuses a
 reused value, and standalone MCP keeps that exclusion active when it reacquires
@@ -1231,7 +1302,9 @@ restarting the daemon.
 
 Keep `credential_binding` as the portable name; the immutable profile records
 that name, not the secret or its source. If `api_key` is unset, an existing
-`credential_bindings` entry still supplies the secret. If neither source is
+`credential_bindings` entry still supplies the secret from its environment
+variable or file. A binding with `file` cannot be combined with `api_key`; see
+[Credential bindings](#credential-bindings). If neither source is
 present, startup reports that the credential source is not configured. Never
 put secret values in processing profiles, fingerprints, receipts, backups, or
 source-controlled configuration.
@@ -1749,7 +1822,8 @@ current user or token owner and trusted system administrators; owner-only read
 access is sufficient. Missing, unreadable, empty, or oversized files fail
 startup instead of falling back. Docbank strips one trailing LF or CRLF and
 bounds file keys before parsing. Secrets are resolved once per process; restart
-the process to rotate them.
+the process to rotate them. A credential binding's `file` field follows
+different rules; see [Credential bindings](#credential-bindings).
 
 ## Usage reporting
 
