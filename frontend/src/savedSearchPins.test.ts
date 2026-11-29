@@ -576,3 +576,57 @@ it("keeps a newer opened revision when an older refresh arrives and publishes ot
   ]);
   pins.dispose();
 });
+
+it("lets the definition coordinator finish while shortcut refresh continues independently", async () => {
+  const { createHash } = await import("node:crypto");
+  const { refreshDefinitionViews } = await import("./savedQueries.js");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Refreshed",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const receipt = (name = "Refreshed") =>
+    new Response(JSON.stringify({ ...saved, name }), { headers: { ETag: '"1"' } });
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(receipt("Before"))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(new Response("error", { status: 500 }))
+    .mockImplementation(async () => receipt());
+  const pins = new SavedSearchPins(vi.fn());
+  try {
+    await pins.load("session", vault);
+    let complete = false;
+    const refresh = refreshDefinitionViews("session").then(() => {
+      complete = true;
+    });
+    try {
+      await vi.waitFor(() => expect(complete).toBe(true), { timeout: 250 });
+    } finally {
+      finish(receipt());
+    }
+    await refresh;
+    await vi.waitFor(() => expect(pins.items[0]?.name).toBe("Refreshed"));
+    await refreshDefinitionViews("session");
+    await vi.waitFor(() => expect(pins.error).toBe("Shortcuts unavailable"));
+    await pins.load("session", vault);
+    expect(pins.error).toBe("");
+    expect(pins.items[0]?.name).toBe("Refreshed");
+  } finally {
+    pins.dispose();
+  }
+});

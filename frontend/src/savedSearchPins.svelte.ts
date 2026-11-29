@@ -70,7 +70,7 @@ export class SavedSearchPins {
   constructor(private onauthfailure: (cause: unknown) => void) {
     globalThis.addEventListener("storage", this.storageChanged);
     this.unsubscribe = subscribeSavedQueries((session) => {
-      if (session === this.session && this.vaultID) return this.load(session, this.vaultID);
+      if (session === this.session && this.vaultID) void this.load(session, this.vaultID);
     });
   }
 
