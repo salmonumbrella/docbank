@@ -134,23 +134,11 @@ stops, the daemon keeps running. With the sample configuration, which has no
 floor, Photos search keeps reporting `similarity_floor_unset`. Only once you
 have set a floor does a stopped sidecar show `provider_unavailable` instead.
 
-## Set a similarity floor
+## Similarity floor
 
-Meaning and Hybrid photo search rank by vector similarity only when the image
-profile has a floor. If you already have a floor that was evaluated for this
-pinned model and runtime, add it under the runtime table and restart the
-daemon:
-
-```toml
-[embedding_profiles.images.runtime]
-# Use only an already evaluated value; this file ships none.
-min_query_similarity = <your evaluated value>
-```
-
-Changing the floor needs no reindexing and changes no fingerprint. Without a
-floor, Meaning search returns metadata matches with `similarity_floor_unset`.
-See [Image/text retrieval](../../docs/configuration.md#imagetext-retrieval).
-
+Meaning and Hybrid rank by these vectors only once the profile sets
+`min_query_similarity`; see
+[Image/text retrieval](../../docs/configuration.md#imagetext-retrieval).
 This deployment recommends no floor. The frozen synthetic calibration in
 `calibration.json` failed its separation rule on this model and runtime:
 
@@ -203,11 +191,9 @@ These results are from macOS arm64 CPU, using the pinned model and runtime:
 - A synthetic daemon vault was exercised with both CGO and pure-Go SQLite.
 - After consent, the offline workers stored image vectors.
 - The shipped configuration reported `similarity_floor_unset`.
-- Disposable test configurations with floors of `-1` and `1` reached Meaning
-  and Hybrid ranking, the Hybrid metadata fallback, `consent_required`, and
-  `provider_unavailable` after the sidecar stopped. Those floors check route
-  wiring only. They are not recommended values and say nothing about search
-  quality.
+- A disposable test configuration with a floor of `-1` reached
+  `consent_required` and Meaning ranking. That floor checks route wiring only.
+  It is not a recommended value and says nothing about search quality.
 
 To reproduce the daemon scenario, run this from the repository root:
 

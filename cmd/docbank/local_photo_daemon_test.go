@@ -11,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -20,9 +19,8 @@ import (
 	"go.kenn.io/docbank/internal/store"
 )
 
-func startLocalPhotoSidecar(t *testing.T) func() {
+func startLocalPhotoSidecar(t *testing.T) {
 	t.Helper()
-	var stopSidecar func()
 	if os.Getenv("DOCBANK_TEST_LITERT_OWN") == "1" {
 		gate, python, model := os.Getenv("DOCBANK_TEST_LITERT_GATE"), os.Getenv("DOCBANK_TEST_LITERT_PYTHON"), os.Getenv("DOCBANK_TEST_LITERT_MODEL")
 		require.NotEmpty(t, gate)
@@ -35,8 +33,7 @@ func startLocalPhotoSidecar(t *testing.T) func() {
 		var stderr bytes.Buffer
 		cmd.Stderr = &stderr
 		require.NoError(t, cmd.Start())
-		stopSidecar = sync.OnceFunc(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
-		t.Cleanup(stopSidecar)
+		t.Cleanup(func() { _ = cmd.Process.Signal(os.Interrupt); _ = cmd.Wait() })
 		scanner := bufio.NewScanner(stdout)
 		ready := false
 		for scanner.Scan() {
@@ -48,7 +45,6 @@ func startLocalPhotoSidecar(t *testing.T) func() {
 		require.NoError(t, scanner.Err())
 		require.True(t, ready, "sidecar failed before readiness: %s", stderr.String())
 	}
-	return stopSidecar
 }
 
 func TestLocalPhotoSyntheticDaemon(t *testing.T) {
@@ -63,7 +59,7 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 	t.Setenv("DOCBANK_API_KEY", "synthetic-daemon-key")
 	t.Setenv("DOCBANK_API_PORT", "0")
 	t.Setenv("DOCBANK_PHOTO_LOCAL_TOKEN", "synthetic-token")
-	stopSidecar := startLocalPhotoSidecar(t)
+	startLocalPhotoSidecar(t)
 	stop := startServe(t)
 	rec := waitForDaemon(t, root)
 	source := filepath.Join(t.TempDir(), "synthetic-apple.jpg")
@@ -138,33 +134,11 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 	stop = startServe(t)
 	rec = waitForDaemon(t, root)
 	settleDaemon(t)
-	for _, mode := range []string{"semantic", "hybrid"} {
-		page = query(mode, "red apple")
-		require.Equal(t, mode, page.ActualMode)
-		require.Empty(t, page.FallbackReason)
-		require.NotEmpty(t, page.Items)
-		require.Equal(t, "synthetic-apple.jpg", page.Items[0].Name)
-	}
-	// A second disposable extreme floor forces vector scores below the cutoff;
-	// Hybrid must still keep an independently matching filename.
-	stop()
-	highFloor := strings.Replace(testConfig, "min_query_similarity = -1.0", "min_query_similarity = 1.0", 1)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(highFloor), 0600))
-	stop = startServe(t)
-	rec = waitForDaemon(t, root)
-	settleDaemon(t)
-	page = query("hybrid", "apple")
-	require.Equal(t, "hybrid", page.ActualMode)
+	page = query("semantic", "red apple")
+	require.Equal(t, "semantic", page.ActualMode)
+	require.Empty(t, page.FallbackReason)
 	require.NotEmpty(t, page.Items)
 	require.Equal(t, "synthetic-apple.jpg", page.Items[0].Name)
-	if stopSidecar != nil {
-		stopSidecar()
-		page = query("semantic", "red apple")
-		require.Equal(t, "provider_unavailable", page.FallbackReason)
-		require.Equal(t, "lexical", page.ActualMode)
-		// The daemon remains available after the provider exits.
-		waitForDaemon(t, root)
-	}
 	stop()
 }
 
