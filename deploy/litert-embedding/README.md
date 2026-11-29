@@ -197,7 +197,8 @@ stops its daemon and sidecar when it finishes.
 ## Limits
 
 - Qualified only on macOS arm64 CPU. The `offline.sb` sandbox is macOS-specific.
-- Inference runs on CPU, one request at a time. The sidecar has no idle exit and
-  no background CPU budget.
+- Inference runs on CPU, one request at a time. The sidecar accepts up to four
+  connections, each with a 30-second socket timeout. It has no idle exit and no
+  background CPU budget.
 - The sidecar embeds images and search queries only. It does not embed document
   text, and its vectors are not shared with any text embedding profile.

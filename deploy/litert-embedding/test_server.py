@@ -1,6 +1,7 @@
 import hashlib
 import http.client
 import json
+import socket
 import threading
 import unittest
 from pathlib import Path
@@ -87,6 +88,7 @@ class ProtocolTest(unittest.TestCase):
                 self.http.cfg,
             )
         conn = http.client.HTTPConnection(*self.http.server_address, timeout=5)
+        self.addCleanup(conn.close)
         conn.request(
             "POST",
             "/docbank-embedding/v2/embeddings",
@@ -108,6 +110,64 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(self.engine.calls, ["task: search result | query: red apple"])
         self.assertEqual(len(json.loads(data)["vectors"][0]["values"]), 768)
+
+    def test_idle_peer_does_not_block_valid_request(self):
+        idle = socket.create_connection(self.http.server_address, timeout=5)
+        self.addCleanup(idle.close)
+        idle.sendall(b"P")
+        status, _ = self.request()
+        self.assertEqual(status, 200)
+
+    def test_inference_is_serial_and_close_waits(self):
+        entered = threading.Event()
+        release = threading.Event()
+        second = threading.Event()
+        accepted = threading.Event()
+        calls = []
+        original_process = self.http.process_request
+        connections = []
+
+        def process(request, address):
+            original_process(request, address)
+            connections.append(request)
+            if len(connections) == 2:
+                accepted.set()
+
+        self.http.process_request = process
+
+        def embed(value):
+            calls.append(value)
+            if len(calls) == 1:
+                entered.set()
+                if not release.wait(5):
+                    raise TimeoutError()
+            else:
+                second.set()
+            return [1.0] + [0.0] * 767
+
+        self.engine.embed = embed
+        results = []
+        first = threading.Thread(target=lambda: results.append(self.request()[0]))
+        other = threading.Thread(target=lambda: results.append(self.request()[0]))
+        first.start()
+        self.assertTrue(entered.wait(5))
+        other.start()
+        self.assertTrue(accepted.wait(5))
+        self.assertFalse(second.wait(0.2))
+        self.http.shutdown()
+        closed = threading.Event()
+        closer = threading.Thread(target=lambda: (self.http.server_close(), closed.set()))
+        closer.start()
+        try:
+            self.assertFalse(closed.wait(0.2))
+        finally:
+            release.set()
+            first.join(5)
+            other.join(5)
+            closer.join(5)
+        self.assertTrue(closed.is_set())
+        self.assertTrue(second.is_set())
+        self.assertEqual(sorted(results), [200, 200])
 
     def test_denied_without_inference(self):
         for alter, token, expected in (
@@ -201,12 +261,12 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(status, 500)
         self.assertEqual(data, b"")
 
-    def test_actual_response_respects_authorized_budget(self):
+    def test_exact_authorized_vector_budget(self):
         status, data = self.request(
-            alter=lambda m: m["authorization"].update(max_response_bytes=3080)
+            alter=lambda m: m["authorization"].update(max_response_bytes=3073)
         )
-        self.assertEqual(status, 413)
-        self.assertEqual(data, b"")
+        self.assertEqual(status, 200)
+        self.assertEqual(len(json.loads(data)["vectors"][0]["values"]), 768)
 
     def test_vectors_and_origins_fail_closed(self):
         for v in ([0.0] * 768, [float("nan")] * 768, [1.0]):

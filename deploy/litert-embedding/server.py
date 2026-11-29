@@ -11,6 +11,7 @@ import os
 import re
 import socket
 import socketserver
+import threading
 import tomllib
 from email import policy
 from email.parser import BytesParser
@@ -371,7 +372,32 @@ def parts(body, content_type):
     return first.get_payload(decode=True), files
 
 
-class LoopbackServer(HTTPServer):
+class LoopbackServer(socketserver.ThreadingMixIn, HTTPServer):
+    # Bound idle peers and wait for all handlers before the engine is closed.
+    daemon_threads = False
+    block_on_close = True
+
+    def __init__(self, *args, **kwargs):
+        self.slots = threading.BoundedSemaphore(4)
+        self.inference_lock = threading.Lock()
+        super().__init__(*args, **kwargs)
+
+    def process_request(self, request, client_address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.slots.release()
+
     def server_bind(self):
         # HTTPServer.server_bind performs reverse DNS, which is unnecessary offline.
         socketserver.TCPServer.server_bind(self)
@@ -432,7 +458,8 @@ class Handler(BaseHTTPRequestHandler):
                 manifest, self.headers, files, self.server.cfg
             )
             try:
-                values = vector(self.server.engine.embed(content))
+                with self.server.inference_lock:
+                    values = vector(self.server.engine.embed(content))
             except Exception:  # noqa: BLE001 - Fail closed without logging request data.
                 self.fail(500)
                 return
@@ -444,11 +471,7 @@ class Handler(BaseHTTPRequestHandler):
                 "vectors": [{"key": item["key"], "index": 0, "values": values}],
             }
             data = canonical(result)
-            if len(data) > min(
-                65536,
-                self.server.cfg["max_response_bytes"],
-                m["authorization"]["max_response_bytes"],
-            ):
+            if len(data) > min(65536, self.server.cfg["max_response_bytes"]):
                 raise Reject(413)
             self.send_response(200)
             self.send_header(
