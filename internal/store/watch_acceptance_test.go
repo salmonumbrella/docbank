@@ -92,12 +92,12 @@ func checkWatchedSourceAcceptance(t *testing.T, open func(*testing.T) *Store) {
 	require.NoError(t, err)
 	require.NotNil(t, trashed.TrashedAt)
 	require.True(t, got.Trashed)
-
 }
 
 // Replacement commits between the cursor read and evidence query. Both must
 // reflect the same read snapshot rather than a missing current-version row.
 func checkWatchedSourceAcceptanceSnapshotPostgres(t *testing.T) {
+	t.Helper()
 	s := newPostgresQueryStore(t)
 	ctx := t.Context()
 	node := seedWatchRebind(t, s, "draft.md", "draft.md")

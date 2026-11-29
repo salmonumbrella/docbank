@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -133,10 +134,10 @@ search, call again; an accepted hash returns at once with current readiness.
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if watchWaitTimeout < 0 || watchWaitTimeout > 50*time.Second || watchWaitTimeout%time.Second != 0 {
-			return usageError(fmt.Errorf("timeout must be a whole number of seconds between 0s and 50s"))
+			return usageError(errors.New("timeout must be a whole number of seconds between 0s and 50s"))
 		}
 		if !canonical.IsSHA256Hex(watchWaitHash) {
-			return usageError(fmt.Errorf("--sha256 must contain 64 lowercase hexadecimal characters"))
+			return usageError(errors.New("--sha256 must contain 64 lowercase hexadecimal characters"))
 		}
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
@@ -160,15 +161,15 @@ func writeWatchWait(w io.Writer, result api.WatchedSourceWait, asJSON bool) erro
 		_, err = fmt.Fprintln(w, result.Outcome)
 	}
 	if err != nil {
-		return err
+		return fmt.Errorf("writing watch wait: %w", err)
 	}
 	switch result.Outcome {
 	case "source_missing":
-		return &exitError{code: exitNotFound, err: fmt.Errorf("watched source missing")}
+		return &exitError{code: exitNotFound, err: errors.New("watched source missing")}
 	case "source_changed":
-		return &exitError{code: exitStale, err: fmt.Errorf("watched source changed")}
+		return &exitError{code: exitStale, err: errors.New("watched source changed")}
 	case "timeout":
-		return &exitError{code: exitBusy, err: fmt.Errorf("watch wait timed out")}
+		return &exitError{code: exitBusy, err: errors.New("watch wait timed out")}
 	}
 	return nil
 }

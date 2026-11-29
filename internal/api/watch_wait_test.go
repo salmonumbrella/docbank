@@ -6,7 +6,6 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -93,9 +92,11 @@ func TestWaitWatchedSourceValidatesInputAndUnknownWatch(t *testing.T) {
 // Each case seeds draft.md, optionally marks it absent before the call, then
 // changes watch state while the wait polls.
 func TestWaitWatchedSourceObservedTransitions(t *testing.T) {
+	t.Parallel()
 	absent := store.WatchPresenceScan{ListedDirs: []string{""}}
 	present := store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}
 	accept := func(t *testing.T, s *testStore, hash string) {
+		t.Helper()
 		_, _, _, err := s.SyncWatchedContent(t.Context(), "notes", "draft.md", hash, 2, "text/plain")
 		require.NoError(t, err)
 	}
@@ -105,28 +106,35 @@ func TestWaitWatchedSourceObservedTransitions(t *testing.T) {
 		during                                     func(t *testing.T, s *testStore, mark time.Time)
 	}{
 		{"new absence", "expected", "50", "source_missing", "", 0, func(t *testing.T, s *testStore, _ time.Time) {
+			t.Helper()
 			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, time.Now()))
 		}},
 		{"changed at deadline", "desired", "2", "source_changed", testHash("different"), 0, func(t *testing.T, s *testStore, _ time.Time) {
+			t.Helper()
 			accept(t, s, testHash("different"))
 		}},
 		{"cursor advances", "recreated", "2", "accepted", testHash("recreated"), 0, func(t *testing.T, s *testStore, _ time.Time) {
+			t.Helper()
 			accept(t, s, testHash("recreated"))
 		}},
 		{"stale same hash at deadline", "initial", "0", "timeout", "", time.Hour, nil},
 		{"stale different hash at deadline", "other", "0", "timeout", "", time.Hour, nil},
 		{"stale absence then same bytes", "initial", "2", "accepted", testHash("initial"), time.Hour, func(t *testing.T, s *testStore, _ time.Time) {
+			t.Helper()
 			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", present, time.Now()))
 		}},
 		{"stale absence with changed cursor", "desired", "2", "source_changed", testHash("different"), time.Hour, func(t *testing.T, s *testStore, _ time.Time) {
+			t.Helper()
 			accept(t, s, testHash("different"))
 		}},
 		{"absence reappears between polls", "desired", "2", "source_missing", "", time.Second, func(t *testing.T, s *testStore, mark time.Time) {
+			t.Helper()
 			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", present, mark))
 			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, mark.Add(time.Nanosecond)))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
 				run, err := s.BeginIngest(t.Context(), "watch", "notes")
@@ -191,6 +199,7 @@ func startWatchWait(t *testing.T, ts *httptest.Server, hash, timeout string) <-c
 }
 
 func TestWaitWatchedSourceZeroSizeReceipt(t *testing.T) {
+	t.Parallel()
 	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
 	hash := testHash("empty synthetic file")
 	run, err := s.BeginIngest(t.Context(), "watch", "notes")
@@ -201,6 +210,6 @@ func TestWaitWatchedSourceZeroSizeReceipt(t *testing.T) {
 	require.NoError(t, err)
 	resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=empty.txt&sha256="+hash+"&timeout_seconds=0", nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
-	require.True(t, strings.Contains(body, `"size":0`), body)
-	require.True(t, strings.Contains(body, `"is_current":false`), body)
+	require.Contains(t, body, `"size":0`)
+	require.Contains(t, body, `"is_current":false`)
 }

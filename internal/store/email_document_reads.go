@@ -87,7 +87,7 @@ func (s *Store) emailDocumentProcessingState(ctx context.Context, q metadataQuer
 	d := metadataJSONDialect{s.postgresSchema != ""}
 	var failure string
 	if err == nil {
-		if state == "complete" {
+		if state == processingCoverageComplete {
 			state = "indexed"
 		}
 		return state, "", nil

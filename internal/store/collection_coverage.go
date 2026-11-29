@@ -93,6 +93,8 @@ func renditionHasSearchableTextSQL(buildID string, postgres bool) string {
 	return `EXISTS(SELECT 1 FROM rendition_lexical_index ix WHERE ix.build_id=` + buildID + ` AND ` + nonemptyLegacyTextSQL("ix.text", postgres) + `)`
 }
 
+const processingCoverageComplete = "complete"
+
 // processingVersionCoverageCTE classifies exact versions supplied by the caller
 // in coverage_versions, under the profile/generation in coverage_selection.
 func processingVersionCoverageCTE(d metadataJSONDialect) string {
@@ -158,7 +160,7 @@ processing_coverage AS (
 
 func addCoverageCount(counts *CoverageCounts, state string, count int64) {
 	switch state {
-	case "complete":
+	case processingCoverageComplete:
 		counts.Complete += count
 	case "partial":
 		counts.Partial += count

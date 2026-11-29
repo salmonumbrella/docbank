@@ -6,6 +6,7 @@ import (
 )
 
 func TestAbsenceIsFresh(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 1, 2, 3, 4, 5, 200, time.UTC)
 	for _, tc := range []struct {
 		name, mark, baseline string
@@ -17,6 +18,7 @@ func TestAbsenceIsFresh(t *testing.T) {
 		{"empty", "", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := absenceIsFresh(tc.mark, tc.baseline, start); got != tc.fresh {
 				t.Fatalf("got %v", got)
 			}

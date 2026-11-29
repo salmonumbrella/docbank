@@ -153,7 +153,7 @@ func (s *Store) WatchedSourceAcceptance(ctx context.Context, watchName, sourceRe
 			}
 			result.Lexical = "not_indexed"
 			switch state {
-			case "complete":
+			case processingCoverageComplete:
 				result.Lexical = "ready"
 			case "partial":
 				result.Lexical = "partial"
