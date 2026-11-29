@@ -283,20 +283,8 @@ func TestMCPHTTPPlacementFollowsAPIListener(t *testing.T) {
 	}
 }
 
-// trustedBindingDir avoids the system temporary directory, whose shared parent
-// is intentionally rejected by the trusted-path walk on Unix.
-func trustedBindingDir(t *testing.T) string {
-	t.Helper()
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-	dir, err := os.MkdirTemp(home, ".docbank-binding-test-")
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
-	return dir
-}
-
 func TestCredentialBindingFile(t *testing.T) {
-	dir := trustedBindingDir(t)
+	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
 	writePrivateSecret(t, path, "first-key\r\n")
 	binding := CredentialBindingConfig{File: path}
@@ -331,10 +319,12 @@ func TestCredentialBindingValidation(t *testing.T) {
 		valid   bool
 	}{
 		{"environment", CredentialBindingConfig{EnvironmentVariable: "TEST_KEY"}, true},
-		{"file", CredentialBindingConfig{File: filepath.Join(trustedBindingDir(t), "key")}, true},
-		{"both", CredentialBindingConfig{EnvironmentVariable: "TEST_KEY", File: filepath.Join(trustedBindingDir(t), "key")}, false},
+		{"file", CredentialBindingConfig{File: filepath.Join(t.TempDir(), "key")}, true},
+		{"both", CredentialBindingConfig{EnvironmentVariable: "TEST_KEY", File: filepath.Join(t.TempDir(), "key")}, false},
 		{"neither", CredentialBindingConfig{}, false},
 		{"relative", CredentialBindingConfig{File: "key"}, false},
+		{"parent component", CredentialBindingConfig{File: t.TempDir() + string(os.PathSeparator) + "missing" + string(os.PathSeparator) + ".." + string(os.PathSeparator) + "key"}, false},
+		{"dot prefix filename", CredentialBindingConfig{File: filepath.Join(t.TempDir(), "..key")}, true},
 		{"invalid environment", CredentialBindingConfig{EnvironmentVariable: "bad name"}, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -350,7 +340,7 @@ func TestCredentialBindingValidation(t *testing.T) {
 
 func TestCredentialBindingFileLoads(t *testing.T) {
 	clearServerEnvironment(t)
-	dir := trustedBindingDir(t)
+	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
 	writePrivateSecret(t, path, "synthetic-key")
 	root := t.TempDir()

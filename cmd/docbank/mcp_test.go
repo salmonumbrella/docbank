@@ -324,11 +324,7 @@ func TestMCPBearerCanStartFromMountedSecretWithoutTOML(t *testing.T) {
 
 func bindingTestFile(t *testing.T, value string) string {
 	t.Helper()
-	home, err := os.UserHomeDir()
-	require.NoError(t, err)
-	dir, err := os.MkdirTemp(home, ".docbank-binding-test-")
-	require.NoError(t, err)
-	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
+	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
 	file, err := safefileio.CreatePrivateFile(path)
 	require.NoError(t, err)

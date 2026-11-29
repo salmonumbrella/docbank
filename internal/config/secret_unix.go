@@ -27,7 +27,7 @@ func openSecret(path string) (*os.File, error) {
 
 func validateBindingSecretFile(file *os.File) error {
 	if err := safefileio.ValidateCurrentUserFile(file); err != nil {
-		return err
+		return fmt.Errorf("checking secret file owner: %w", err)
 	}
 	info, err := file.Stat()
 	if err != nil {

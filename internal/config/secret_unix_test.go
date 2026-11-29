@@ -44,7 +44,7 @@ func TestSecretFileOwnershipModesAndSymlinks(t *testing.T) {
 }
 
 func TestCredentialBindingTrustedPath(t *testing.T) {
-	dir := trustedBindingDir(t)
+	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
 	writePrivateSecret(t, path, "synthetic-key")
 	binding := CredentialBindingConfig{File: path}

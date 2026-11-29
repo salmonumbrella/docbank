@@ -11,7 +11,7 @@ import (
 )
 
 func TestCredentialBindingRejectsExtendedACL(t *testing.T) {
-	path := filepath.Join(trustedBindingDir(t), "key")
+	path := filepath.Join(t.TempDir(), "key")
 	writePrivateSecret(t, path, "synthetic-key")
 	output, err := exec.CommandContext(t.Context(), "/bin/chmod", "+a", "everyone allow read", path).CombinedOutput()
 	require.NoError(t, err, "%s", output)

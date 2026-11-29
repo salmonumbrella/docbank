@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"maps"
 
 	"go.kenn.io/docbank/document/capselfhosted"
 	"go.kenn.io/docbank/internal/config"
@@ -14,10 +15,7 @@ func configureMediaOrigins(cfg config.Config) (
 ) {
 	policies := make(map[string]processing.MediaOriginPolicy, len(cfg.MediaOrigins))
 	probes := make(map[string]processing.MediaOriginProbe, len(cfg.MediaOrigins))
-	secrets := environmentCredentialSecrets{variables: make(map[string]config.CredentialBindingConfig, len(cfg.CredentialBindings))}
-	for name, binding := range cfg.CredentialBindings {
-		secrets.variables[name] = binding
-	}
+	secrets := environmentCredentialSecrets{variables: maps.Clone(cfg.CredentialBindings)}
 	for name, entry := range cfg.MediaOrigins {
 		origin, err := processing.CanonicalRemoteOrigin(entry.Endpoint)
 		if err != nil {

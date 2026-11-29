@@ -4,6 +4,7 @@ package config
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,7 @@ import (
 func TestSecretWindowsAcceptsReadOnlyOwnerAndRejectsBroadAccess(t *testing.T) {
 	for _, broad := range []bool{false, true} {
 		t.Run(map[bool]string{false: "owner read only", true: "everyone"}[broad], func(t *testing.T) {
-			path := filepath.Join(trustedBindingDir(t), "key")
+			path := filepath.Join(t.TempDir(), "key")
 			writePrivateSecret(t, path, "synthetic-key")
 			user, err := windows.GetCurrentProcessToken().GetTokenUser()
 			require.NoError(t, err)
@@ -50,5 +51,17 @@ func TestSecretWindowsAcceptsReadOnlyOwnerAndRejectsBroadAccess(t *testing.T) {
 				require.NoError(t, file.Close())
 			}
 		})
+	}
+}
+
+func TestCredentialBindingWindowsRejectsParentComponents(t *testing.T) {
+	root := t.TempDir()
+	for _, path := range []string{
+		root + `\missing\..\key`,
+		root + `/missing/../key`,
+		root + `\` + strings.Repeat(`longdirectory\`, 20) + `missing\..\key`,
+	} {
+		err := validateCredentialBinding("key", CredentialBindingConfig{File: path})
+		require.ErrorContains(t, err, "must not contain a .. path component")
 	}
 }

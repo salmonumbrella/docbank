@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -133,10 +134,7 @@ func configureRenditionProviders(cfg config.Config) (
 }
 
 func renditionProviderClient(cfg config.Config, egress config.ProviderEgressConfig) (environmentCredentialSecrets, *http.Client, error) {
-	secrets := environmentCredentialSecrets{variables: make(map[string]config.CredentialBindingConfig)}
-	for name, binding := range cfg.CredentialBindings {
-		secrets.variables[name] = binding
-	}
+	secrets := environmentCredentialSecrets{variables: maps.Clone(cfg.CredentialBindings)}
 	transport, err := providerhttp.NewTransport(providerEgressPolicy(egress), nil)
 	return secrets, &http.Client{Transport: transport}, err
 }

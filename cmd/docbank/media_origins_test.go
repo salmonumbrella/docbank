@@ -89,9 +89,10 @@ func mediaOriginTestConfig() config.Config {
 
 func TestMediaOriginFileBindingAuthenticates(t *testing.T) {
 	var requests atomic.Int32
+	authorization := make(chan string, 1)
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
-		require.Equal(t, "Bearer synthetic-cap-key", r.Header.Get("Authorization"))
+		authorization <- r.Header.Get("Authorization")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(`{"data":{}}`))
 	}))
@@ -112,5 +113,6 @@ func TestMediaOriginFileBindingAuthenticates(t *testing.T) {
 	evidence, err := probes["team-cap"](t.Context())
 	require.NoError(t, err)
 	require.Equal(t, int32(1), requests.Load())
+	require.Equal(t, "Bearer synthetic-cap-key", <-authorization)
 	require.Equal(t, "verified", evidence.ProbeState)
 }

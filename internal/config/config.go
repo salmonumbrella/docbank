@@ -990,6 +990,10 @@ func validateCredentialBinding(name string, binding CredentialBindingConfig) err
 	if binding.File != "" && !filepath.IsAbs(binding.File) {
 		return fmt.Errorf("[credential_bindings.%s] file must be an absolute path", name)
 	}
+	parts := strings.FieldsFunc(binding.File, func(r rune) bool { return r == '/' || (r == '\\' && os.IsPathSeparator('\\')) })
+	if slices.Contains(parts, "..") {
+		return fmt.Errorf("[credential_bindings.%s] file must not contain a .. path component", name)
+	}
 	if binding.EnvironmentVariable != "" && !environmentVariablePattern.MatchString(binding.EnvironmentVariable) {
 		return fmt.Errorf("[credential_bindings.%s] environment_variable must be a variable name", name)
 	}
