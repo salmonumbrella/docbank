@@ -74,6 +74,15 @@ export class SavedSearchPins {
     });
   }
 
+  private publish(saved: SavedQuery, ids: string[]): void {
+    const byID = new Map(this.items.map((item) => [item.id, item]));
+    const shown = byID.get(saved.id);
+    if (ids.includes(saved.id) && (!shown || shown.revision <= saved.revision))
+      byID.set(saved.id, saved);
+    this.ids = ids;
+    this.items = ids.flatMap((id) => (byID.has(id) ? [byID.get(id)!] : []));
+  }
+
   async load(session: string, vaultID: string): Promise<void> {
     const request = ++this.generation;
     if (this.session !== session || this.vaultID !== vaultID) {
@@ -118,10 +127,7 @@ export class SavedSearchPins {
           return;
         }
         if (saved?.kind === "query") {
-          const byID = new Map(this.items.map((item) => [item.id, item]));
-          if (latest.includes(id)) byID.set(id, saved);
-          this.ids = latest;
-          this.items = latest.flatMap((key) => (byID.has(key) ? [byID.get(key)!] : []));
+          this.publish(saved, latest);
         } else if (saved || (cause instanceof APIError && cause.status === 404)) {
           const kept = latest.filter((key) => key !== id);
           if (kept.length !== latest.length && !savePins(storage, vaultID, kept)) {
@@ -192,7 +198,7 @@ export class SavedSearchPins {
       const visible = this.items.find((item) => item.id === id);
       if (saved && visible && visible.revision > saved.revision) continue;
       if (saved?.kind === "query") {
-        this.items = this.items.map((item) => (item.id === id ? saved : item));
+        this.publish(saved, this.ids);
         return saved;
       }
       if (!saved && !(cause instanceof APIError && cause.status === 404)) throw cause;

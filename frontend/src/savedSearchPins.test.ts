@@ -522,3 +522,57 @@ it("reports an incompatible envelope on startup and does not overwrite it", asyn
   expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
   pins.dispose();
 });
+
+it("keeps a newer opened revision when an older refresh arrives and publishes other pins", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const record = (queryID: string, name: string, revision: number) => ({
+    id: queryID,
+    name,
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  });
+  const receipt = (queryID: string, name: string, revision: number) =>
+    new Response(JSON.stringify(record(queryID, name, revision)), {
+      headers: { ETag: `"${revision}"` },
+    });
+  savePins(localStorage, vault, [id, id2]);
+  let firstReads = 0,
+    secondReads = 0;
+  let finishFirst!: (response: Response) => void;
+  let finishSecond!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (String(url).endsWith(id)) {
+      if (++firstReads === 2)
+        return new Promise((resolve) => {
+          finishFirst = resolve;
+        });
+      return firstReads === 1 ? receipt(id, "Old", 1) : receipt(id, "New", 2);
+    }
+    if (++secondReads === 2)
+      return new Promise((resolve) => {
+        finishSecond = resolve;
+      });
+    return receipt(id2, "Other", 1);
+  });
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const refreshing = pins.load("session", vault);
+  expect(await pins.open(id)).toMatchObject({ name: "New", revision: 2 });
+  expect(pins.items[0]).toMatchObject({ name: "New", revision: 2 });
+  finishFirst(receipt(id, "Old", 1));
+  finishSecond(receipt(id2, "Other updated", 2));
+  await refreshing;
+  expect(pins.ids).toEqual([id, id2]);
+  expect(pins.items).toMatchObject([
+    { name: "New", revision: 2 },
+    { name: "Other updated", revision: 2 },
+  ]);
+  pins.dispose();
+});
