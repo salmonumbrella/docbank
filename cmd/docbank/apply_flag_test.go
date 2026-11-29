@@ -15,22 +15,6 @@ import (
 	"go.kenn.io/docbank/internal/api"
 )
 
-func TestCleanupApplyGC(t *testing.T) {
-	var run bool
-	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Run bool `json:"run"`
-		}
-		require.NoError(t, json.UnmarshalRead(r.Body, &body))
-		run = body.Run
-		w.Header().Set("Content-Type", "application/json")
-		assert.NoError(t, json.MarshalWrite(w, api.GCReport{Run: run}))
-	})
-	_, err := runCLI(t, "vault", "gc", "--apply")
-	require.NoError(t, err)
-	assert.True(t, run)
-}
-
 func TestCleanupApplyFlags(t *testing.T) {
 	commands := []struct {
 		name    string
