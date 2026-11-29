@@ -192,12 +192,13 @@ docbank document versions prune /taxes/2025/return.pdf --all-prior
 Each command accepts exactly one selector. Nothing changes without `--apply`
 (or its older spelling `--run`), and every request binds to the node ID and
 revision the client inspected. Docbank always keeps the current content, and
-ordinary selectors never select the current row. They also keep any source version still required by a remaining
-`content_revert` record, reporting that dependency instead of producing a
-dangling history graph. With `--all-prior`, you can release the complete older
-graph. When the current head is itself a revert, the transaction first installs
-a same-byte, source-free `content_replace` checkpoint and then removes the old
-graph, including the superseded revert head.
+ordinary selectors never select the current row. They also keep any source
+version still required by a remaining `content_revert` record, reporting that
+dependency instead of producing a dangling history graph. With `--all-prior`,
+you can release the complete older graph. When the current head is itself a
+revert, the transaction first installs a same-byte, source-free
+`content_replace` checkpoint and then removes the old graph, including the
+superseded revert head.
 
 Docbank evaluates an age selection against the wall-clock cutoff reported in
 that request. Time can advance without changing a node revision, so a later

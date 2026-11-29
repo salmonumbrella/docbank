@@ -3035,7 +3035,7 @@ opening the supplied path or looking up a node by content hash.
 ## Maintenance gate
 
 Because of the reachability-then-delete race described in
-[Ownership and concurrency](locking.md), `gc --run`, `trash empty`, and
+[Ownership and concurrency](locking.md), `gc --apply`, `trash empty`, and
 `verify` need the vault quiescent while they run. The daemon holds its
 exclusive vault lock for its entire lifetime rather than per request, so an
 in-process `sync.RWMutex`-shaped gate serializes maintenance against regular

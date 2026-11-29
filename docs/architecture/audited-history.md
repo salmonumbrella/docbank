@@ -1353,9 +1353,10 @@ unguarded SQL path for unaudited metadata after activation.
 `docbank document remove` remains a reversible trash operation for audited
 nodes. Restore works normally, and both transitions appear in history.
 
-Once audit authority exists, `trash empty --run` and `versions prune --run`
-are refused with `audit_mutation_unsupported` (HTTP 409) for every node in the
-vault. Their dry runs still work for inspecting impact.
+Once audit authority exists, `trash empty --apply` and
+`versions prune --apply` are refused with `audit_mutation_unsupported`
+(HTTP 409) for every node in the vault. Their dry runs still work for
+inspecting impact.
 
 Every current and historical content hash protected by audit stays a blob
 reachability root, so GC cannot revoke its catalog authority or unlink its

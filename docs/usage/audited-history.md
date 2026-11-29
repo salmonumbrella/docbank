@@ -232,8 +232,9 @@ recoverable trash and can be restored. Physical pack and repack maintenance also
 remains available because it changes representation without removing logical
 authority, and GC can remove only blobs that no content version retains.
 
-Docbank currently refuses `trash empty --run` and `versions prune --run` once
-audit records exist, though their dry runs still work for inspecting impact.
+Docbank currently refuses `trash empty --apply` and `versions prune --apply`
+once audit records exist, though their dry runs still work for inspecting
+impact.
 There is no command for destroying audit records, even as an exception.
 
 ## Multiple protected directories

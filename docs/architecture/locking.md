@@ -126,13 +126,14 @@ Windows.
 
 ## The maintenance gate
 
-With one process holding the vault lock for its whole run, `vault gc --run`,
-`trash empty`, and `vault verify` cannot take the *vault* lock exclusively per
-command because the daemon already holds it. Instead, an in-process
-`sync.RWMutex`-shaped gate serializes maintenance against regular mutations.
+With one process holding the vault lock for its whole run,
+`vault gc --apply`, `trash empty`, and `vault verify` cannot take the *vault*
+lock exclusively per command because the daemon already holds it. Instead, an
+in-process `sync.RWMutex`-shaped gate serializes maintenance against regular
+mutations.
 Ordinary mutating API handlers take the read side and run concurrently with
-each other. `vault gc --run`, `trash empty`, and `vault verify` take the write
-side, giving them the same "observe a quiescent vault" guarantee as an
+each other. `vault gc --apply`, `trash empty`, and `vault verify` take the
+write side, giving them the same "observe a quiescent vault" guarantee as an
 exclusive per-command lock. Once maintenance is running or waiting for
 in-flight mutations, a new mutation fails immediately with
 `503 maintenance_busy` rather than blocking. Maintenance that is still waiting

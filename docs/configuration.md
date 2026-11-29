@@ -95,8 +95,8 @@ vault root.
 !!! warning
     Do not edit or prune `blobs/` or a secondary namespace by hand. The
     database authorizes physical files, including files for prior document
-    versions. To reclaim space, run `docbank trash empty --run`,
-    `docbank vault gc --run`, and `docbank storage repack` for dead packed
+    versions. To reclaim space, run `docbank trash empty --apply`,
+    `docbank vault gc --apply`, and `docbank storage repack` for dead packed
     payload. To check integrity, run `docbank vault verify`.
 
 ## config.toml

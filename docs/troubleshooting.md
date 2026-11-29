@@ -131,10 +131,10 @@ HTTP clients must also distinguish these responses:
 | `corrupt` | Bytes are readable but no longer match their SHA-256 identity. | Preserve the vault and restore that content from a known-good copy. |
 | `unreadable` | The storage layer returned an I/O or permission error. | Check mounts, permissions, and system logs before retrying. |
 
-Do not run `vault gc --run` as a repair tool. GC removes unreachable data and
-does not repair referenced content. Keep the affected vault intact, save the
-full `verify` output, and restore from a snapshot only after you identify which
-copy is known-good.
+Do not run `vault gc --apply` as a repair tool. GC removes unreachable data
+and does not repair referenced content. Keep the affected vault intact, save
+the full `verify` output, and restore from a snapshot only after you identify
+which copy is known-good.
 
 ## GC reclaimed fewer bytes than expected
 
