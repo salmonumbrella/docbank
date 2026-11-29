@@ -226,7 +226,7 @@ func TestLocalPhotoColdImport(t *testing.T) {
 		settleDaemon(t)
 	}
 	require.True(t, ready, "grid previews must be ready before reviewed builds")
-	for _, name := range names {
+	build := func(name string) {
 		output, err = runCLI(t, "processing", "plan", "/"+name, "--profile", "photos", "--json")
 		require.NoError(t, err, output)
 		var plan api.ProcessingPlan
@@ -235,19 +235,35 @@ func TestLocalPhotoColdImport(t *testing.T) {
 		output, err = runCLI(t, "processing", "build", "/"+name, "--profile", "photos", "--plan-fingerprint", plan.Fingerprint, "--consent", "--json")
 		require.NoError(t, err, output)
 	}
+	build(names[0])
+	// Stop before the normal reconciliation pass so the first reviewed build's
+	// immediate publication is measured separately from later startup work.
+	stop()
+	countVectors := func() int {
+		catalog, e := store.Open(t.Context(), (home.Layout{Root: root}).DBPath())
+		require.NoError(t, e)
+		defer func() { require.NoError(t, catalog.Close()) }()
+		spaces, e := catalog.ListVectorIndexSpaces(t.Context())
+		require.NoError(t, e)
+		count := 0
+		for _, space := range spaces {
+			src, e := catalog.CaptureVectorIndexSource(t.Context(), space)
+			require.NoError(t, e)
+			count += len(src.Members)
+		}
+		return count
+	}
+	immediate := countVectors()
+	require.GreaterOrEqual(t, immediate, 1, "first reviewed build must publish a vector")
+	// A restart triggers the existing startup reconciliation. This is test
+	// evidence for durable state, not an operator recovery requirement.
+	stop = startServe(t)
+	rec = waitForDaemon(t, root)
+	for _, name := range names[1:] {
+		build(name)
+	}
 	wakeDaemon(t)
 	settleDaemon(t)
 	stop()
-	catalog, err := store.Open(t.Context(), (home.Layout{Root: root}).DBPath())
-	require.NoError(t, err)
-	spaces, err := catalog.ListVectorIndexSpaces(t.Context())
-	require.NoError(t, err)
-	count := 0
-	for _, space := range spaces {
-		src, e := catalog.CaptureVectorIndexSource(t.Context(), space)
-		require.NoError(t, e)
-		count += len(src.Members)
-	}
-	require.NoError(t, catalog.Close())
-	require.GreaterOrEqual(t, count, 3)
+	require.GreaterOrEqual(t, countVectors(), 3)
 }
