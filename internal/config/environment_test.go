@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -280,4 +281,83 @@ func TestMCPHTTPPlacementFollowsAPIListener(t *testing.T) {
 			}
 		})
 	}
+}
+
+// trustedBindingDir avoids the system temporary directory, whose shared parent
+// is intentionally rejected by the trusted-path walk on Unix.
+func trustedBindingDir(t *testing.T) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	dir, err := os.MkdirTemp(home, ".docbank-binding-test-")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
+	return dir
+}
+
+func TestCredentialBindingFile(t *testing.T) {
+	dir := trustedBindingDir(t)
+	path := filepath.Join(dir, "key")
+	writePrivateSecret(t, path, "first-key\r\n")
+	binding := CredentialBindingConfig{File: path}
+	value, err := binding.Secret(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "first-key", value)
+	replacement := filepath.Join(dir, "replacement")
+	writePrivateSecret(t, replacement, "second-key\n")
+	require.NoError(t, os.Rename(replacement, path))
+	value, err = binding.Secret(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "second-key", value)
+	t.Setenv("DOCBANK_TEST_BINDING_KEY", "fallback")
+	binding.EnvironmentVariable = "DOCBANK_TEST_BINDING_KEY"
+	binding.File = filepath.Join(dir, "missing")
+	_, err = binding.Secret(t.Context())
+	require.Error(t, err)
+	binding.File = filepath.Join(dir, "invalid")
+	writePrivateSecret(t, binding.File, "bad key\n")
+	_, err = binding.Secret(t.Context())
+	require.ErrorContains(t, err, "credential file must contain")
+	binding.File = ""
+	value, err = binding.Secret(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "fallback", value)
+}
+
+func TestCredentialBindingValidation(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		binding CredentialBindingConfig
+		valid   bool
+	}{
+		{"environment", CredentialBindingConfig{EnvironmentVariable: "TEST_KEY"}, true},
+		{"file", CredentialBindingConfig{File: filepath.Join(trustedBindingDir(t), "key")}, true},
+		{"both", CredentialBindingConfig{EnvironmentVariable: "TEST_KEY", File: filepath.Join(trustedBindingDir(t), "key")}, false},
+		{"neither", CredentialBindingConfig{}, false},
+		{"relative", CredentialBindingConfig{File: "key"}, false},
+		{"invalid environment", CredentialBindingConfig{EnvironmentVariable: "bad name"}, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			err := validateCredentialBinding("key", test.binding)
+			if test.valid {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestCredentialBindingFileLoads(t *testing.T) {
+	clearServerEnvironment(t)
+	dir := trustedBindingDir(t)
+	path := filepath.Join(dir, "key")
+	writePrivateSecret(t, path, "synthetic-key")
+	root := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte("[credential_bindings.key]\nfile = "+strconv.Quote(path)+"\n"), 0o600))
+	cfg, err := Load(root)
+	require.NoError(t, err)
+	value, err := cfg.CredentialBindings["key"].Secret(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "synthetic-key", value)
 }

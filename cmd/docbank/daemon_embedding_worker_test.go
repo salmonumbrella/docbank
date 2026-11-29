@@ -283,7 +283,7 @@ func TestConfigureEmbeddingRuntimesConfiguresCapabilityAttestedVoyageOriginal(t 
 			ConnectTimeout: config.Duration(time.Second), KeepAlive: config.Duration(time.Second),
 			TLSHandshakeTimeout: config.Duration(time.Second)},
 	}
-	secrets := environmentCredentialSecrets{variables: map[string]string{"credential:voyage": "DOCBANK_TEST_VOYAGE_KEY"}}
+	secrets := environmentCredentialSecrets{variables: map[string]config.CredentialBindingConfig{"credential:voyage": {EnvironmentVariable: "DOCBANK_TEST_VOYAGE_KEY"}}}
 	_, final, err := configuredVoyageProvider(profile, contract, secrets)
 	require.NoError(t, err)
 	profile.DescriptorFingerprint = final.Fingerprint

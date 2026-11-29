@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/kit/safefileio"
 )
@@ -203,12 +204,12 @@ environment_variable = "DOCBANK_TEST_MCP_HTTP_TOKEN"
 `), 0o600))
 	t.Setenv("DOCBANK_TEST_MCP_HTTP_TOKEN", "first-start-token")
 
-	_, first, err := loadMCPHTTPConfig(home)
+	_, first, err := loadMCPHTTPConfig(t.Context(), home)
 	require.NoError(t, err)
 	assert.Equal(t, "first-start-token", first)
 	t.Setenv("DOCBANK_TEST_MCP_HTTP_TOKEN", "second-start-token")
 	assert.Equal(t, "first-start-token", first, "a running process must keep its startup credential")
-	_, second, err := loadMCPHTTPConfig(home)
+	_, second, err := loadMCPHTTPConfig(t.Context(), home)
 	require.NoError(t, err)
 	assert.Equal(t, "second-start-token", second, "a restarted process must resolve the binding again")
 }
@@ -237,7 +238,7 @@ func TestResolveMCPHTTPBearerRefusesMissingOrEmptyConfigurationWithoutSecretEcho
 			if test.value != nil {
 				t.Setenv("DOCBANK_TEST_MCP_EMPTY", *test.value)
 			}
-			_, _, err := loadMCPHTTPConfig(home)
+			_, _, err := loadMCPHTTPConfig(t.Context(), home)
 			require.Error(t, err)
 			assert.NotContains(t, err.Error(), sensitive)
 		})
@@ -312,11 +313,39 @@ func TestMCPBearerCanStartFromMountedSecretWithoutTOML(t *testing.T) {
 	require.NoError(t, file.Close())
 	t.Setenv("DOCBANK_MCP_HTTP_TOKEN", "")
 	t.Setenv("DOCBANK_MCP_HTTP_TOKEN_FILE", path)
-	_, token, err := loadMCPHTTPConfig(root)
+	_, token, err := loadMCPHTTPConfig(t.Context(), root)
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-mcp-key", token)
 	t.Setenv("DOCBANK_MCP_HTTP_TOKEN", "conflicting-key")
-	_, _, err = loadMCPHTTPConfig(root)
+	_, _, err = loadMCPHTTPConfig(t.Context(), root)
 	require.ErrorContains(t, err, "cannot both")
 	require.NotContains(t, err.Error(), "conflicting-key")
+}
+
+func bindingTestFile(t *testing.T, value string) string {
+	t.Helper()
+	home, err := os.UserHomeDir()
+	require.NoError(t, err)
+	dir, err := os.MkdirTemp(home, ".docbank-binding-test-")
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, os.RemoveAll(dir)) })
+	path := filepath.Join(dir, "key")
+	file, err := safefileio.CreatePrivateFile(path)
+	require.NoError(t, err)
+	_, err = file.WriteString(value)
+	require.NoError(t, err)
+	require.NoError(t, file.Close())
+	return path
+}
+
+func TestMCPBearerFileBinding(t *testing.T) {
+	cfg := config.Default()
+	cfg.MCP.HTTP.CredentialBinding = "credential:test"
+	cfg.CredentialBindings["test"] = config.CredentialBindingConfig{File: bindingTestFile(t, "synthetic-token\n")}
+	token, err := resolveMCPHTTPBearer(t.Context(), cfg)
+	require.NoError(t, err)
+	require.Equal(t, "synthetic-token", token)
+	cfg.CredentialBindings["test"] = config.CredentialBindingConfig{File: bindingTestFile(t, "invalid token")}
+	_, err = resolveMCPHTTPBearer(t.Context(), cfg)
+	require.ErrorContains(t, err, "credential file must contain")
 }

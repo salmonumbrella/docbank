@@ -92,8 +92,9 @@ func mcpConfigServer(agent agentmcp.Agent, transport, listen string, extraArgs [
 		if err != nil {
 			return agentmcp.Server{}, err
 		}
-		variable, err := mcpHTTPCredentialVariable(cfg)
-		if errors.Is(err, errMCPHTTPCredentialUnset) {
+		binding, err := mcpHTTPCredentialBinding(cfg)
+		variable := binding.EnvironmentVariable
+		if errors.Is(err, errMCPHTTPCredentialUnset) || (err == nil && binding.File != "") {
 			variable = "DOCBANK_MCP_HTTP_TOKEN"
 		} else if err != nil {
 			return agentmcp.Server{}, err

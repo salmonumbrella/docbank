@@ -24,3 +24,17 @@ func openSecret(path string) (*os.File, error) {
 	}
 	return file, nil
 }
+
+func validateBindingSecretFile(file *os.File) error {
+	if err := safefileio.ValidateCurrentUserFile(file); err != nil {
+		return err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if info.Mode().Perm() != 0o400 && info.Mode().Perm() != 0o600 {
+		return errors.New("secret must have mode 0400 or 0600")
+	}
+	return nil
+}

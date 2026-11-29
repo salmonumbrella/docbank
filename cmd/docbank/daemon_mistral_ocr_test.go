@@ -235,7 +235,7 @@ func TestMistralPasswordFileProcessing(t *testing.T) {
 	require.True(t, ok)
 	adapter, err := resolveRenditionAdapter(cfg.RenditionProfiles["documents"])
 	require.NoError(t, err)
-	bound.RenditionProvider, err = adapter.newProvider(environmentCredentialSecrets{variables: map[string]string{"docling": "DOCBANK_TEST_MISTRAL_OCR_KEY"}}, &http.Client{Transport: transport})
+	bound.RenditionProvider, err = adapter.newProvider(environmentCredentialSecrets{variables: map[string]config.CredentialBindingConfig{"docling": {EnvironmentVariable: "DOCBANK_TEST_MISTRAL_OCR_KEY"}}}, &http.Client{Transport: transport})
 	require.NoError(t, err)
 	root := t.TempDir()
 	catalog, err := store.Open(t.Context(), filepath.Join(root, "docbank.db"))

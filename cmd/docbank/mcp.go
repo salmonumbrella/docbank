@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"os/signal"
@@ -99,7 +100,7 @@ func runMCP(cmd *cobra.Command) (retErr error) {
 		if err != nil {
 			return err
 		}
-		cfg, token, err := loadMCPHTTPConfig(layout.Root)
+		cfg, token, err := loadMCPHTTPConfig(ctx, layout.Root)
 		if err != nil {
 			return err
 		}
@@ -139,12 +140,12 @@ var (
 
 // loadMCPHTTPConfig reads MCP HTTP policy and resolves the bearer from its
 // selected named binding, independently of daemon startup policy.
-func loadMCPHTTPConfig(root string) (config.Config, string, error) {
+func loadMCPHTTPConfig(ctx context.Context, root string) (config.Config, string, error) {
 	cfg, err := config.LoadMCPHTTP(root)
 	if err != nil {
 		return config.Config{}, "", err
 	}
-	token, err := resolveMCPHTTPBearer(cfg)
+	token, err := resolveMCPHTTPBearer(ctx, cfg)
 	if err != nil {
 		return config.Config{}, "", err
 	}
@@ -152,12 +153,18 @@ func loadMCPHTTPConfig(root string) (config.Config, string, error) {
 }
 
 // resolveMCPHTTPBearer reads the bearer named by an already validated config.
-func resolveMCPHTTPBearer(cfg config.Config) (string, error) {
-	variable, err := mcpHTTPCredentialVariable(cfg)
+func resolveMCPHTTPBearer(ctx context.Context, cfg config.Config) (string, error) {
+	binding, err := mcpHTTPCredentialBinding(cfg)
 	if err != nil {
 		return "", err
 	}
-	token, selected, err := config.EnvironmentSecret(variable)
+	var token string
+	selected := true
+	if binding.File != "" {
+		token, err = binding.Secret(ctx)
+	} else {
+		token, selected, err = config.EnvironmentSecret(binding.EnvironmentVariable)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -170,17 +177,17 @@ func resolveMCPHTTPBearer(cfg config.Config) (string, error) {
 	return token, nil
 }
 
-func mcpHTTPCredentialVariable(cfg config.Config) (string, error) {
+func mcpHTTPCredentialBinding(cfg config.Config) (config.CredentialBindingConfig, error) {
 	reference := cfg.MCP.HTTP.CredentialBinding
 	if reference == "" {
-		return "", errMCPHTTPCredentialUnset
+		return config.CredentialBindingConfig{}, errMCPHTTPCredentialUnset
 	}
 	name := strings.TrimPrefix(reference, "credential:")
 	binding, ok := cfg.CredentialBindings[name]
 	if !ok {
-		return "", errors.New("MCP HTTP credential binding is not configured")
+		return config.CredentialBindingConfig{}, errors.New("MCP HTTP credential binding is not configured")
 	}
-	return binding.EnvironmentVariable, nil
+	return binding, nil
 }
 
 func init() {

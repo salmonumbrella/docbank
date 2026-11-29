@@ -189,7 +189,7 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	mcpEnabled := cfg.MCP.HTTP.Enabled != nil && *cfg.MCP.HTTP.Enabled
 	if mcpEnabled || cfg.MCPHTTPDefaultOn() {
 		// Resolve from the loaded config so environment overrides still apply.
-		mcpToken, err = resolveMCPHTTPBearer(cfg)
+		mcpToken, err = resolveMCPHTTPBearer(ctx, cfg)
 		if err != nil && mcpEnabled {
 			return fmt.Errorf("%w: %w", daemonconn.ErrDaemonConfigInvalid, err)
 		}

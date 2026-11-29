@@ -1,6 +1,7 @@
 package config
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"go.kenn.io/kit/safefileio"
 )
 
 const maxSecretBytes = 4096
@@ -97,16 +100,9 @@ func EnvironmentSecret(name string) (string, bool, error) {
 		if err != nil {
 			return "", true, fmt.Errorf("%s_FILE requires a readable, current-user-owned, non-symlink regular file with Unix mode 0400/0600 or a private protected Windows ACL: %w", name, err)
 		}
-		data, readErr := io.ReadAll(io.LimitReader(file, maxSecretBytes+3))
-		closeErr := file.Close()
-		if err := errors.Join(readErr, closeErr); err != nil {
+		value, err = readSecretValue(file)
+		if err != nil {
 			return "", true, fmt.Errorf("cannot read %s_FILE: %w", name, err)
-		}
-		value = string(data)
-		if before, ok := strings.CutSuffix(value, "\r\n"); ok {
-			value = before
-		} else {
-			value = strings.TrimSuffix(value, "\n")
 		}
 	}
 	selected := value != "" || path != ""
@@ -114,6 +110,53 @@ func EnvironmentSecret(name string) (string, bool, error) {
 		return "", true, fmt.Errorf("%s must contain 1-4096 bytes without whitespace or control bytes", name)
 	}
 	return value, selected, nil
+}
+
+// Secret resolves the binding at the time it is used.
+func (b CredentialBindingConfig) Secret(ctx context.Context) (string, error) {
+	if b.File == "" {
+		value, ok := os.LookupEnv(b.EnvironmentVariable)
+		if !ok || value == "" {
+			return "", errors.New("credential environment variable is unavailable")
+		}
+		return value, nil
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	file, err := safefileio.OpenSecretFile(b.File)
+	if err != nil {
+		return "", fmt.Errorf("open credential file: %w", err)
+	}
+	if err := validateBindingSecretFile(file); err != nil {
+		_ = file.Close()
+		return "", fmt.Errorf("validate credential file: %w", err)
+	}
+	value, err := readSecretValue(file)
+	if err != nil {
+		return "", fmt.Errorf("read credential file: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	if !validSecret(value) {
+		return "", errors.New("credential file must contain 1-4096 bytes without whitespace or control bytes")
+	}
+	return value, nil
+}
+
+// readSecretValue consumes and closes an already validated handle.
+func readSecretValue(file *os.File) (string, error) {
+	data, readErr := io.ReadAll(io.LimitReader(file, maxSecretBytes+3))
+	closeErr := file.Close()
+	if err := errors.Join(readErr, closeErr); err != nil {
+		return "", err
+	}
+	value := string(data)
+	if before, ok := strings.CutSuffix(value, "\r\n"); ok {
+		return before, nil
+	}
+	return strings.TrimSuffix(value, "\n"), nil
 }
 
 func validSecret(value string) bool {

@@ -42,3 +42,35 @@ func TestSecretFileOwnershipModesAndSymlinks(t *testing.T) {
 	_, err := openSecret(link)
 	require.Error(t, err)
 }
+
+func TestCredentialBindingTrustedPath(t *testing.T) {
+	dir := trustedBindingDir(t)
+	path := filepath.Join(dir, "key")
+	writePrivateSecret(t, path, "synthetic-key")
+	binding := CredentialBindingConfig{File: path}
+	_, err := binding.Secret(t.Context())
+	require.NoError(t, err)
+	binding.File = dir + "/missing/../key"
+	_, err = binding.Secret(t.Context())
+	require.Error(t, err)
+	link := filepath.Join(dir, "link")
+	require.NoError(t, os.Symlink(path, link))
+	binding.File = link
+	value, err := binding.Secret(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "synthetic-key", value)
+	require.NoError(t, os.Chmod(path, 0o644))
+	_, err = binding.Secret(t.Context())
+	require.Error(t, err)
+	binding.File = path
+	_, err = binding.Secret(t.Context())
+	require.Error(t, err)
+	require.NoError(t, os.Chmod(path, 0o600))
+	unsafe := filepath.Join(dir, "unsafe")
+	require.NoError(t, os.Mkdir(unsafe, 0o700))
+	writePrivateSecret(t, filepath.Join(unsafe, "key"), "synthetic-key")
+	require.NoError(t, os.Chmod(unsafe, 0o777))
+	binding.File = filepath.Join(unsafe, "key")
+	_, err = binding.Secret(t.Context())
+	require.Error(t, err)
+}

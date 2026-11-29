@@ -39,18 +39,16 @@ func recoverEmbeddingRuntimeSpool(ctx context.Context, spoolDirectory string) er
 	return err
 }
 
-type environmentCredentialSecrets struct{ variables map[string]string }
+type environmentCredentialSecrets struct {
+	variables map[string]config.CredentialBindingConfig
+}
 
-func (resolver environmentCredentialSecrets) ResolveSecret(_ context.Context, name string) (string, error) {
-	variable, ok := resolver.variables[name]
+func (resolver environmentCredentialSecrets) ResolveSecret(ctx context.Context, name string) (string, error) {
+	binding, ok := resolver.variables[name]
 	if !ok {
 		return "", errors.New("credential binding is unavailable")
 	}
-	value, ok := os.LookupEnv(variable)
-	if !ok || value == "" {
-		return "", errors.New("credential environment variable is unavailable")
-	}
-	return value, nil
+	return binding.Secret(ctx)
 }
 
 // embeddingCredentialSecret resolves the configured Kit source for each call,
@@ -87,10 +85,10 @@ func configureEmbeddingRuntimeBundle(cfg config.Config) (embeddingRuntimeBundle,
 		providers:   make(map[string]document.EmbeddingProvider),
 		classifiers: make(map[string]func(error) (processing.EmbeddingProviderFailure, time.Duration))}
 	registered := make(map[string]document.EmbeddingProvider)
-	secrets := environmentCredentialSecrets{variables: make(map[string]string)}
+	secrets := environmentCredentialSecrets{variables: make(map[string]config.CredentialBindingConfig)}
 	for name, binding := range cfg.CredentialBindings {
 		portable := "credential:" + name
-		secrets.variables[portable] = binding.EnvironmentVariable
+		secrets.variables[portable] = binding
 	}
 	for name := range cfg.EmbeddingProfiles {
 		configured, err := cfg.EmbeddingProfile(name)

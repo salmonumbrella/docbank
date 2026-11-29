@@ -15,7 +15,7 @@ import (
 func TestSecretWindowsAcceptsReadOnlyOwnerAndRejectsBroadAccess(t *testing.T) {
 	for _, broad := range []bool{false, true} {
 		t.Run(map[bool]string{false: "owner read only", true: "everyone"}[broad], func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "key")
+			path := filepath.Join(trustedBindingDir(t), "key")
 			writePrivateSecret(t, path, "synthetic-key")
 			user, err := windows.GetCurrentProcessToken().GetTokenUser()
 			require.NoError(t, err)
@@ -39,10 +39,13 @@ func TestSecretWindowsAcceptsReadOnlyOwnerAndRejectsBroadAccess(t *testing.T) {
 				windows.DACL_SECURITY_INFORMATION|windows.PROTECTED_DACL_SECURITY_INFORMATION,
 				nil, nil, dacl, nil))
 			t.Cleanup(func() { require.NoError(t, winsecurity.RestrictCurrentUserFile(path)) })
+			_, bindingErr := (CredentialBindingConfig{File: path}).Secret(t.Context())
 			file, err := openSecret(path)
 			if broad {
+				require.Error(t, bindingErr)
 				require.Error(t, err)
 			} else {
+				require.NoError(t, bindingErr)
 				require.NoError(t, err)
 				require.NoError(t, file.Close())
 			}

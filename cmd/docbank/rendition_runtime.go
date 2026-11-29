@@ -31,7 +31,7 @@ type renditionProviderInputs struct {
 	adapterContract                    string
 	maxTranscriptChars                 int
 	maxDocumentBytes, maxResponseBytes int64
-	credentialEnvironment              string
+	credential                         config.CredentialBindingConfig
 	runtime                            config.RenditionRuntimeConfig
 	egress                             providerhttp.EgressPolicy
 }
@@ -133,9 +133,9 @@ func configureRenditionProviders(cfg config.Config) (
 }
 
 func renditionProviderClient(cfg config.Config, egress config.ProviderEgressConfig) (environmentCredentialSecrets, *http.Client, error) {
-	secrets := environmentCredentialSecrets{variables: make(map[string]string)}
+	secrets := environmentCredentialSecrets{variables: make(map[string]config.CredentialBindingConfig)}
 	for name, binding := range cfg.CredentialBindings {
-		secrets.variables[name] = binding.EnvironmentVariable
+		secrets.variables[name] = binding
 	}
 	transport, err := providerhttp.NewTransport(providerEgressPolicy(egress), nil)
 	return secrets, &http.Client{Transport: transport}, err
@@ -180,7 +180,7 @@ func configureExternalRendition(cfg config.Config, name string,
 	runtime.ProviderEgressConfig = config.ProviderEgressConfig{}
 	inputs := renditionProviderInputs{runtime: runtime, egress: egress, adapterContract: configured.AdapterContract,
 		maxTranscriptChars: configured.MaxTranscriptChars, maxDocumentBytes: configured.MaxDocumentBytes,
-		maxResponseBytes: configured.MaxResponseBytes, credentialEnvironment: credential.EnvironmentVariable}
+		maxResponseBytes: configured.MaxResponseBytes, credential: credential}
 	disclosure = processing.RuntimeDisclosure{ImmediateProcessor: configured.AdapterContract,
 		UltimateProcessor: descriptor.ID, Endpoint: configured.Runtime.Endpoint,
 		Deployment: configured.DeploymentFingerprint, Model: adapter.model}
@@ -378,7 +378,7 @@ func configureVision(cfg config.Config, name string, registered map[string]regis
 	storedRuntime.CapabilityManifest = ""
 	storedRuntime.ProviderEgressConfig = config.ProviderEgressConfig{}
 	inputs := renditionProviderInputs{runtime: storedRuntime, egress: egress, adapterContract: configured.AdapterContract,
-		maxResponseBytes: configured.MaxResponseBytes, credentialEnvironment: credential.EnvironmentVariable}
+		maxResponseBytes: configured.MaxResponseBytes, credential: credential}
 	disclosure = processing.RuntimeDisclosure{ImmediateProcessor: configured.AdapterContract, UltimateProcessor: descriptor.ID, Endpoint: profile.Origin, Deployment: configured.DeploymentFingerprint, Model: profile.Model}
 	if existing, ok := registered[descriptor.Fingerprint]; ok {
 		if !reflect.DeepEqual(existing.inputs, inputs) {

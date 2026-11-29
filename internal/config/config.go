@@ -364,6 +364,7 @@ type RenditionRuntimeConfig struct {
 
 type CredentialBindingConfig struct {
 	EnvironmentVariable string `toml:"environment_variable"`
+	File                string `toml:"file"`
 }
 
 // MediaConfig limits original media sources independently of transcript bytes.
@@ -983,7 +984,13 @@ func validateCredentialBinding(name string, binding CredentialBindingConfig) err
 	if err := validateProfileName(name, fmt.Sprintf("[credential_bindings.%s]", name)); err != nil {
 		return err
 	}
-	if !environmentVariablePattern.MatchString(binding.EnvironmentVariable) {
+	if (binding.EnvironmentVariable == "") == (binding.File == "") {
+		return fmt.Errorf("[credential_bindings.%s] requires exactly one of environment_variable or file", name)
+	}
+	if binding.File != "" && !filepath.IsAbs(binding.File) {
+		return fmt.Errorf("[credential_bindings.%s] file must be an absolute path", name)
+	}
+	if binding.EnvironmentVariable != "" && !environmentVariablePattern.MatchString(binding.EnvironmentVariable) {
 		return fmt.Errorf("[credential_bindings.%s] environment_variable must be a variable name", name)
 	}
 	return nil

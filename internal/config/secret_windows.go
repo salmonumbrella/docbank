@@ -20,3 +20,7 @@ func openSecret(path string) (*os.File, error) {
 	}
 	return file, nil
 }
+
+func validateBindingSecretFile(file *os.File) error {
+	return safefileio.ValidateCurrentUserFile(file)
+}

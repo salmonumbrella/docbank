@@ -101,6 +101,12 @@ api_key = { env = "DOCBANK_TEST_KIT_KEY" }
 		})
 	}
 
+	t.Run("file binding conflicts", func(t *testing.T) {
+		c := cfg
+		c.CredentialBindings = map[string]CredentialBindingConfig{"embedding-primary": {File: filepath.Join(t.TempDir(), "key")}}
+		require.ErrorContains(t, c.Validate(), "api_key conflicts with the legacy credential binding")
+	})
+
 	t.Run("shared credential conflicts", func(t *testing.T) {
 		c := cfg
 		c.CredentialBindings = nil

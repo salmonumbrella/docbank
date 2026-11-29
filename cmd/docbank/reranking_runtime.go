@@ -23,9 +23,9 @@ type rerankingRuntime struct {
 
 func configureRerankingProviders(cfg config.Config) (map[string]rerankingRuntime, error) {
 	runtimes := make(map[string]rerankingRuntime)
-	secrets := environmentCredentialSecrets{variables: make(map[string]string, len(cfg.CredentialBindings))}
+	secrets := environmentCredentialSecrets{variables: make(map[string]config.CredentialBindingConfig, len(cfg.CredentialBindings))}
 	for name, binding := range cfg.CredentialBindings {
-		secrets.variables["credential:"+name] = binding.EnvironmentVariable
+		secrets.variables["credential:"+name] = binding
 	}
 	for name, processingProfile := range cfg.ProcessingProfiles {
 		configured := processingProfile.Reranking
