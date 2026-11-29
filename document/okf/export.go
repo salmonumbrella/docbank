@@ -10,7 +10,6 @@ import (
 
 	"github.com/yuin/goldmark/v2/ast"
 	"github.com/yuin/goldmark/v2/extension"
-	extast "github.com/yuin/goldmark/v2/extension/ast"
 	"github.com/yuin/goldmark/v2/parser"
 	"unicode/utf8"
 
@@ -98,7 +97,7 @@ func Render(h Header, body []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Description selects the first usable prose block or table cell, folded and rune-bounded.
+// Description selects the first usable prose block, folded and rune-bounded.
 func Description(body []byte) string {
 	if len(body) > descriptionScanBytes {
 		cut := descriptionScanBytes
@@ -118,9 +117,9 @@ func Description(body []byte) string {
 			return ast.WalkContinue, nil
 		}
 		switch n.Kind() {
-		case ast.KindDocument, ast.KindBlockquote, ast.KindList, ast.KindListItem, extast.KindTable, extast.KindTableHeader, extast.KindTableBody, extast.KindTableRow:
+		case ast.KindDocument, ast.KindBlockquote, ast.KindList, ast.KindListItem:
 			return ast.WalkContinue, nil
-		case ast.KindParagraph, extast.KindTableCell:
+		case ast.KindParagraph:
 			result = descriptionParagraph(n, body)
 			if result != "" {
 				return ast.WalkStop, nil
@@ -143,10 +142,10 @@ func descriptionParagraph(paragraph ast.Node, body []byte) string {
 			return ast.WalkContinue, nil
 		}
 		switch n.Kind() {
-		case ast.KindRawHTML:
+		case ast.KindRawHTML, ast.KindCodeSpan:
 			visible = false
 			return ast.WalkStop, nil
-		case ast.KindCodeSpan, ast.KindImage:
+		case ast.KindImage:
 			return ast.WalkSkipChildren, nil
 		}
 		value, ok := n.(*ast.Text)

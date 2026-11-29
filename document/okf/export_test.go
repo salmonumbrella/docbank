@@ -7,6 +7,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/document/bundle"
 )
 
@@ -236,7 +237,8 @@ func TestDescriptionNestedProse(t *testing.T) {
 		{"# Heading only\n", ""},
 		{"```\ncode only\n```\n", ""},
 		{strings.Repeat("a", 300) + " <b>html</b>\n\nNext prose.\n", "Next prose."},
-		{"| Revenue | Tax |\n| --- | --- |\n| 12 | 2 |\n", "Revenue"},
+		{"| Revenue | Tax |\n| --- | --- |\n| 12 | 2 |\n", ""},
+		{"| Revenue | Tax |\n| --- | --- |\n| 12 | 2 |\n\nActual prose.\n", "Actual prose."},
 		{"> - `code`\n> - Nested prose.\n", "Nested prose."},
 		{"# Heading\n\n```\nignore code\n```\n\n<div>ignore html</div>\n\n- ![image](https://example.invalid/i)\n- Usable prose.\n", "Usable prose."},
 	} {
@@ -254,5 +256,44 @@ func TestDescriptionInvisibleAndReference(t *testing.T) {
 		if got := Description([]byte(tc.body)); got != tc.want {
 			t.Errorf("%q: got %q want %q", tc.body, got, tc.want)
 		}
+	}
+}
+
+func TestRenderDescriptionFromXHTML(t *testing.T) {
+	for _, tc := range []struct{ name, content, markdown, want string }{
+		{"inline negation", "<p>Payment is <code>not</code> approved.</p><p>Decision remains pending.</p>", "Payment is `not` approved", "Decision remains pending."},
+		{"inline only", "<p>Payment is <code>not</code> approved.</p>", "Payment is `not` approved", ""},
+		{"table first", "<table><tr><th>Status</th><th>Amount</th></tr><tr><td>Pending</td><td>20</td></tr></table><p>Decision remains pending.</p>", "| Status | Amount |", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := document.RenditionMarkdownFromXHTML([]byte(`<html xmlns="http://www.w3.org/1999/xhtml"><body>`+tc.content+`</body></html>`), 10000)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !strings.Contains(body, tc.markdown) {
+				t.Fatalf("producer body = %q, missing %q", body, tc.markdown)
+			}
+			rendered, err := Render(Header{Title: "Synthetic", Resource: "https://example.invalid"}, []byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			end := bytes.Index(rendered[4:], []byte("\n---\n"))
+			if end < 0 {
+				t.Fatal("missing closing delimiter")
+			}
+			end += 4
+			if !bytes.Equal(rendered[end+5:], []byte(body)) {
+				t.Fatal("retained body changed")
+			}
+			var header struct {
+				Description string `yaml:"description"`
+			}
+			if err := yaml.Unmarshal(rendered[4:end], &header); err != nil {
+				t.Fatal(err)
+			}
+			if header.Description != tc.want {
+				t.Errorf("description = %q, want %q; body = %q", header.Description, tc.want, body)
+			}
+		})
 	}
 }
