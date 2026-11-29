@@ -431,6 +431,10 @@ docbank people rename <person-id> <display-name> --revision REV
 docbank people retire <person-id> --revision REV
 docbank people merge <survivor-id> <absorbed-id> --revision REV --absorbed-revision REV [--operation-id UUID]
 docbank people split <person-id> --revision REV --display-name NAME [--identity ID] [--assertion ID] [--assignment ID] [--external JSON] [--operation-id UUID]
+docbank people link <person-id> --archive ID --uid UID --revision REV [--display-name NAME]
+docbank people unlink <person-id> --archive ID --uid UID --revision REV
+docbank people resolve-external --archive ID --uid UID
+docbank people record-aliases --archive ID --surviving UID --retired UID [--retired UID ...]
 ```
 
 Person commands use the daemon API and emit the same JSON records as the HTTP
@@ -443,6 +447,14 @@ the full split rules. Mutations use the revision you supply. The merge and
 split operation IDs make retries replayable; if you omit one, the CLI generates
 it and prints it to stderr before sending the request. A split needs at least
 one identity, assertion, assignment, or external UID.
+
+`link`, `unlink`, `resolve-external`, and `record-aliases` connect a person to a
+Msgvault contact by archive ID and vCard UID. `link` and `unlink` print the
+contact with the new `person_revision`; pass it as the next `--revision`. A
+contact moves to another person only after it is unlinked. `record-aliases`
+records a Msgvault contact merge, and `resolve-external` follows those aliases
+to the current person. See
+[Link Msgvault contacts](usage/people.md#link-msgvault-contacts).
 
 ## docbank document stat
 

@@ -156,6 +156,9 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `GET /people/by-id/{person_id}` | inspect one person, its identities, and its external UIDs | Implemented |
 | `PATCH /people/by-id/{person_id}` · `POST /people/by-id/{person_id}/retire` | rename or retire one person under `If-Match` | Implemented |
 | `POST /people/by-id/{person_id}/merge` · `POST /people/by-id/{person_id}/split` | merge or split person authority under revision and operation fences | Implemented |
+| `PUT /people/by-id/{person_id}/external-identities` | link (`uid_state: "current"`) or unlink (`"unlinked"`) one Msgvault contact under a required `If-Match`; API key only | Implemented |
+| `GET /people/resolve-external?system=msgvault&archive_id=&uid=` | resolve a Msgvault vCard UID through recorded aliases and person merges to its current person; API key only | Implemented |
+| `POST /people/external-aliases` | record a Msgvault contact merge as retired-to-surviving UID aliases; API key only | Implemented |
 | `POST /versions/{version_id}/download-ticket` | issue a two-minute single-use original download capability for an exact vault, live file node, retained version, hash and size | Implemented |
 | `GET /versions/{version_id}` · `GET /versions/{version_id}/content` | inspect or stream one immutable version by stable UUID | Implemented |
 | `GET\|POST /versions/{version_id}/email` | read or synchronously ensure canonical email metadata for one immutable version | Implemented |
@@ -1845,6 +1848,43 @@ version holding the conflicting face, which can be a retained older version.
 The detail lists each face/version pair and says "more faces also conflict"
 when the list is truncated. `hidden_face_conflict` and
 `inaccessible_face_conflict` report conflicts you cannot open.
+
+## Msgvault contact links
+
+These routes link a person to a Msgvault contact, identified by `system`
+(always `msgvault`), `archive_id` (1–128 bytes), and the contact's vCard `uid`
+(1–256 bytes). They require the API key; browser sessions receive `403`. Daemons
+from v0.18.0 and earlier do not have them and return `404`. For the user steps
+and every refusal, see
+[Link Msgvault contacts](../usage/people.md#link-msgvault-contacts).
+
+`PUT /api/v1/people/by-id/{person_id}/external-identities` takes the person's
+revision in a required `If-Match` and a body such as:
+
+```json
+{"system": "msgvault", "archive_id": "archive-a1", "uid": "urn:uuid:contact-1", "uid_state": "current", "display_name_snapshot": "Ada Example", "last_seen_revision": 7}
+```
+
+- `uid_state: "current"` links the contact. `"unlinked"` unlinks it and ignores
+  `display_name_snapshot` and `last_seen_revision`. A caller cannot store any
+  other state.
+- `display_name_snapshot` is optional, at most 200 bytes, and never used for
+  matching. `last_seen_revision` optionally records the Msgvault contact
+  revision the caller saw.
+- The response body is the saved contact (`uid_kind` is `vcard_uid`) and the
+  quoted `ETag` is the person's new revision, both read in the same
+  transaction. When the link moved an unlinked contact from another person,
+  `relinked_from` names that person, whose revision also advanced.
+
+`GET /api/v1/people/resolve-external?system=msgvault&archive_id=…&uid=…`
+returns `person_id`, `system`, `archive_id`, `requested_uid`, `resolved_uid`,
+`uid_state` (`current`), and `forwarded`, with `Cache-Control: no-store`.
+Unknown and unlinked UIDs return `404 not_found`.
+
+`POST /api/v1/people/external-aliases` takes `system`, `archive_id`,
+`surviving_uid`, and 1–64 `retired_uids`, and echoes the request on success. It records Msgvault's merge as stated;
+Docbank has no Msgvault connection to confirm it, so any API-key holder is
+trusted, as with other operator writes.
 
 ## Photo faces
 

@@ -9,8 +9,23 @@ import (
 var contactArchive, contactUID, contactDisplay, contactSurviving string
 var contactRetired []string
 
+var contactMutationHelp = map[string]struct{ short, long, example string }{
+	"link": {"Link a Msgvault contact to a person", `Link the person to a Msgvault contact by archive ID and vCard UID. Pass the
+revision from people show; the result's person_revision is the next
+--revision. A UID another person holds as unlinked moves here, and the result
+names that person in relinked_from. A UID current on another person, or
+retired by an alias, returns person_identity_conflict. --display-name is an
+optional label for reviewers; Docbank never matches on it. Output: JSON.`,
+		`  docbank people link <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 3`},
+	"unlink": {"Unlink a Msgvault contact from a person", `Withdraw the person's link. The UID stays on the person as unlinked, so
+resolve-external no longer finds it and another person can link it. Pass the
+revision from people show. Output: JSON.`,
+		`  docbank people unlink <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 4`},
+}
+
 func contactMutation(state string) *cobra.Command {
-	command := &cobra.Command{Use: state + " <person-id>", Args: cobra.ExactArgs(1), Short: state + " a contact", RunE: func(cmd *cobra.Command, args []string) error {
+	help := contactMutationHelp[state]
+	command := &cobra.Command{Use: state + " <person-id>", Args: cobra.ExactArgs(1), Short: help.short, Long: help.long, Example: help.example, RunE: func(cmd *cobra.Command, args []string) error {
 		if err := requirePeopleRevision(); err != nil {
 			return err
 		}
@@ -28,10 +43,10 @@ func contactMutation(state string) *cobra.Command {
 		}
 		return writeCLIJSON(cmd.OutOrStdout(), result)
 	}}
-	command.Flags().StringVar(&contactArchive, "archive", "", "contact archive ID")
+	command.Flags().StringVar(&contactArchive, "archive", "", "archive ID from Msgvault")
 	command.Flags().StringVar(&contactUID, "uid", "", "contact vCard UID")
 	if state == "link" {
-		command.Flags().StringVar(&contactDisplay, "display-name", "", "contact display name")
+		command.Flags().StringVar(&contactDisplay, "display-name", "", "optional contact name kept with the link")
 	}
 	_ = command.MarkFlagRequired("archive")
 	_ = command.MarkFlagRequired("uid")
@@ -44,7 +59,10 @@ func init() {
 		command.Flags().Int64Var(&peopleRevision, "revision", 0, "expected person revision")
 		_ = command.MarkFlagRequired("revision")
 	}
-	resolve := &cobra.Command{Use: "resolve-external", Args: cobra.NoArgs, Short: "Resolve a contact", RunE: func(cmd *cobra.Command, _ []string) error {
+	resolve := &cobra.Command{Use: "resolve-external", Args: cobra.NoArgs, Short: "Find the person linked to a Msgvault contact", Long: `Look up the person currently linked to a contact. Recorded aliases and
+person merges are followed; forwarded is true when an alias led to
+resolved_uid. A UID never linked, or unlinked, returns not_found.
+Output: JSON.`, Example: `  docbank people resolve-external --archive archive-a1 --uid urn:uuid:contact-1`, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err
@@ -55,11 +73,15 @@ func init() {
 		}
 		return writeCLIJSON(cmd.OutOrStdout(), result)
 	}}
-	resolve.Flags().StringVar(&contactArchive, "archive", "", "contact archive ID")
+	resolve.Flags().StringVar(&contactArchive, "archive", "", "archive ID from Msgvault")
 	resolve.Flags().StringVar(&contactUID, "uid", "", "contact vCard UID")
 	_ = resolve.MarkFlagRequired("archive")
 	_ = resolve.MarkFlagRequired("uid")
-	aliases := &cobra.Command{Use: "record-aliases", Args: cobra.NoArgs, Short: "Record merged contact identifiers", RunE: func(cmd *cobra.Command, _ []string) error {
+	aliases := &cobra.Command{Use: "record-aliases", Args: cobra.NoArgs, Short: "Record a Msgvault contact merge", Long: `Record that Msgvault merged contacts: each --retired UID now resolves to
+--surviving. A retired UID that was current on a person becomes retired, so
+two people linked to the merged contacts can then be combined with people
+merge. Recording links and merges no person; it only changes what
+resolve-external follows. Output: JSON.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err
@@ -70,9 +92,9 @@ func init() {
 		}
 		return writeCLIJSON(cmd.OutOrStdout(), result)
 	}}
-	aliases.Flags().StringVar(&contactArchive, "archive", "", "contact archive ID")
-	aliases.Flags().StringVar(&contactSurviving, "surviving", "", "surviving contact UID")
-	aliases.Flags().StringArrayVar(&contactRetired, "retired", nil, "retired contact UID")
+	aliases.Flags().StringVar(&contactArchive, "archive", "", "archive ID from Msgvault")
+	aliases.Flags().StringVar(&contactSurviving, "surviving", "", "vCard UID Msgvault kept")
+	aliases.Flags().StringArrayVar(&contactRetired, "retired", nil, "vCard UID Msgvault merged away; repeat for each")
 	_ = aliases.MarkFlagRequired("archive")
 	_ = aliases.MarkFlagRequired("surviving")
 	_ = aliases.MarkFlagRequired("retired")

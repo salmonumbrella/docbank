@@ -1,15 +1,16 @@
 ---
-last_edited: 2026-10-22
+last_edited: 2026-11-29
 title: People
-description: Browse people and their photos, rename or merge people, and manage canonical records through the API and CLI.
+description: Browse people and their photos, rename or merge people, link them to Msgvault contacts, and manage canonical records through the API and CLI.
 ---
 
 # People
 
 Docbank keeps one canonical person record for each person in your vault. You can
 list, search, create, rename, retire, merge, and split these records with the
-daemon API or CLI, and MCP can find and read them. Whenever you edit an existing
-person, you pass the revision returned by the preceding read.
+daemon API or CLI, link them to Msgvault contacts, and MCP can find and read
+them. Whenever you edit an existing person, you pass the revision returned by
+the preceding read.
 
 ## People in Photos
 
@@ -250,3 +251,102 @@ while document views can show the earlier links until that rebuild finishes.
 
 MCP can read people but cannot edit them. Make edits through the CLI or HTTP
 API. The CLI and MCP go through the daemon and do not open the vault directly.
+
+## Link Msgvault contacts
+
+[Msgvault](https://msgvault.io) keeps contacts in archives. Each archive has an
+archive ID, and each contact has a vCard UID: the identifier Msgvault keeps for
+that contact, including after it merges contacts. You can link a Docbank person
+to a contact by its archive ID and vCard UID, then ask which person a UID
+belongs to. You choose every link. Docbank does not read vCards, compare faces,
+or link people automatically.
+
+Only the operator API key can link, unlink, resolve, or record aliases. The CLI
+uses it for you, and browser sessions receive `403`. `docbank people show`,
+`GET /api/v1/people/by-id/{person_id}`, and MCP person reads list a person's
+contacts under `external_identities`, including unlinked and retired ones.
+
+To link a contact and look it up again:
+
+1. Read the person's current revision with `docbank people show <person-id>`.
+2. Link the contact:
+   `docbank people link <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 3`
+3. Resolve the UID:
+   `docbank people resolve-external --archive archive-a1 --uid urn:uuid:contact-1`
+
+`--display-name` (`display_name_snapshot` over HTTP) optionally stores the
+contact's name as you saw it, up to 200 bytes of UTF-8, so a reviewer can tell
+links apart. It is a label, not evidence Docbank checks: lookups and conflicts
+never use it, and unlinking leaves it unchanged.
+
+### Revisions
+
+Link and unlink use the person's revision like any other person edit. Pass it
+as `--revision`, or over HTTP as a quoted `If-Match` value such as `"3"`. A
+missing `If-Match` returns `428 precondition_required`, and a stale one returns
+`412 stale_revision`. Each successful change advances the revision by one. The
+CLI prints the new value as `person_revision`, and HTTP returns it as a quoted
+`ETag` such as `"4"`. The response body and `ETag` come from the same write, so
+you can pass the `ETag` straight to the next `If-Match`.
+
+### Unlink and move a contact
+
+`docbank people unlink <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 4`
+marks the contact `unlinked` on that person. Resolving it then returns
+`404 not_found`. Unlinking through a person who does not hold the contact also
+returns `404 not_found`.
+
+A contact moves to another person only after it is unlinked. Linking an
+unlinked contact to a different person moves it, advances both people's
+revisions, and names the previous person in `relinked_from`. Read that person
+again before editing it. Linking a contact that is still current on someone
+else returns `409 person_identity_conflict`, so unlink it from the wrong person
+first.
+
+Linking also returns `409 person_identity_conflict` when:
+
+- The person already has a different current contact in the same archive.
+- The person already holds 64 contacts, counting unlinked and retired ones.
+- The UID was retired by a recorded alias. Link the surviving UID instead.
+
+### Record Msgvault merges
+
+When Msgvault merges contacts, it keeps one vCard UID and retires the others.
+Recording an alias tells Docbank about that merge; it links no person by
+itself.
+
+```text
+docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2
+```
+
+Repeat `--retired` for up to 64 UIDs per request. Recording does the following
+in one transaction:
+
+- Each retired UID now resolves through its surviving UID. Recording a retired
+  UID again points it at the latest survivor you send.
+- A retired UID that was current on a person becomes `retired`, and that
+  person's revision advances.
+- An unlinked UID stays unlinked and keeps resolving to `404 not_found`.
+- A retired UID equal to the survivor returns `422 invalid_person`. A cycle, or
+  a chain longer than 32 aliases, returns `409 person_identity_conflict` and
+  records nothing.
+
+Recording is the step that lets you merge two Docbank people linked to contacts
+Msgvault merged. Before it, a [merge](#edit-people) between people who each
+hold a current contact in the same archive returns
+`409 person_merge_conflict`. After it, only the survivor's contact is current,
+and the merge can proceed.
+
+Resolution reads aliases but never records them. It follows recorded aliases
+and Docbank person merges to the current surviving person. The result names
+`requested_uid`, the `resolved_uid` it reached, and `forwarded: true` when an
+alias was followed. A UID that was never linked, or is unlinked, returns
+`404 not_found`.
+
+Contacts and aliases are included in [backup](backup.md) and restore.
+
+### Not yet available
+
+The web app has no contact card or contact controls, MCP cannot resolve a
+contact or change links, and Docbank does not compare faces with Msgvault
+contact photos.

@@ -30,7 +30,8 @@ var peopleCmd = &cobra.Command{
 --revision is the optimistic-lock value from show. Identity IDs for split come
 from show. Package assignment IDs come from
 GET /api/v1/packages/by-id/{package_id}/custodians or MCP
-list_package_custodians. All commands print JSON.`,
+list_package_custodians. link, unlink, resolve-external, and record-aliases
+connect people to Msgvault contacts. All commands print JSON.`,
 	GroupID:     groupSources,
 	Use:         "people",
 	Short:       "Manage canonical people",
