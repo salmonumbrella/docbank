@@ -16711,6 +16711,59 @@ func (c *Client) ListWatchedInboxes(ctx context.Context, reqEditors ...runtime.R
 	return responseParser(ctx, resp)
 }
 
+// WaitWatchedSource Wait for watched bytes and report lexical readiness
+func (c *Client) WaitWatchedSource(ctx context.Context, options *WaitWatchedSourceRequestOptions, reqEditors ...runtime.RequestEditorFn) (*WaitWatchedSourceResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"sha256":          {Style: "form", Explode: &[]bool{false}[0]},
+		"source_ref":      {Style: "form", Explode: &[]bool{false}[0]},
+		"timeout_seconds": {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/watches/{name}/sources/wait",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*WaitWatchedSourceResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(WaitWatchedSourceResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "WaitWatchedSourceResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[WaitWatchedSourceErrorResponse](resp, "WaitWatchedSourceErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/watches/{name}/sources/wait")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // CreateWorkspaceQuery Create an exact bounded query snapshot
 func (c *Client) CreateWorkspaceQuery(ctx context.Context, options *CreateWorkspaceQueryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateWorkspaceQueryResponse, error) {
 	var err error
@@ -27456,6 +27509,44 @@ func (o *GetEmailPartRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
+// WaitWatchedSourceRequestOptions is the options needed to make a request to WaitWatchedSource.
+type WaitWatchedSourceRequestOptions struct {
+	PathParams *WaitWatchedSourcePath
+	Query      *WaitWatchedSourceQuery
+}
+
+// GetPathParams returns the path params as a map.
+func (o *WaitWatchedSourceRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *WaitWatchedSourceRequestOptions) GetQuery() (map[string]any, error) {
+	encoded, err := json.Marshal(o.Query, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *WaitWatchedSourceRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *WaitWatchedSourceRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // CreateWorkspaceQueryRequestOptions is the options needed to make a request to CreateWorkspaceQuery.
 type CreateWorkspaceQueryRequestOptions struct {
 	Body *CreateWorkspaceQueryBody
@@ -28617,6 +28708,10 @@ type GetEmailPartPath struct {
 	Role         GetEmailPartPathRole `json:"role"`
 }
 
+type WaitWatchedSourcePath struct {
+	Name string `json:"name"`
+}
+
 type ReadWorkspaceQueryPagePath struct {
 	ID string `json:"id"`
 }
@@ -29437,6 +29532,12 @@ type UploadFileQuery struct {
 
 	// Name Virtual filename; must equal the multipart filename
 	Name string `json:"name"`
+}
+
+type WaitWatchedSourceQuery struct {
+	SourceRef      string `json:"source_ref"`
+	Sha256         string `json:"sha256"`
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitempty"`
 }
 
 type ChallengeDaemonResponse struct {
@@ -31090,6 +31191,10 @@ type GetEmailPartErrorResponse = Error
 type ListWatchedInboxesResponse = api.WatchedInboxList
 
 type ListWatchedInboxesErrorResponse = Error
+
+type WaitWatchedSourceResponse = api.WatchedSourceWait
+
+type WaitWatchedSourceErrorResponse = Error
 
 type CreateWorkspaceQueryResponse = api.WorkspaceQueryResponse
 
@@ -32851,6 +32956,10 @@ type WatchProcessingStatus = api.WatchProcessingStatus
 type WatchedInbox = api.WatchedInbox
 
 type WatchedInboxList = api.WatchedInboxList
+
+type WatchedSourceIndexing = api.WatchedSourceIndexing
+
+type WatchedSourceWait = api.WatchedSourceWait
 
 type WebSignInRecord = api.WebSignInRecord
 

@@ -88,3 +88,58 @@ func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newR
 	}
 	return node, nil
 }
+
+// WatchSourceAcceptance is one snapshot of a watch cursor and retained bytes.
+// Version identifies matching bytes, not necessarily the write that advanced the cursor:
+// SyncWatchedContent can reconcile a cursor with an already-current version.
+type WatchSourceAcceptance struct {
+	Recorded       bool
+	AcceptedSHA256 string
+	Size           int64
+	AbsentSince    string
+	Node           Node
+	Version        *ContentVersion
+}
+
+// WatchedSourceAcceptance reads the cursor and a matching same-node version together.
+func (s *Store) WatchedSourceAcceptance(ctx context.Context, watchName, sourceRef, sha256 string) (WatchSourceAcceptance, error) {
+	var result WatchSourceAcceptance
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
+	if err != nil {
+		return result, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	postgres := s.postgresSchema != ""
+	cursor, err := watchSourceTx(ctx, tx, watchName, sourceRef, postgres)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return result, err
+	}
+	if err == nil {
+		result.Recorded = true
+		result.AcceptedSHA256, result.Size = cursor.blobHash, cursor.size
+		result.Node, err = nodeByIDTx(ctx, tx, cursor.nodeID)
+		if err != nil {
+			return result, err
+		}
+		if cursor.blobHash == sha256 {
+			version, versionErr := scanContentVersion(tx.QueryRowContext(ctx, `SELECT `+contentVersionCols+`
+				FROM content_versions WHERE node_id=$1 AND blob_hash=$2 AND size=$3
+				ORDER BY CASE WHEN version_id=$4 THEN 0 ELSE 1 END, node_revision DESC LIMIT 1`,
+				cursor.nodeID, sha256, cursor.size, result.Node.CurrentVersionID))
+			if versionErr != nil && !errors.Is(versionErr, ErrNotFound) {
+				return result, versionErr
+			}
+			if versionErr == nil {
+				result.Version = &version
+			}
+		}
+	}
+	err = tx.QueryRowContext(ctx, `SELECT absent_since FROM watch_source_absences WHERE watch_name=$1 AND source_ref=$2`, storedString(postgres, watchName), storedString(postgres, sourceRef)).Scan(&result.AbsentSince)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return result, err
+	}
+	if err := tx.Commit(); err != nil {
+		return result, err
+	}
+	return result, nil
+}

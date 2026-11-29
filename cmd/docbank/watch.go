@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -15,7 +16,7 @@ import (
 
 var watchCmd = &cobra.Command{
 	Long: `Watched inboxes are configured in $DOCBANK_HOME/config.toml.
-This command only lists them; edit that config to change what is watched.`,
+Edit that config to change what is watched.`,
 	GroupID: groupSources,
 	Use:     "watch",
 	Short:   "Inspect configured watched inboxes",
@@ -107,8 +108,60 @@ func writeWatchedInboxes(w io.Writer, items []api.WatchedInbox) error {
 	return nil
 }
 
+var watchWaitHash string
+var watchWaitTimeout time.Duration
+var watchWaitJSON bool
+
+var watchWaitCmd = &cobra.Command{
+	Use:   "wait <watch> <source-ref>",
+	Short: "Wait for watched bytes to be accepted",
+	Long:  "Wait for the watch to accept a SHA-256 digest. The returned retained version has matching bytes; it does not identify a particular write event. Lexical indexing is reported separately.",
+	Args:  cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if watchWaitTimeout < 0 || watchWaitTimeout > 50*time.Second || watchWaitTimeout%time.Second != 0 {
+			return usageError(fmt.Errorf("timeout must be a whole number of seconds between 0s and 50s"))
+		}
+		c, err := daemonconn.Ensure(cmd.Context())
+		if err != nil {
+			return err
+		}
+		result, err := c.WaitWatchedSource(cmd.Context(), args[0], args[1], watchWaitHash, int64(watchWaitTimeout/time.Second))
+		if err != nil {
+			return err
+		}
+		return writeWatchWait(cmd.OutOrStdout(), result, watchWaitJSON)
+	},
+}
+
+func writeWatchWait(w io.Writer, result api.WatchedSourceWait, asJSON bool) error {
+	var err error
+	if asJSON {
+		err = writeCLIJSON(w, result)
+	} else if result.Outcome == "accepted" {
+		_, err = fmt.Fprintf(w, "%s node=%d version=%s lexical=%s\n", result.Outcome, result.NodeID, result.ContentVersionID, result.Indexing.Lexical)
+	} else {
+		_, err = fmt.Fprintln(w, result.Outcome)
+	}
+	if err != nil {
+		return err
+	}
+	switch result.Outcome {
+	case "source_missing":
+		return &exitError{code: exitNotFound, err: fmt.Errorf("watched source missing")}
+	case "source_changed":
+		return &exitError{code: exitStale, err: fmt.Errorf("watched source changed")}
+	case "timeout":
+		return &exitError{code: exitBusy, err: fmt.Errorf("watch wait timed out")}
+	}
+	return nil
+}
+
 func init() {
 	watchListCmd.Flags().BoolVar(&watchListJSON, "json", false, "print JSON to stdout")
-	watchCmd.AddCommand(watchListCmd)
+	watchWaitCmd.Flags().StringVar(&watchWaitHash, "sha256", "", "expected lowercase SHA-256")
+	watchWaitCmd.Flags().DurationVar(&watchWaitTimeout, "timeout", 30*time.Second, "maximum wait (0s to 50s)")
+	watchWaitCmd.Flags().BoolVar(&watchWaitJSON, "json", false, "print JSON to stdout")
+	_ = watchWaitCmd.MarkFlagRequired("sha256")
+	watchCmd.AddCommand(watchListCmd, watchWaitCmd)
 	rootCmd.AddCommand(watchCmd)
 }

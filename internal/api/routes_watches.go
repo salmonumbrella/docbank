@@ -5,7 +5,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path"
 	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -14,6 +18,7 @@ import (
 )
 
 func registerWatchRoutes(api huma.API, d Deps) {
+	registerWaitWatchedSource(api, d)
 	type output struct {
 		Body WatchedInboxList
 	}
@@ -97,4 +102,92 @@ func watchProcessingRoutes(ctx context.Context, d Deps, profiles map[string]stri
 	}
 	slices.SortFunc(routes, func(a, b WatchProcessingStatus) int { return cmp.Compare(a.MediaFamily, b.MediaFamily) })
 	return routes
+}
+
+func registerWaitWatchedSource(api huma.API, d Deps) {
+	type input struct {
+		Name           string `path:"name"`
+		SourceRef      string `query:"source_ref" required:"true"`
+		SHA256         string `query:"sha256" required:"true" pattern:"^[0-9a-f]{64}$"`
+		TimeoutSeconds int    `query:"timeout_seconds" default:"30" minimum:"0" maximum:"50"`
+	}
+	type output struct{ Body WatchedSourceWait }
+	huma.Register(api, huma.Operation{
+		OperationID: "waitWatchedSource", Method: http.MethodGet, Path: "/api/v1/watches/{name}/sources/wait",
+		Summary:     "Wait for watched bytes and report lexical readiness",
+		Description: "Returns a retained same-node version with the accepted bytes; it does not identify a particular write event.",
+	}, func(ctx context.Context, in *input) (*output, error) {
+		if !slices.ContainsFunc(d.Cfg.Watches, func(w config.WatchConfig) bool { return w.Name == in.Name }) {
+			return nil, NewError(http.StatusNotFound, "watch_not_found", "watch not found")
+		}
+		ref := in.SourceRef
+		if !utf8.ValidString(ref) || ref == "" || ref == "." || path.IsAbs(ref) || ref == ".." || strings.HasPrefix(ref, "../") || path.Clean(ref) != ref || strings.Contains(ref, "\\") {
+			return nil, NewError(http.StatusUnprocessableEntity, "validation", "source_ref must be a canonical relative slash path")
+		}
+		timeout := in.TimeoutSeconds
+		start := time.Now()
+		deadline := start.Add(time.Duration(timeout) * time.Second)
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		var firstHash string
+		initialAbsence := ""
+		first := true
+		changed := false
+		for {
+			snapshot, err := d.Store.WatchedSourceAcceptance(ctx, in.Name, ref, in.SHA256)
+			if err != nil {
+				return nil, FromStoreError(err)
+			}
+			result := WatchedSourceWait{Watch: in.Name, SourceRef: ref, ExpectedSHA256: in.SHA256, Recorded: snapshot.Recorded, AcceptedSHA256: snapshot.AcceptedSHA256, AbsentSince: snapshot.AbsentSince}
+			if first {
+				firstHash = snapshot.AcceptedSHA256
+				initialAbsence = snapshot.AbsentSince
+				first = false
+			} else if snapshot.AcceptedSHA256 != firstHash {
+				changed = true
+			}
+			absentAt, _ := time.Parse(time.RFC3339, snapshot.AbsentSince)
+			if snapshot.Node.TrashedAt != nil || (!absentAt.IsZero() && (snapshot.AbsentSince != initialAbsence || !absentAt.Before(start))) {
+				result.Outcome = "source_missing"
+				return &output{Body: result}, nil
+			}
+			if snapshot.Version != nil {
+				result.Outcome = "accepted"
+				result.NodeID = snapshot.Node.ID
+				result.ContentVersionID = snapshot.Version.ID
+				result.SHA256 = snapshot.Version.BlobHash
+				result.Size = snapshot.Version.Size
+				result.IsCurrent = snapshot.Node.CurrentVersionID == snapshot.Version.ID
+				lexical := "not_current"
+				if result.IsCurrent {
+					coverage, err := searchTextCoverage(ctx, d, store.SearchOptions{ContentVersionIDs: []string{snapshot.Version.ID}})
+					if err != nil {
+						return nil, err
+					}
+					lexical = "ready"
+					if coverage.Pending > 0 {
+						lexical = "pending"
+					} else if coverage.NoText > 0 {
+						lexical = "no_text"
+					}
+				}
+				result.Indexing = &WatchedSourceIndexing{Lexical: lexical}
+				return &output{Body: result}, nil
+			}
+			if !time.Now().Before(deadline) {
+				result.Outcome = "timeout"
+				if snapshot.AbsentSince != "" {
+					result.Outcome = "source_missing"
+				} else if changed && snapshot.AcceptedSHA256 != in.SHA256 {
+					result.Outcome = "source_changed"
+				}
+				return &output{Body: result}, nil
+			}
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-ticker.C:
+			}
+		}
+	})
 }

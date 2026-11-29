@@ -64,3 +64,23 @@ func TestWriteWatchedInboxesDisplaysActivity(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchWaitOutputAndExitCodes(t *testing.T) {
+	for _, tc := range []struct {
+		outcome string
+		code    int
+	}{{"accepted", exitSuccess}, {"source_missing", exitNotFound}, {"source_changed", exitStale}, {"timeout", exitBusy}} {
+		t.Run(tc.outcome, func(t *testing.T) {
+			result := api.WatchedSourceWait{Outcome: tc.outcome, NodeID: 4, ContentVersionID: "synthetic-version", Indexing: &api.WatchedSourceIndexing{Lexical: "pending"}}
+			for _, asJSON := range []bool{false, true} {
+				var out bytes.Buffer
+				err := writeWatchWait(&out, result, asJSON)
+				assert.Equal(t, tc.code, commandExitCode(err, true))
+				assert.Contains(t, out.String(), tc.outcome)
+				if tc.outcome == "accepted" {
+					assert.Contains(t, out.String(), "pending")
+				}
+			}
+		})
+	}
+}

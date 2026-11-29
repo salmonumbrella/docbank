@@ -3026,6 +3026,7 @@ export interface EmailResourceV1 {
   candidates: string[];
   /** @nullable */
   cid: string | null;
+  referenced?: boolean;
   state: string;
 }
 
@@ -9363,6 +9364,28 @@ export interface WatchedInboxList {
   items: WatchedInbox[];
 }
 
+export interface WatchedSourceIndexing {
+  lexical: string;
+}
+
+export interface WatchedSourceWait {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  absent_since?: string;
+  accepted_sha256?: string;
+  content_version_id?: string;
+  expected_sha256: string;
+  indexing?: WatchedSourceIndexing;
+  is_current: boolean;
+  node_id?: number;
+  outcome: string;
+  recorded: boolean;
+  sha256?: string;
+  size: number;
+  source_ref: string;
+  watch: string;
+}
+
 export interface WebSignInRecord {
   created_at: string;
   expires_at: string;
@@ -10678,6 +10701,19 @@ Range?: string;
 };
 
 export type EnsureEmailMetadataBody = { [key: string]: unknown };
+
+export type WaitWatchedSourceParams = {
+source_ref: string;
+/**
+ * @pattern ^[0-9a-f]{64}$
+ */
+sha256: string;
+/**
+ * @minimum 0
+ * @maximum 50
+ */
+timeout_seconds?: number;
+};
 
 export type Health200 = {
   status: string;
@@ -22756,6 +22792,40 @@ export const getListWatchedInboxesUrl = () => {
 export const listWatchedInboxes = async ( options?: Parameters<typeof sessionJSON>[1]): Promise<WatchedInboxList> => {
 
   return sessionJSON<WatchedInboxList>(getListWatchedInboxesUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export const getWaitWatchedSourceUrl = (name: string,
+    params: WaitWatchedSourceParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/watches/${encodeURIComponent(String(name))}/sources/wait?${stringifiedParams}` : `/api/v1/watches/${encodeURIComponent(String(name))}/sources/wait`
+}
+
+/**
+ * Returns a retained same-node version with the accepted bytes; it does not identify a particular write event.
+ * @summary Wait for watched bytes and report lexical readiness
+ */
+export const waitWatchedSource = async (name: string,
+    params: WaitWatchedSourceParams, options?: Parameters<typeof sessionJSON>[1]): Promise<WatchedSourceWait> => {
+
+  return sessionJSON<WatchedSourceWait>(getWaitWatchedSourceUrl(name,params),
   {
     ...options,
     method: 'GET'

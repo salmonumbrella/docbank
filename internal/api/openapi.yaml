@@ -6574,6 +6574,8 @@ components:
           type:
             - string
             - "null"
+        referenced:
+          type: boolean
         state:
           type: string
       required:
@@ -22640,6 +22642,69 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/api
         name: api
+    WatchedSourceIndexing:
+      additionalProperties: false
+      properties:
+        lexical:
+          type: string
+      required:
+        - lexical
+      type: object
+      x-go-type: api.WatchedSourceIndexing
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    WatchedSourceWait:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/WatchedSourceWait.json
+          format: uri
+          readOnly: true
+          type: string
+        absent_since:
+          type: string
+        accepted_sha256:
+          type: string
+        content_version_id:
+          type: string
+        expected_sha256:
+          type: string
+        indexing:
+          $ref: "#/components/schemas/WatchedSourceIndexing"
+        is_current:
+          type: boolean
+        node_id:
+          format: int64
+          type: integer
+        outcome:
+          type: string
+        recorded:
+          type: boolean
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+        source_ref:
+          type: string
+        watch:
+          type: string
+      required:
+        - outcome
+        - watch
+        - source_ref
+        - expected_sha256
+        - recorded
+        - size
+        - is_current
+      type: object
+      x-go-type: api.WatchedSourceWait
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     WebSignInRecord:
       additionalProperties: false
       properties:
@@ -34480,6 +34545,52 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: List effective watched-inbox configuration and runner status
+  /api/v1/watches/{name}/sources/wait:
+    get:
+      description: Returns a retained same-node version with the accepted bytes; it does not identify a particular write event.
+      operationId: waitWatchedSource
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: source_ref
+          required: true
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: sha256
+          required: true
+          schema:
+            pattern: ^[0-9a-f]{64}$
+            type: string
+        - explode: false
+          in: query
+          name: timeout_seconds
+          schema:
+            default: 30
+            format: int64
+            maximum: 50
+            minimum: 0
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchedSourceWait"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Wait for watched bytes and report lexical readiness
   /api/v1/workspace/queries:
     post:
       operationId: createWorkspaceQuery

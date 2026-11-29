@@ -1588,3 +1588,24 @@ func fromStoreTag(tag store.Tag) Tag {
 		AssignmentCount: tag.AssignmentCount,
 	}
 }
+
+// WatchedSourceWait reports watched byte acceptance and separate lexical readiness.
+type WatchedSourceWait struct {
+	Outcome          string                 `json:"outcome"`
+	Watch            string                 `json:"watch"`
+	SourceRef        string                 `json:"source_ref"`
+	ExpectedSHA256   string                 `json:"expected_sha256"`
+	Recorded         bool                   `json:"recorded"`
+	AcceptedSHA256   string                 `json:"accepted_sha256,omitempty"`
+	AbsentSince      string                 `json:"absent_since,omitempty"`
+	NodeID           int64                  `json:"node_id,omitempty"`
+	ContentVersionID string                 `json:"content_version_id,omitempty"`
+	SHA256           string                 `json:"sha256,omitempty"`
+	Size             int64                  `json:"size"`
+	IsCurrent        bool                   `json:"is_current"`
+	Indexing         *WatchedSourceIndexing `json:"indexing,omitempty"`
+}
+
+type WatchedSourceIndexing struct {
+	Lexical string `json:"lexical"`
+}

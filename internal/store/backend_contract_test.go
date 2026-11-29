@@ -2533,6 +2533,7 @@ var backendSuites = []backendSuite{
 		{"IngestOperations", nil, checkIngestOperationsPostgres},
 		{"PlannedIngest", nil, checkPlannedIngestPostgres},
 		{"WatchAndPush", nil, checkWatchAndPushPostgres},
+		{"WatchedSourceAcceptance", func(t *testing.T) { checkWatchedSourceAcceptance(t, newTestStore) }, func(t *testing.T) { checkWatchedSourceAcceptance(t, newPostgresQueryStore) }},
 	}},
 	{name: "sources", postgres: "native operations", scope: "Provenance, collections, labels and related photo/event effects.", scenarios: []backendScenario{
 		{"ProvenancePhotoEffects", nil, checkProvenancePhotoEffectsPostgres},
