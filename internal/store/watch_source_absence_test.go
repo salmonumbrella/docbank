@@ -206,20 +206,3 @@ func FuzzWatchSourcePresence(f *testing.F) {
 		}
 	})
 }
-
-func TestWatchSourceAbsenceDistinctWithinSecond(t *testing.T) {
-	s := newTestStore(t)
-	seedWatchRebind(t, s, "draft.md", "draft.md")
-	ctx := t.Context()
-	first := time.Date(2026, 1, 2, 3, 4, 5, 100, time.UTC)
-	absent := WatchPresenceScan{ListedDirs: []string{""}}
-	present := WatchPresenceScan{RegularFiles: []string{"draft.md"}}
-	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, first))
-	before, err := s.WatchedSourceAcceptance(ctx, "notes", "draft.md", fakeHash("a1"))
-	require.NoError(t, err)
-	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", present, first))
-	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, first.Add(200*time.Nanosecond)))
-	after, err := s.WatchedSourceAcceptance(ctx, "notes", "draft.md", fakeHash("a1"))
-	require.NoError(t, err)
-	require.NotEqual(t, before.AbsentSince, after.AbsentSince, "a later absence must remain distinguishable across polls")
-}

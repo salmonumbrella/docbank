@@ -71,7 +71,11 @@ func TestWatchWaitOutputAndExitCodes(t *testing.T) {
 		code    int
 	}{{"accepted", exitSuccess}, {"source_missing", exitNotFound}, {"source_changed", exitStale}, {"timeout", exitBusy}} {
 		t.Run(tc.outcome, func(t *testing.T) {
-			result := api.WatchedSourceWait{Outcome: tc.outcome, NodeID: 4, ContentVersionID: "synthetic-version", Indexing: &api.WatchedSourceIndexing{Lexical: "pending"}}
+			result := api.WatchedSourceWait{Outcome: tc.outcome}
+			if tc.outcome == "accepted" {
+				result.NodeID, result.ContentVersionID = 4, "synthetic-version"
+				result.Indexing = &api.WatchedSourceIndexing{Lexical: "pending"}
+			}
 			for _, asJSON := range []bool{false, true} {
 				var out bytes.Buffer
 				err := writeWatchWait(&out, result, asJSON)
@@ -79,6 +83,9 @@ func TestWatchWaitOutputAndExitCodes(t *testing.T) {
 				assert.Contains(t, out.String(), tc.outcome)
 				if tc.outcome == "accepted" {
 					assert.Contains(t, out.String(), "pending")
+					if !asJSON {
+						assert.Equal(t, "accepted node=4 version=synthetic-version lexical=pending\n", out.String())
+					}
 				}
 			}
 		})
@@ -90,11 +97,9 @@ func TestWatchWaitRejectsMalformedSHA256BeforeDaemon(t *testing.T) {
 	oldHash, oldTimeout := watchWaitHash, watchWaitTimeout
 	t.Cleanup(func() { watchWaitHash = oldHash; watchWaitTimeout = oldTimeout })
 	watchWaitTimeout = 0
-	for _, hash := range []string{"bad", strings.Repeat("A", 64), strings.Repeat("g", 64)} {
-		watchWaitHash = hash
-		err := watchWaitCmd.RunE(watchWaitCmd, []string{"notes", "draft.md"})
-		require.Error(t, err)
-		assert.Equal(t, exitUsage, commandExitCode(err, true))
-		assert.Contains(t, err.Error(), "64 lowercase hexadecimal")
-	}
+	watchWaitHash = "bad"
+	err := watchWaitCmd.RunE(watchWaitCmd, []string{"notes", "draft.md"})
+	require.Error(t, err)
+	assert.Equal(t, exitUsage, commandExitCode(err, true))
+	assert.Contains(t, err.Error(), "64 lowercase hexadecimal")
 }

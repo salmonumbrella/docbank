@@ -12,7 +12,7 @@ func checkWatchedSourceAcceptance(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	s := open(t)
 	ctx := t.Context()
-	ref := "notes\x00/draft.md"
+	ref := "notes/café.md"
 	node := seedWatchRebind(t, s, ref, "draft.md")
 	missing, err := s.WatchedSourceAcceptance(ctx, "notes", "other.md", fakeHash("a1"))
 	require.NoError(t, err)
@@ -31,6 +31,24 @@ func checkWatchedSourceAcceptance(t *testing.T, open func(*testing.T) *Store) {
 	binary, err := s.WatchedSourceAcceptance(ctx, "notes", "same.bin", fakeHash("a1"))
 	require.NoError(t, err)
 	require.Equal(t, "not_indexed", binary.Lexical, "another version's queued blob is not eligibility")
+	for _, tc := range []struct{ name, status, text string }{
+		{"failed", ExtractionFailed, ""}, {"empty", ExtractionOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			hash := testSHA256([]byte("synthetic " + tc.name))
+			_, err := s.IngestFileExact(ctx, run, s.RootID(), tc.name+".txt", hash, 5, "text/plain", tc.name+".txt", "")
+			require.NoError(t, err)
+			extraction := ExtractionResult{BlobHash: hash, Extractor: "plain-text", ExtractorVersion: 1, Status: tc.status, Text: tc.text}
+			if tc.status == ExtractionFailed {
+				extraction.Error = "synthetic failure"
+			}
+			require.NoError(t, s.RecordExtraction(ctx, extraction))
+			result, err := s.WatchedSourceAcceptance(ctx, "notes", tc.name+".txt", hash)
+			require.NoError(t, err)
+			require.NotEmpty(t, result.VersionID)
+			require.Equal(t, "not_indexed", result.Lexical)
+		})
+	}
 	require.NoError(t, s.RecordExtraction(ctx, ExtractionResult{BlobHash: fakeHash("a1"), Extractor: "plain-text", ExtractorVersion: 1, Status: ExtractionOK, Text: "synthetic searchable text"}))
 	got, err = s.WatchedSourceAcceptance(ctx, "notes", ref, fakeHash("a1"))
 	require.NoError(t, err)

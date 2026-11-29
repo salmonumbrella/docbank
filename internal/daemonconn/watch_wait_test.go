@@ -19,18 +19,18 @@ func TestWaitWatchedSourceValidatesReceipt(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		change  func(*api.WatchedSourceWait)
-		invalid bool
+		wantErr string
 	}{
-		{"valid", func(*api.WatchedSourceWait) {}, false},
-		{"wrong watch", func(r *api.WatchedSourceWait) { r.Watch = "other" }, true},
-		{"wrong ref", func(r *api.WatchedSourceWait) { r.SourceRef = "other" }, true},
-		{"wrong expected hash", func(r *api.WatchedSourceWait) { r.ExpectedSHA256 = strings.Repeat("b", 64) }, true},
-		{"missing node", func(r *api.WatchedSourceWait) { r.NodeID = 0 }, true},
-		{"wrong version", func(r *api.WatchedSourceWait) { r.ContentVersionID = "invalid" }, true},
-		{"missing size", func(r *api.WatchedSourceWait) { r.Size = nil }, true},
-		{"missing current", func(r *api.WatchedSourceWait) { r.IsCurrent = nil }, true},
-		{"zero and noncurrent", func(r *api.WatchedSourceWait) { r.Size = new(int64(0)); r.IsCurrent = new(false) }, false},
-		{"negative size", func(r *api.WatchedSourceWait) { r.Size = new(int64(-1)) }, true},
+		{"valid", func(*api.WatchedSourceWait) {}, ""},
+		{"wrong watch", func(r *api.WatchedSourceWait) { r.Watch = "other" }, "mismatched watch wait receipt"},
+		{"wrong ref", func(r *api.WatchedSourceWait) { r.SourceRef = "other" }, "mismatched watch wait receipt"},
+		{"wrong expected hash", func(r *api.WatchedSourceWait) { r.ExpectedSHA256 = strings.Repeat("b", 64) }, "mismatched watch wait receipt"},
+		{"missing node", func(r *api.WatchedSourceWait) { r.NodeID = 0 }, "invalid watch acceptance"},
+		{"wrong version", func(r *api.WatchedSourceWait) { r.ContentVersionID = "invalid" }, "invalid watch acceptance"},
+		{"missing size", func(r *api.WatchedSourceWait) { r.Size = nil }, "invalid watch acceptance"},
+		{"missing current", func(r *api.WatchedSourceWait) { r.IsCurrent = nil }, "invalid watch acceptance"},
+		{"zero and noncurrent", func(r *api.WatchedSourceWait) { r.Size = new(int64(0)); r.IsCurrent = new(false) }, ""},
+		{"negative size", func(r *api.WatchedSourceWait) { r.Size = new(int64(-1)) }, "invalid watch acceptance"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			receipt := good
@@ -44,8 +44,8 @@ func TestWaitWatchedSourceValidatesReceipt(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			_, err := daemonconn.New(server.URL, "key").WaitWatchedSource(t.Context(), "notes", "draft.md", hash, 0)
-			if tc.invalid {
-				require.Error(t, err)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
 			} else {
 				require.NoError(t, err)
 			}
