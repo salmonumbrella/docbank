@@ -294,7 +294,9 @@ vector-generation activation, and retirement paths. Docbank checks visibility,
 current content, preview identity, purge state, and consent before upload and
 again before publication. Export and backup retain image authority alongside the
 existing embedding catalog. Configure the bridge's limits to match your
-provider; image inference runs through the configured bridge.
+provider; image inference runs through the configured bridge. To embed photos
+without a hosted provider, run the
+[local photo embedding bridge](https://github.com/kenn-io/docbank/tree/main/deploy/litert-embedding) on the same machine.
 
 ## Review and render a native PDF
 

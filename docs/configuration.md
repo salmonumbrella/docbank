@@ -1478,6 +1478,14 @@ Meaning returns an empty result without fallback, while Hybrid keeps metadata
 matches. Changing the threshold leaves all fingerprints unchanged and requires
 no reindexing.
 
+To run the bridge on the same machine, use the
+[local photo embedding bridge](https://github.com/kenn-io/docbank/tree/main/deploy/litert-embedding). An image bridge may use
+`trust_boundary = "local_process"` only with a literal loopback HTTP endpoint,
+such as `http://127.0.0.1:30006`, and `allowed_cidrs` naming exactly that host
+(`127.0.0.1/32`), with `proxy_mode = "disabled"` and no `spki_sha256`. It
+still requires a credential binding. Its sample configuration leaves
+`min_query_similarity` unset because no floor has been calibrated for it.
+
 ```toml
 [processing_profiles.photos]
 embeddings = ["images"]
