@@ -143,17 +143,10 @@ environment_variable = 'DOCBANK_TEST_SNIPPET_TOKEN'
 		assert.Equal(t, endpoint.url, entry["url"])
 		assert.Equal(t, "DOCBANK_TEST_SNIPPET_TOKEN", entry["bearer_token_env_var"])
 	}
-}
-
-func TestMCPConfigFileBindingUsesClientVariable(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("DOCBANK_HOME", root)
-	t.Setenv("DOCBANK_MCP_HTTP_TOKEN", "")
-	t.Setenv("DOCBANK_MCP_HTTP_TOKEN_FILE", "")
 	path := filepath.Join(root, "private-key")
 	data := "[mcp.http]\ncredential_binding = 'credential:snippet'\n[credential_bindings.snippet]\nfile = " + strconv.Quote(path) + "\n"
 	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(data), 0o600))
-	out, err := runCLI(t, "mcp", "config", "--client", "codex", "--transport", "http", "--listen", "127.0.0.1:7341")
+	out, err = runCLI(t, "mcp", "config", "--client", "codex", "--transport", "http", "--listen", "127.0.0.1:7341")
 	require.NoError(t, err)
 	assert.Equal(t, "DOCBANK_MCP_HTTP_TOKEN", decodeMCPConfig(t, "codex", out)["bearer_token_env_var"])
 	assert.NotContains(t, out, path)

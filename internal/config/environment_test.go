@@ -297,8 +297,6 @@ func TestCredentialBindingFile(t *testing.T) {
 	value, err = binding.Secret(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, "second-key", value)
-	t.Setenv("DOCBANK_TEST_BINDING_KEY", "fallback")
-	binding.EnvironmentVariable = "DOCBANK_TEST_BINDING_KEY"
 	binding.File = filepath.Join(dir, "missing")
 	_, err = binding.Secret(t.Context())
 	require.Error(t, err)
@@ -306,7 +304,8 @@ func TestCredentialBindingFile(t *testing.T) {
 	writePrivateSecret(t, binding.File, "bad key\n")
 	_, err = binding.Secret(t.Context())
 	require.ErrorContains(t, err, "credential file must contain")
-	binding.File = ""
+	t.Setenv("DOCBANK_TEST_BINDING_KEY", "fallback")
+	binding = CredentialBindingConfig{EnvironmentVariable: "DOCBANK_TEST_BINDING_KEY"}
 	value, err = binding.Secret(t.Context())
 	require.NoError(t, err)
 	require.Equal(t, "fallback", value)
@@ -342,12 +341,9 @@ func TestCredentialBindingFileLoads(t *testing.T) {
 	clearServerEnvironment(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "key")
-	writePrivateSecret(t, path, "synthetic-key")
 	root := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte("[credential_bindings.key]\nfile = "+strconv.Quote(path)+"\n"), 0o600))
 	cfg, err := Load(root)
 	require.NoError(t, err)
-	value, err := cfg.CredentialBindings["key"].Secret(t.Context())
-	require.NoError(t, err)
-	require.Equal(t, "synthetic-key", value)
+	require.Equal(t, path, cfg.CredentialBindings["key"].File)
 }

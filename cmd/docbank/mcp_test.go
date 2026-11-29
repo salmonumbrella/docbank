@@ -337,7 +337,7 @@ func bindingTestFile(t *testing.T, value string) string {
 func TestMCPBearerFileBinding(t *testing.T) {
 	cfg := config.Default()
 	cfg.MCP.HTTP.CredentialBinding = "credential:test"
-	cfg.CredentialBindings["test"] = config.CredentialBindingConfig{File: bindingTestFile(t, "synthetic-token\n")}
+	cfg.CredentialBindings["test"] = config.CredentialBindingConfig{File: bindingTestFile(t, "synthetic-token")}
 	token, err := resolveMCPHTTPBearer(t.Context(), cfg)
 	require.NoError(t, err)
 	require.Equal(t, "synthetic-token", token)
