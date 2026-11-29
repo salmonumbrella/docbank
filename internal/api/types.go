@@ -1601,8 +1601,8 @@ type WatchedSourceWait struct {
 	NodeID           int64                  `json:"node_id,omitempty"`
 	ContentVersionID string                 `json:"content_version_id,omitempty"`
 	SHA256           string                 `json:"sha256,omitempty"`
-	Size             int64                  `json:"size"`
-	IsCurrent        bool                   `json:"is_current"`
+	Size             *int64                 `json:"size,omitempty"`
+	IsCurrent        *bool                  `json:"is_current,omitempty"`
 	Indexing         *WatchedSourceIndexing `json:"indexing,omitempty"`
 }
 

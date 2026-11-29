@@ -1558,15 +1558,23 @@ func validateWatchSourceRecord(v metadataWatchSource) error {
 	if err := validateUTF8Field("watched source name", v.WatchName); err != nil {
 		return err
 	}
-	if err := validateUTF8Field("watched source reference", v.SourceRef); err != nil {
+	if err := ValidateWatchSourceRef(v.SourceRef); err != nil {
 		return err
-	}
-	if v.SourceRef == "." || path.IsAbs(v.SourceRef) || v.SourceRef == ".." ||
-		strings.HasPrefix(v.SourceRef, "../") || path.Clean(v.SourceRef) != v.SourceRef {
-		return fmt.Errorf("invalid watched source reference %q", v.SourceRef)
 	}
 	if _, err := packstore.ParseHash(v.BlobHash); err != nil {
 		return fmt.Errorf("invalid watched source blob hash: %w", err)
+	}
+	return nil
+}
+
+// ValidateWatchSourceRef checks the canonical relative reference used by watches.
+func ValidateWatchSourceRef(ref string) error {
+	if err := validateUTF8Field("watched source reference", ref); err != nil {
+		return err
+	}
+	if ref == "" || ref == "." || path.IsAbs(ref) || ref == ".." ||
+		strings.HasPrefix(ref, "../") || path.Clean(ref) != ref {
+		return fmt.Errorf("invalid watched source reference %q", ref)
 	}
 	return nil
 }

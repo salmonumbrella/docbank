@@ -5,11 +5,8 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"path"
 	"slices"
-	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -121,7 +118,7 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 			return nil, NewError(http.StatusNotFound, "watch_not_found", "watch not found")
 		}
 		ref := in.SourceRef
-		if !utf8.ValidString(ref) || ref == "" || ref == "." || path.IsAbs(ref) || ref == ".." || strings.HasPrefix(ref, "../") || path.Clean(ref) != ref {
+		if store.ValidateWatchSourceRef(ref) != nil {
 			return nil, NewError(http.StatusUnprocessableEntity, "validation", "source_ref must be a canonical relative slash path")
 		}
 		timeout := in.TimeoutSeconds
@@ -146,18 +143,17 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 			} else if snapshot.AcceptedSHA256 != firstHash {
 				changed = true
 			}
-			absentAt, _ := time.Parse(time.RFC3339, snapshot.AbsentSince)
-			if snapshot.Node.TrashedAt != nil || (!absentAt.IsZero() && (snapshot.AbsentSince != initialAbsence || !absentAt.Before(start))) {
+			if snapshot.Trashed || absenceIsFresh(snapshot.AbsentSince, initialAbsence, start) {
 				result.Outcome = "source_missing"
 				return &output{Body: result}, nil
 			}
-			if snapshot.Version != nil && snapshot.AbsentSince == "" {
+			if snapshot.VersionID != "" && snapshot.AbsentSince == "" {
 				result.Outcome = "accepted"
-				result.NodeID = snapshot.Node.ID
-				result.ContentVersionID = snapshot.Version.ID
-				result.SHA256 = snapshot.Version.BlobHash
-				result.Size = snapshot.Version.Size
-				result.IsCurrent = snapshot.Node.CurrentVersionID == snapshot.Version.ID
+				result.NodeID = snapshot.NodeID
+				result.ContentVersionID = snapshot.VersionID
+				result.SHA256 = snapshot.VersionSHA256
+				result.Size = new(snapshot.VersionSize)
+				result.IsCurrent = new(snapshot.IsCurrent)
 				result.Indexing = &WatchedSourceIndexing{Lexical: snapshot.Lexical}
 				return &output{Body: result}, nil
 			}
@@ -175,4 +171,12 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 			}
 		}
 	})
+}
+
+func absenceIsFresh(mark, baseline string, start time.Time) bool {
+	if mark == "" {
+		return false
+	}
+	at, err := time.Parse(time.RFC3339, mark)
+	return err == nil && (mark != baseline || !at.Before(start))
 }

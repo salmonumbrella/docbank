@@ -6,6 +6,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -83,6 +84,7 @@ func TestWaitWatchedSourceValidatesInputAndUnknownWatch(t *testing.T) {
 	}{
 		{"unknown watch", "/api/v1/watches/unknown/sources/wait?source_ref=note.txt&sha256=" + hash, http.StatusNotFound},
 		{"invalid hash", "/api/v1/watches/notes/sources/wait?source_ref=note.txt&sha256=bad", http.StatusUnprocessableEntity},
+		{"unix backslash ref", "/api/v1/watches/notes/sources/wait?source_ref=note%5Cpart.txt&sha256=" + hash + "&timeout_seconds=0", http.StatusOK},
 		{"noncanonical ref", "/api/v1/watches/notes/sources/wait?source_ref=..%2Fnote.txt&sha256=" + hash, http.StatusUnprocessableEntity},
 		{"timeout over limit", "/api/v1/watches/notes/sources/wait?source_ref=note.txt&sha256=" + hash + "&timeout_seconds=51", http.StatusUnprocessableEntity},
 	} {
@@ -100,6 +102,8 @@ func TestWaitWatchedSourceValidatesInputAndUnknownWatch(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &result))
 	require.Equal(t, "timeout", result.Outcome)
 	require.False(t, result.Recorded)
+	require.NotContains(t, body, `"size"`)
+	require.NotContains(t, body, `"is_current"`)
 }
 
 func TestWaitWatchedSourceWaitsForCursorAdvance(t *testing.T) {
@@ -246,7 +250,7 @@ func TestWaitWatchedSourceNoSearchableText(t *testing.T) {
 			}
 			require.NoError(t, json.Unmarshal([]byte(body), &got))
 			require.Equal(t, "accepted", got.Outcome)
-			require.Equal(t, "no_text", got.Indexing.Lexical)
+			require.Equal(t, "not_indexed", got.Indexing.Lexical)
 		})
 	}
 }
@@ -302,5 +306,66 @@ func TestWaitWatchedSourceAcceptsSameBytesAfterPresenceClears(t *testing.T) {
 		}
 		require.NoError(t, json.Unmarshal([]byte(got.body), &result))
 		require.Equal(t, "accepted", result.Outcome)
+	})
+}
+
+func TestWaitWatchedSourceAbsenceReappearsBetweenPolls(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+		run, err := s.BeginIngest(t.Context(), "watch", "notes")
+		require.NoError(t, err)
+		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
+		require.NoError(t, err)
+		old := time.Now().Add(-time.Second)
+		absent := store.WatchPresenceScan{ListedDirs: []string{""}}
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, old))
+		result := startWatchWait(t, ts, testHash("desired"), "2")
+		synctest.Wait()
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}, old))
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, old.Add(time.Nanosecond)))
+		response := <-result
+		require.NoError(t, response.err)
+		var got struct {
+			Outcome string `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(response.body), &got))
+		require.Equal(t, "source_missing", got.Outcome)
+	})
+}
+
+func TestWaitWatchedSourceZeroSizeReceipt(t *testing.T) {
+	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+	hash := testHash("empty synthetic file")
+	run, err := s.BeginIngest(t.Context(), "watch", "notes")
+	require.NoError(t, err)
+	node, err := s.IngestFileExact(t.Context(), run, s.RootID(), "empty.txt", hash, 0, "text/plain", "empty.txt", "")
+	require.NoError(t, err)
+	_, _, err = s.ReplaceContent(t.Context(), node.ID, node.Revision, testHash("replacement"), 1, "text/plain")
+	require.NoError(t, err)
+	resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=empty.txt&sha256="+hash+"&timeout_seconds=0", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	require.True(t, strings.Contains(body, `"size":0`), body)
+	require.True(t, strings.Contains(body, `"is_current":false`), body)
+}
+
+func TestWaitWatchedSourceStaleAbsenceWithChangedCursorAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+		run, err := s.BeginIngest(t.Context(), "watch", "notes")
+		require.NoError(t, err)
+		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
+		require.NoError(t, err)
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
+		result := startWatchWait(t, ts, testHash("desired"), "2")
+		synctest.Wait()
+		_, _, _, err = s.SyncWatchedContent(t.Context(), "notes", "draft.md", testHash("different"), 2, "text/plain")
+		require.NoError(t, err)
+		response := <-result
+		require.NoError(t, response.err)
+		var got struct {
+			Outcome string `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(response.body), &got))
+		require.Equal(t, "source_changed", got.Outcome)
 	})
 }

@@ -23,11 +23,11 @@ func (c *Connection) WaitWatchedSource(ctx context.Context, watch, ref, hash str
 	}
 	switch result.Outcome {
 	case "accepted":
-		if !result.Recorded || result.AcceptedSHA256 != hash || result.SHA256 != hash || result.NodeID <= 0 || !validUUIDv4(result.ContentVersionID) || result.Size < 0 || result.Indexing == nil {
+		if !result.Recorded || result.AcceptedSHA256 != hash || result.SHA256 != hash || result.NodeID <= 0 || !validUUIDv4(result.ContentVersionID) || result.Size == nil || *result.Size < 0 || result.IsCurrent == nil || result.Indexing == nil {
 			return api.WatchedSourceWait{}, errors.New("daemon returned invalid watch acceptance")
 		}
 		switch result.Indexing.Lexical {
-		case "pending", "ready", "no_text", "not_current":
+		case "pending", "ready", "partial", "not_indexed", "not_current":
 		default:
 			return api.WatchedSourceWait{}, errors.New("daemon returned invalid lexical readiness")
 		}

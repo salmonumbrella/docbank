@@ -121,7 +121,7 @@ func (s *Store) ReconcileWatchSourcePresence(ctx context.Context, watchName stri
 			}
 		}
 		for _, ref := range recorded {
-			if _, err := tx.ExecContext(ctx, `INSERT INTO watch_source_absences(watch_name,source_ref,absent_since) VALUES($1,$2,$3)`, storedString(s.postgresSchema != "", watchName), storedString(s.postgresSchema != "", ref), now.UTC().Format(time.RFC3339)); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO watch_source_absences(watch_name,source_ref,absent_since) VALUES($1,$2,$3)`, storedString(s.postgresSchema != "", watchName), storedString(s.postgresSchema != "", ref), now.UTC().Format(timestampLayout)); err != nil {
 				return err
 			}
 		}

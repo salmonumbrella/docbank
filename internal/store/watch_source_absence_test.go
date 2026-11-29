@@ -91,11 +91,11 @@ func TestWatchSourceAbsenceEvidenceAndStorageBoundary(t *testing.T) {
 	absent := WatchPresenceScan{ListedDirs: []string{"sub"}}
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, now))
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, now.Add(time.Hour)))
-	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05.000000000Z")
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", WatchPresenceScan{RegularFiles: []string{"sub/draft.md"}, Unsettled: []string{"sub/draft.md"}}, now))
-	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05.000000000Z")
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", WatchPresenceScan{}, now))
-	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05.000000000Z")
 	var after bytes.Buffer
 	require.NoError(t, s.ExportMetadata(ctx, &after))
 	require.Equal(t, before.String(), after.String())
@@ -109,7 +109,7 @@ func TestWatchSourceAbsenceEvidenceAndStorageBoundary(t *testing.T) {
 	trashed, _, err := s.Trash(ctx, node.ID, node.Revision)
 	require.NoError(t, err)
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, now))
-	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "sub/draft.md", "2026-01-02T03:04:05.000000000Z")
 	require.Equal(t, trashed, requireNodeByID(t, s, node.ID))
 }
 
@@ -129,7 +129,7 @@ func TestWatchSourceAbsenceFromDeletedSubtree(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, changed, "listed %q", scan.ListedDirs)
 		require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", scan, now))
-		requireAbsence(t, s, "a/b/draft.md", "2026-01-02T03:04:05Z")
+		requireAbsence(t, s, "a/b/draft.md", "2026-01-02T03:04:05.000000000Z")
 		changed, err = s.WatchSourcePresenceChanged(ctx, "notes", scan)
 		require.NoError(t, err)
 		require.False(t, changed, "an existing mark needs no write")
@@ -145,12 +145,12 @@ func TestWatchSourceAbsenceCascadeAndRebind(t *testing.T) {
 	mark := func(ref string) {
 		t.Helper()
 		require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", WatchPresenceScan{ListedDirs: []string{""}}, now))
-		requireAbsence(t, s, ref, "2026-01-02T03:04:05Z")
+		requireAbsence(t, s, ref, "2026-01-02T03:04:05.000000000Z")
 	}
 	mark("draft.md")
 	_, err := s.db.ExecContext(ctx, `UPDATE watch_sources SET source_ref='moved.md' WHERE watch_name='notes'`)
 	require.NoError(t, err)
-	requireAbsence(t, s, "moved.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "moved.md", "2026-01-02T03:04:05.000000000Z")
 	_, err = s.RebindWatchedSource(ctx, "notes", "moved.md", "final.md", node.ID)
 	require.NoError(t, err)
 	requireAbsence(t, s, "final.md", "")
@@ -160,7 +160,7 @@ func TestWatchSourceAbsenceCascadeAndRebind(t *testing.T) {
 	requireAbsence(t, s, "final.md", "")
 	mark("final.md")
 	require.NoError(t, s.DeleteWatchSourceAbsencesExcept(ctx, []string{"notes"}))
-	requireAbsence(t, s, "final.md", "2026-01-02T03:04:05Z")
+	requireAbsence(t, s, "final.md", "2026-01-02T03:04:05.000000000Z")
 	require.NoError(t, s.DeleteWatchSourceAbsencesExcept(ctx, []string{"other"}))
 	requireAbsence(t, s, "final.md", "")
 	mark("final.md")
@@ -187,7 +187,7 @@ func FuzzWatchSourcePresence(f *testing.F) {
 			case 1:
 				scan.ListedDirs = []string{""}
 				if want == "" {
-					want = "2026-01-02T03:04:05Z"
+					want = "2026-01-02T03:04:05.000000000Z"
 				}
 			case 2:
 				scan.RegularFiles = []string{"draft.md"}
@@ -205,4 +205,21 @@ func FuzzWatchSourcePresence(f *testing.F) {
 			requireAbsence(t, s, "draft.md", want)
 		}
 	})
+}
+
+func TestWatchSourceAbsenceDistinctWithinSecond(t *testing.T) {
+	s := newTestStore(t)
+	seedWatchRebind(t, s, "draft.md", "draft.md")
+	ctx := t.Context()
+	first := time.Date(2026, 1, 2, 3, 4, 5, 100, time.UTC)
+	absent := WatchPresenceScan{ListedDirs: []string{""}}
+	present := WatchPresenceScan{RegularFiles: []string{"draft.md"}}
+	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, first))
+	before, err := s.WatchedSourceAcceptance(ctx, "notes", "draft.md", fakeHash("a1"))
+	require.NoError(t, err)
+	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", present, first))
+	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "notes", absent, first.Add(200*time.Nanosecond)))
+	after, err := s.WatchedSourceAcceptance(ctx, "notes", "draft.md", fakeHash("a1"))
+	require.NoError(t, err)
+	require.NotEqual(t, before.AbsentSince, after.AbsentSince, "a later absence must remain distinguishable across polls")
 }

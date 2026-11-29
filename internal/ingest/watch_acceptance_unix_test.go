@@ -23,5 +23,5 @@ func TestWatchedSourceAcceptanceBackslashFilename(t *testing.T) {
 	hash := sha256.Sum256([]byte("synthetic"))
 	result, err := ing.Store.WatchedSourceAcceptance(t.Context(), "notes", `notes\draft.md`, hex.EncodeToString(hash[:]))
 	require.NoError(t, err)
-	require.NotNil(t, result.Version)
+	require.NotEmpty(t, result.VersionID)
 }

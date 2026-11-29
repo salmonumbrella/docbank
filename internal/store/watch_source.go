@@ -95,10 +95,13 @@ func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newR
 type WatchSourceAcceptance struct {
 	Recorded       bool
 	AcceptedSHA256 string
-	Size           int64
 	AbsentSince    string
-	Node           Node
-	Version        *ContentVersion
+	NodeID         int64
+	Trashed        bool
+	VersionID      string
+	VersionSHA256  string
+	VersionSize    int64
+	IsCurrent      bool
 	Lexical        string
 }
 
@@ -117,50 +120,58 @@ func (s *Store) WatchedSourceAcceptance(ctx context.Context, watchName, sourceRe
 	}
 	if err == nil {
 		result.Recorded = true
-		result.AcceptedSHA256, result.Size = cursor.blobHash, cursor.size
-		result.Node, err = nodeByIDTx(ctx, tx, cursor.nodeID)
+		result.AcceptedSHA256 = cursor.blobHash
+		node, err := nodeByIDTx(ctx, tx, cursor.nodeID)
 		if err != nil {
 			return result, err
 		}
+		result.NodeID, result.Trashed = node.ID, node.TrashedAt != nil
 		if cursor.blobHash == sha256 {
 			version, versionErr := scanContentVersion(tx.QueryRowContext(ctx, `SELECT `+contentVersionCols+`
 				FROM content_versions WHERE node_id=$1 AND blob_hash=$2 AND size=$3
 				ORDER BY CASE WHEN version_id=$4 THEN 0 ELSE 1 END, node_revision DESC LIMIT 1`,
-				cursor.nodeID, sha256, cursor.size, result.Node.CurrentVersionID))
+				cursor.nodeID, sha256, cursor.size, node.CurrentVersionID))
 			if versionErr != nil && !errors.Is(versionErr, ErrNotFound) {
 				return result, versionErr
 			}
 			if versionErr == nil {
-				result.Version = &version
+				result.VersionID, result.VersionSHA256, result.VersionSize = version.ID, version.BlobHash, version.Size
+				result.IsCurrent = node.CurrentVersionID == version.ID
 			}
 		}
 	}
-	if result.Version != nil {
+	if result.VersionID != "" {
 		result.Lexical = "not_current"
-		if result.Node.CurrentVersionID == result.Version.ID && result.Node.TrashedAt == nil {
+		if result.IsCurrent && !result.Trashed {
 			generation, err := collectionGenerationTx(ctx, tx)
 			if err != nil {
 				return result, err
 			}
-			var queued, native, serving bool
-			err = tx.QueryRowContext(ctx, `SELECT
-    EXISTS(SELECT 1 FROM text_extraction_queue WHERE blob_hash=$1)
-      AND EXISTS(SELECT 1 FROM text_searchable_versions WHERE version_id=$2),
-    EXISTS(SELECT 1 FROM text_searchable_versions sv JOIN extracted_text e ON e.blob_hash=$1
-      WHERE sv.version_id=$2 AND e.status='ok' AND `+nonemptyLegacyTextSQL("e.text", postgres)+`),
-    EXISTS(SELECT 1 FROM rendition_heads h JOIN rendition_attachments a
-      ON a.attachment_id=h.attachment_id AND a.content_version_id=h.content_version_id AND a.profile_fingerprint=h.profile_fingerprint
-      JOIN rendition_lexical_generation_builds gb ON gb.build_id=a.build_id
-      WHERE h.content_version_id=$2 AND gb.generation_id=$3 AND `+renditionHasSearchableTextSQL("a.build_id", postgres)+`)`,
-				result.Version.BlobHash, result.Version.ID, generation).Scan(&queued, &native, &serving)
-			if err != nil {
-				return result, fmt.Errorf("reading watched lexical evidence: %w", err)
+			state, err := s.versionCoverageStateTx(ctx, tx, generation, result.VersionID, result.VersionSHA256)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return result, err
 			}
-			result.Lexical = "no_text"
-			if serving || (generation == "" && native) {
+			result.Lexical = "not_indexed"
+			switch state {
+			case "complete":
 				result.Lexical = "ready"
-			} else if queued {
-				result.Lexical = "pending"
+			case "partial":
+				result.Lexical = "partial"
+			default:
+				var pending bool
+				d := metadataJSONDialect{postgres}
+				err = tx.QueryRowContext(ctx, `SELECT
+				 (EXISTS(SELECT 1 FROM text_extraction_queue WHERE blob_hash=$1)
+				  AND EXISTS(SELECT 1 FROM text_searchable_versions WHERE version_id=$2))
+				 OR EXISTS(SELECT 1 FROM rendition_job_waiters w JOIN rendition_jobs j ON j.job_id=w.job_id
+				  WHERE w.content_version_id=$2 AND `+d.originalFileWaiter()+`
+				  AND w.state='waiting' AND j.state IN ('queued','running','retry_wait'))`, result.VersionSHA256, result.VersionID).Scan(&pending)
+				if err != nil {
+					return result, fmt.Errorf("reading watched lexical evidence: %w", err)
+				}
+				if pending {
+					result.Lexical = "pending"
+				}
 			}
 		}
 	}

@@ -174,7 +174,7 @@ func checkWatchAndPushPostgres(t *testing.T) {
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "archive", absent, now))
 	var absentSince string
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT absent_since FROM watch_source_absences WHERE watch_name='archive' AND source_ref='note.txt'`).Scan(&absentSince))
-	require.Equal(t, "2026-01-02T03:04:05Z", absentSince)
+	require.Equal(t, "2026-01-02T03:04:05.000000000Z", absentSince)
 	rebound, err := s.RebindWatchedSource(ctx, "archive", "note.txt", "renamed.txt", node.ID)
 	require.NoError(t, err)
 	require.Equal(t, node, rebound)

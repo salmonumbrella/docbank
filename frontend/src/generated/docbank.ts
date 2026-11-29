@@ -9375,12 +9375,12 @@ export interface WatchedSourceWait {
   content_version_id?: string;
   expected_sha256: string;
   indexing?: WatchedSourceIndexing;
-  is_current: boolean;
+  is_current?: boolean;
   node_id?: number;
   outcome: string;
   recorded: boolean;
   sha256?: string;
-  size: number;
+  size?: number;
   source_ref: string;
   watch: string;
 }

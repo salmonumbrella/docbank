@@ -22696,8 +22696,6 @@ components:
         - source_ref
         - expected_sha256
         - recorded
-        - size
-        - is_current
       type: object
       x-go-type: api.WatchedSourceWait
       x-go-type-import:

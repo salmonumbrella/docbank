@@ -15,7 +15,7 @@ import (
 
 func TestWaitWatchedSourceValidatesReceipt(t *testing.T) {
 	hash := strings.Repeat("a", 64)
-	good := api.WatchedSourceWait{Outcome: "accepted", Watch: "notes", SourceRef: "draft.md", ExpectedSHA256: hash, Recorded: true, AcceptedSHA256: hash, NodeID: 7, ContentVersionID: "11111111-1111-4111-8111-111111111111", SHA256: hash, Size: 5, IsCurrent: true, Indexing: &api.WatchedSourceIndexing{Lexical: "pending"}}
+	good := api.WatchedSourceWait{Outcome: "accepted", Watch: "notes", SourceRef: "draft.md", ExpectedSHA256: hash, Recorded: true, AcceptedSHA256: hash, NodeID: 7, ContentVersionID: "11111111-1111-4111-8111-111111111111", SHA256: hash, Size: new(int64(5)), IsCurrent: new(true), Indexing: &api.WatchedSourceIndexing{Lexical: "pending"}}
 	for _, tc := range []struct {
 		name    string
 		change  func(*api.WatchedSourceWait)
@@ -26,7 +26,10 @@ func TestWaitWatchedSourceValidatesReceipt(t *testing.T) {
 		{"wrong ref", func(r *api.WatchedSourceWait) { r.SourceRef = "other" }, true},
 		{"wrong expected hash", func(r *api.WatchedSourceWait) { r.ExpectedSHA256 = strings.Repeat("b", 64) }, true},
 		{"wrong version", func(r *api.WatchedSourceWait) { r.ContentVersionID = "invalid" }, true},
-		{"negative size", func(r *api.WatchedSourceWait) { r.Size = -1 }, true},
+		{"missing size", func(r *api.WatchedSourceWait) { r.Size = nil }, true},
+		{"missing current", func(r *api.WatchedSourceWait) { r.IsCurrent = nil }, true},
+		{"zero and noncurrent", func(r *api.WatchedSourceWait) { r.Size = new(int64(0)); r.IsCurrent = new(false) }, false},
+		{"negative size", func(r *api.WatchedSourceWait) { r.Size = new(int64(-1)) }, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			receipt := good
