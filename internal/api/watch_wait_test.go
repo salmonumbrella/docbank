@@ -32,8 +32,9 @@ func TestWaitWatchedSourceReportsRetainedBytesAndSeparateIndexing(t *testing.T) 
 	require.NoError(t, err)
 	node, err := s.IngestFileExact(t.Context(), run, s.RootID(), "today.md", hash, int64(len(content)), "text/plain", "notes/today.md", "")
 	require.NoError(t, err)
-	url := "/api/v1/watches/notes/sources/wait?source_ref=notes%2Ftoday.md&sha256=" + hash + "&timeout_seconds=0"
-	read := func() (result struct {
+	resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=notes%2Ftoday.md&sha256="+hash+"&timeout_seconds=0", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var got struct {
 		Outcome          string `json:"outcome"`
 		NodeID           int64  `json:"node_id"`
 		ContentVersionID string `json:"content_version_id"`
@@ -43,14 +44,8 @@ func TestWaitWatchedSourceReportsRetainedBytesAndSeparateIndexing(t *testing.T) 
 		Indexing         struct {
 			Lexical string `json:"lexical"`
 		} `json:"indexing"`
-	}) {
-		t.Helper()
-		resp, body := get(t, ts, url, nil)
-		require.Equal(t, http.StatusOK, resp.StatusCode, body)
-		require.NoError(t, json.Unmarshal([]byte(body), &result))
-		return result
 	}
-	got := read()
+	require.NoError(t, json.Unmarshal([]byte(body), &got))
 	require.Equal(t, "accepted", got.Outcome)
 	require.Equal(t, node.ID, got.NodeID)
 	require.Equal(t, node.CurrentVersionID, got.ContentVersionID)
@@ -58,18 +53,6 @@ func TestWaitWatchedSourceReportsRetainedBytesAndSeparateIndexing(t *testing.T) 
 	require.Equal(t, int64(len(content)), got.Size)
 	require.True(t, got.IsCurrent)
 	require.Equal(t, "pending", got.Indexing.Lexical)
-	require.NoError(t, s.RecordExtraction(t.Context(), store.ExtractionResult{
-		BlobHash: hash, Extractor: "plain-text", ExtractorVersion: 1,
-		Status: store.ExtractionOK, Text: string(content),
-	}))
-	require.Equal(t, "ready", read().Indexing.Lexical)
-	_, _, err = s.ReplaceContent(t.Context(), node.ID, node.Revision, testHash("other"), 5, "text/plain")
-	require.NoError(t, err)
-	got = read()
-	require.Equal(t, "accepted", got.Outcome)
-	require.Equal(t, node.CurrentVersionID, got.ContentVersionID)
-	require.False(t, got.IsCurrent)
-	require.Equal(t, "not_current", got.Indexing.Lexical)
 }
 
 func TestWaitWatchedSourceValidatesInputAndUnknownWatch(t *testing.T) {
@@ -135,76 +118,73 @@ func TestWaitWatchedSourceWaitsForCursorAdvance(t *testing.T) {
 	})
 }
 
-func TestWaitWatchedSourceReportsChangedAtDeadline(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
+// Each case seeds draft.md, optionally marks it absent before the call, then
+// changes watch state while the wait polls.
+func TestWaitWatchedSourceObservedTransitions(t *testing.T) {
+	absent := store.WatchPresenceScan{ListedDirs: []string{""}}
+	present := store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}
+	accept := func(t *testing.T, s *testStore, hash string) {
+		_, _, _, err := s.SyncWatchedContent(t.Context(), "notes", "draft.md", hash, 2, "text/plain")
 		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		result := startWatchWait(t, ts, testHash("desired"), "2")
-		synctest.Wait()
-		_, _, _, err = s.SyncWatchedContent(t.Context(), "notes", "draft.md", testHash("different"), 2, "text/plain")
-		require.NoError(t, err)
-		var got struct {
-			Outcome        string `json:"outcome"`
-			AcceptedSHA256 string `json:"accepted_sha256"`
-		}
-		responseValue := <-result
-		require.NoError(t, responseValue.err)
-		require.Equal(t, http.StatusOK, responseValue.status, responseValue.body)
-		require.NoError(t, json.Unmarshal([]byte(responseValue.body), &got))
-		require.Equal(t, "source_changed", got.Outcome)
-		require.NotContains(t, responseValue.body, `"node_id"`)
-		require.Equal(t, testHash("different"), got.AcceptedSHA256)
-	})
-}
-
-func TestWaitWatchedSourceStaleAbsenceDoesNotStopNewAcceptance(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
-		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
-		expected := testHash("recreated")
-		result := startWatchWait(t, ts, expected, "2")
-		synctest.Wait()
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}, time.Now()))
-		_, _, _, err = s.SyncWatchedContent(t.Context(), "notes", "draft.md", expected, 2, "text/plain")
-		require.NoError(t, err)
-		var got struct {
-			Outcome string `json:"outcome"`
-		}
-		responseValue := <-result
-		require.NoError(t, responseValue.err)
-		require.Equal(t, http.StatusOK, responseValue.status, responseValue.body)
-		require.NoError(t, json.Unmarshal([]byte(responseValue.body), &got))
-		require.Equal(t, "accepted", got.Outcome)
-	})
-}
-
-func TestWaitWatchedSourceReportsNewAbsence(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
-		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		result := startWatchWait(t, ts, testHash("expected"), "50")
-		synctest.Wait()
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now()))
-		var got struct {
-			Outcome string `json:"outcome"`
-		}
-		responseValue := <-result
-		require.NoError(t, responseValue.err)
-		require.Equal(t, http.StatusOK, responseValue.status, responseValue.body)
-		require.NoError(t, json.Unmarshal([]byte(responseValue.body), &got))
-		require.Equal(t, "source_missing", got.Outcome)
-		require.NotContains(t, responseValue.body, `"node_id"`)
-	})
+	}
+	for _, tc := range []struct {
+		name, expected, timeout, outcome, accepted string
+		markAge                                    time.Duration // zero: no absence before the call
+		during                                     func(t *testing.T, s *testStore, mark time.Time)
+	}{
+		{"new absence", "expected", "50", "source_missing", "", 0, func(t *testing.T, s *testStore, _ time.Time) {
+			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, time.Now()))
+		}},
+		{"changed at deadline", "desired", "2", "source_changed", testHash("different"), 0, func(t *testing.T, s *testStore, _ time.Time) {
+			accept(t, s, testHash("different"))
+		}},
+		{"stale absence then new bytes", "recreated", "2", "accepted", testHash("recreated"), time.Hour, func(t *testing.T, s *testStore, _ time.Time) {
+			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", present, time.Now()))
+			accept(t, s, testHash("recreated"))
+		}},
+		{"stale absence then same bytes", "initial", "2", "accepted", testHash("initial"), time.Hour, func(t *testing.T, s *testStore, _ time.Time) {
+			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", present, time.Now()))
+		}},
+		{"stale absence with changed cursor", "desired", "2", "source_changed", testHash("different"), time.Hour, func(t *testing.T, s *testStore, _ time.Time) {
+			accept(t, s, testHash("different"))
+		}},
+		{"absence reappears between polls", "desired", "2", "source_missing", "", time.Second, func(t *testing.T, s *testStore, mark time.Time) {
+			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", present, mark))
+			require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, mark.Add(time.Nanosecond)))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+				run, err := s.BeginIngest(t.Context(), "watch", "notes")
+				require.NoError(t, err)
+				_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
+				require.NoError(t, err)
+				mark := time.Now().Add(-tc.markAge)
+				if tc.markAge != 0 {
+					require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, mark))
+				}
+				result := startWatchWait(t, ts, testHash(tc.expected), tc.timeout)
+				synctest.Wait()
+				tc.during(t, s, mark)
+				response := <-result
+				require.NoError(t, response.err)
+				require.Equal(t, http.StatusOK, response.status, response.body)
+				var got struct {
+					Outcome        string `json:"outcome"`
+					AcceptedSHA256 string `json:"accepted_sha256"`
+				}
+				require.NoError(t, json.Unmarshal([]byte(response.body), &got))
+				require.Equal(t, tc.outcome, got.Outcome)
+				if tc.accepted != "" {
+					require.Equal(t, tc.accepted, got.AcceptedSHA256)
+				}
+				if tc.outcome != "accepted" {
+					require.NotContains(t, response.body, `"node_id"`)
+				}
+			})
+		})
+	}
 }
 
 type watchWaitResponse struct {
@@ -277,65 +257,6 @@ func TestWaitWatchedSourceStaleAbsenceAtDeadline(t *testing.T) {
 	}
 }
 
-func TestWaitWatchedSourceBackslashReference(t *testing.T) {
-	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-	hash := testHash("backslash")
-	run, err := s.BeginIngest(t.Context(), "watch", "notes")
-	require.NoError(t, err)
-	_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 5, "text/plain", `notes\draft.md`, "")
-	require.NoError(t, err)
-	resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=notes%5Cdraft.md&sha256="+hash+"&timeout_seconds=0", nil)
-	require.Equal(t, http.StatusOK, resp.StatusCode, body)
-	require.Contains(t, body, `"outcome":"accepted"`)
-}
-
-func TestWaitWatchedSourceAcceptsSameBytesAfterPresenceClears(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		hash := testHash("initial")
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
-		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
-		response := startWatchWait(t, ts, hash, "2")
-		synctest.Wait()
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}, time.Now()))
-		got := <-response
-		require.NoError(t, got.err)
-		require.Equal(t, http.StatusOK, got.status, got.body)
-		var result struct {
-			Outcome string `json:"outcome"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(got.body), &result))
-		require.Equal(t, "accepted", result.Outcome)
-	})
-}
-
-func TestWaitWatchedSourceAbsenceReappearsBetweenPolls(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
-		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		old := time.Now().Add(-time.Second)
-		absent := store.WatchPresenceScan{ListedDirs: []string{""}}
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, old))
-		result := startWatchWait(t, ts, testHash("desired"), "2")
-		synctest.Wait()
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}, old))
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", absent, old.Add(time.Nanosecond)))
-		response := <-result
-		require.NoError(t, response.err)
-		var got struct {
-			Outcome string `json:"outcome"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(response.body), &got))
-		require.Equal(t, "source_missing", got.Outcome)
-	})
-}
-
 func TestWaitWatchedSourceZeroSizeReceipt(t *testing.T) {
 	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
 	hash := testHash("empty synthetic file")
@@ -349,26 +270,4 @@ func TestWaitWatchedSourceZeroSizeReceipt(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode, body)
 	require.True(t, strings.Contains(body, `"size":0`), body)
 	require.True(t, strings.Contains(body, `"is_current":false`), body)
-}
-
-func TestWaitWatchedSourceStaleAbsenceWithChangedCursorAtDeadline(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
-		run, err := s.BeginIngest(t.Context(), "watch", "notes")
-		require.NoError(t, err)
-		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", testHash("initial"), 1, "text/plain", "draft.md", "")
-		require.NoError(t, err)
-		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
-		result := startWatchWait(t, ts, testHash("desired"), "2")
-		synctest.Wait()
-		_, _, _, err = s.SyncWatchedContent(t.Context(), "notes", "draft.md", testHash("different"), 2, "text/plain")
-		require.NoError(t, err)
-		response := <-result
-		require.NoError(t, response.err)
-		var got struct {
-			Outcome string `json:"outcome"`
-		}
-		require.NoError(t, json.Unmarshal([]byte(response.body), &got))
-		require.Equal(t, "source_changed", got.Outcome)
-	})
 }

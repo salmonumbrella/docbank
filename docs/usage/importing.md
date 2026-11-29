@@ -664,101 +664,67 @@ them, so it does not have to poll search or version lists.
 | `source_changed` | `4` | A later check during the wait saw the watch accept different bytes, and the accepted bytes, shown in `accepted_sha256`, still differ at the deadline | Hash the file again and wait for the new hash |
 | `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path, and `absent_since` shows an absence recorded before the call | Check the file, `docbank watch list`, and the `watch:<name>` job, then retry |
 
-`recorded: false` means the watch has never accepted this path. Docbank records
-absence only for paths a watch has accepted, so such a path ends in `timeout`,
-never `source_missing`, even if the file does not exist.
+`--timeout` is a whole number of seconds from `0s` to `50s` (default `30s`;
+`0s` checks once). The wait checks about every 250 ms. `accepted` returns as
+soon as it is true, including for bytes accepted before the call.
+`source_changed` and `timeout` wait for the deadline, so an editor that
+truncates the file and then writes it still ends in `accepted`. `--json` prints
+the receipt to stdout even when the exit code is nonzero; the usual JSON error
+record follows on stderr.
 
-The wait lasts at most `--timeout`, a whole number of seconds from `0s` to
-`50s`, and defaults to `30s`. `0s` checks once without waiting. If the watch
-accepted the bytes before you called, `accepted` returns immediately.
+- `recorded: false` means the watch has never accepted this path. Docbank
+  records absence only for accepted paths, so such a path ends in `timeout`,
+  never `source_missing`, even if the file does not exist.
+- `source_changed` needs a check after the first to see an accepted hash
+  different from the first check's, and the accepted hash to still differ from
+  the expected one at the deadline. A change that reverts entirely between two
+  checks is not seen, and `--timeout 0s` never reports it. Bytes the watch
+  accepted before the call, with no later change, end in `timeout` with those
+  bytes in `accepted_sha256`.
+- `absent_since` is a UTC RFC 3339 time with nanoseconds; records from older
+  daemons have whole seconds. An absence is fresh when its time is at or after
+  the start of the call, or when it differs from the absence seen on the first
+  check. A fresh absence or a trashed document ends the wait at once with
+  `source_missing`.
+- An unchanged absence recorded before the call may be stale, because the file
+  may have been re-created since. It does not end the wait, but it blocks
+  `accepted` until the watcher sees the file again and clears it. Otherwise the
+  wait ends at the deadline in `timeout`, or `source_changed` if the accepted
+  hash moved, with the old record in `absent_since`.
 
-Other outcomes wait for the deadline so that short-lived content cannot end the
-wait early. For example, an editor that first truncates the file and then
-writes it still produces `accepted` when the final bytes match.
-The wait checks the watch about every 250 ms. `source_changed` needs two
-things: a check after the first one saw an accepted hash different from the
-first check's, and the accepted hash still differs from the expected one at the
-deadline. A change that happens and reverts entirely between two checks is not
-seen. If the watch had already accepted other bytes before you called and no
-later check sees a change, the result is `timeout`, with those bytes in
-`accepted_sha256`. With `--timeout 0s` there is only one check, so the result
-is never `source_changed`.
-
-When the watcher sees an accepted file missing, it records an absence with
-`absent_since`, a UTC RFC 3339 time with nanoseconds; records from older
-daemons have whole seconds. The wait treats an absence as fresh when its time
-is at or after the start of the call, or when it differs from the absence seen
-on the first check, as when the watcher clears a record and writes a new one.
-A fresh absence, or a document moved to trash, ends the wait at once with
-`source_missing`.
-
-An unchanged absence recorded before your call may be stale, because the file
-may have been re-created since. It does not end the wait, but it does block
-`accepted`: even matching bytes are not accepted while the absence stands. If
-the watcher sees the file again and clears the record, the wait can still end
-in `accepted`. Otherwise it ends at the deadline in `timeout`, or
-`source_changed` if the accepted hash moved, with the old record in
-`absent_since`.
-
-#### What an accepted receipt identifies
-
-- `watch`, `source_ref`, and `expected_sha256` repeat the request on every
-  outcome.
-- `sha256` and `size` describe the accepted bytes, and `node_id` is the
-  document the watch keeps for this file.
-- `content_version_id` is a retained version of that document holding those
-  bytes. It is the document's selected version when that version matches,
-  otherwise the newest matching version.
-- `is_current` says whether that version is still the selected one. A later
-  edit or revert inside Docbank leaves the receipt `accepted` with
-  `is_current: false`.
-
-An `accepted` receipt always includes `size` and `is_current`, even for an
-empty file or a version that is no longer selected. Other outcomes omit
-`node_id`, `content_version_id`, `sha256`, `size`, `is_current`, and
-`indexing`; omitted fields are absent rather than `null`. The CLI checks a
-reply before printing it. It fails with exit `1` if the echoed fields differ
-from the request, the outcome is unknown, or an `accepted` receipt lacks a
-recorded matching hash, a positive `node_id`, a UUID version ID, `size`,
-`is_current`, or a known lexical state.
-
-The receipt identifies bytes, not a write event. Saving the same content twice
-returns the same version, and so does a save whose bytes were already the
-document's selected version, because Docbank adds no version for unchanged
-bytes. Acceptance also follows the watch's latest accepted bytes: once the
-watch accepts a newer save, an older hash no longer returns `accepted`, though
-its version stays in `docbank document versions list`.
-
-#### Retained bytes, not individual saves
-
-Prompt capture can merge or miss intermediate saves, as described above. If
-you overwrite a file before Docbank reads it, the earlier hash is never
-accepted, and waiting for it ends in `source_changed` or `timeout`. Hash the
-file after your last write and wait for those bytes.
+An `accepted` receipt adds `node_id`, `content_version_id`, `sha256`, `size`,
+`is_current`, and `indexing.lexical`, and always includes `size` and
+`is_current`, even when they are `0` or `false`. Other outcomes omit these
+fields. The version is the document's selected version when it holds the bytes,
+otherwise the newest retained version that does; `is_current: false` means the
+retained version is no longer selected. The receipt identifies bytes, not a
+save: saving the same content twice returns the same version, and prompt
+capture can merge or miss intermediate saves, so an overwritten earlier hash
+ends in `source_changed` or `timeout`. Once the watch accepts newer bytes, an
+older hash no longer returns `accepted`, though its version stays in
+`docbank document versions list`. Hash the file after your last write. The CLI
+exits `1` if a reply does not echo the request or an `accepted` receipt is
+incomplete.
 
 #### Search readiness is reported separately
 
 `accepted` means Docbank stored the bytes, not that search can find them yet.
-The `indexing.lexical` field reports keyword-search readiness for the receipt's
-exact version, and human output shows it as `lexical=`. Docbank reports
-coverage only from evidence recorded for that version:
+`indexing.lexical` (`lexical=` in human output) reports keyword-search
+readiness from evidence recorded for the receipt's exact version:
 
-- `ready`: lexical search covers this version completely. When a lexical
-  search index is being served, that means a complete published rendition with
-  searchable text in it; otherwise, nonempty extracted text for a searchable
-  version.
+- `ready`: a complete published rendition with searchable text in the served
+  lexical index, or, with no index served, nonempty extracted text for a
+  searchable version.
 - `partial`: the served rendition has searchable text but is truncated or only
   partly processed.
-- `pending`: no coverage yet, and work is queued: text extraction of these
-  bytes for a searchable version, or a rendition job that is queued, running,
-  or waiting to retry.
-- `not_indexed`: no coverage and no queued work, for example when the format
-  has no searchable text, extraction failed or found none, or the version has
-  not been processed. This is not final; processing later can change it.
-- `not_current`: the version is not the document's selected version, so its
-  readiness is not reported.
+- `pending`: no coverage yet, and text extraction or a rendition job for this
+  version is queued, running, or waiting to retry.
+- `not_indexed`: no coverage and no queued work, for example a format with no
+  searchable text, failed or empty extraction, or unprocessed. This is not
+  final; later processing can change it.
+- `not_current`: the version is no longer selected, so readiness is not
+  reported.
 
-To wait for search, call `docbank watch wait` again with the same hash. An
-accepted hash returns at once with the current state. Semantic search readiness
-is not reported; see
-[search modes and coverage](search.md#modes-and-coverage).
+To wait for search, call `docbank watch wait` again with the same hash; an
+accepted hash returns at once with the current state. Semantic readiness is not
+reported; see [search modes and coverage](search.md#modes-and-coverage).

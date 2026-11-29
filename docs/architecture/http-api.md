@@ -1671,53 +1671,17 @@ file-owned: this endpoint does not create, edit, or restart watches.
 `GET /watches/{name}/sources/wait` reports whether watch `name` has accepted
 the expected bytes for one source file. It requires the API key; browser
 sessions receive `403 web_session_read_only`. It reads existing watch state and
-never touches the source folder or changes the vault.
-
-- `source_ref` is the file's canonical slash path relative to the watch's
-  `source` folder: valid UTF-8, not empty, `.`, absolute, or above the folder,
-  with no `.` or `..` segment and no repeated or trailing slash.
-- `sha256` is 64 lowercase hex characters.
-- `timeout_seconds` ranges from 0 to 50 and defaults to 30, so the wait ends
-  before the daemon's 60-second request limit. `0` checks once.
-
-An unknown watch returns `404 watch_not_found`, and an invalid parameter returns
-`422 validation`. Otherwise the server polls about every 250 ms until an outcome
-is decided, the deadline passes, or the client disconnects, and returns `200`
-with one of four values in `outcome`:
-
-- `source_missing` returns at once when the document is in trash or an absence
-  is fresh: recorded at or after the request started, or different from the
-  absence read on the first check.
-- `accepted` returns as soon as the watch's latest accepted hash for this source
-  equals `sha256`, a retained version of the watch's document holds those bytes,
-  and no absence is recorded for the source. This includes acceptance before
-  the request.
-- An unchanged absence recorded before the request may be stale. It does not
-  end the wait, but it blocks `accepted` until the watcher clears it.
-- `source_changed` is reported at the deadline when a check after the first
-  read an accepted hash different from the first check's, and the accepted hash
-  at the deadline still differs from `sha256`. A change that reverts entirely
-  between two checks is not seen, and `timeout_seconds=0` never reports it.
-- `timeout` is reported at the deadline otherwise, including while an earlier
-  absence stands, for a source the watch never accepted, or when no retained
-  version holds the accepted bytes any more.
-
-Every response echoes `watch`, `source_ref`, and `expected_sha256` and includes
-`recorded`, which is false when the watch has never accepted this source.
-`accepted_sha256` holds the watch's latest accepted hash when recorded, and
-`absent_since` is the UTC RFC 3339 time of a recorded absence, with
-nanoseconds; records written by older daemons have whole seconds. Both fields
-are omitted when empty. An `accepted` response adds `node_id`,
-`content_version_id`, `sha256`, `size`, `is_current`, and `indexing.lexical`,
-always including `size` and `is_current` even when they are `0` or `false`.
-Other outcomes omit all six; no field is sent as `null`. The version is the document's selected version when it
-holds those bytes, otherwise the newest retained version that does; it
-identifies bytes, not a particular write. `is_current` and `indexing` are
-separate from acceptance. `indexing.lexical` is `ready`, `partial`, `pending`,
-`not_indexed`, or `not_current`, derived only from evidence for that exact
-version; see
-[search readiness](../usage/importing.md#search-readiness-is-reported-separately)
-for each value. Semantic readiness is not reported.
+never touches the source folder or changes the vault. `source_ref` is the
+file's canonical slash path relative to the watch's `source` folder, `sha256`
+is 64 lowercase hex characters, and `timeout_seconds` ranges from 0 to 50
+(default 30, inside the daemon's 60-second request limit; `0` checks once). An
+unknown watch returns `404 watch_not_found` and an invalid parameter
+`422 validation`. Otherwise the server polls about every 250 ms and returns
+`200` with `outcome` set to `accepted`, `source_missing`, `source_changed`, or
+`timeout`. Every response echoes `watch`, `source_ref`, and `expected_sha256`
+and includes `recorded`, with `accepted_sha256` and `absent_since` when known.
+[Confirm a saved file before citing it](../usage/importing.md#confirm-a-saved-file-before-citing-it)
+defines each outcome, the receipt fields, and `indexing.lexical`.
 
 ### Path resolution: a query parameter, not a URL segment
 

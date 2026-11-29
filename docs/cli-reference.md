@@ -2171,26 +2171,16 @@ restart the daemon.
 
 `watch wait` confirms that a watch accepted a file's exact bytes. Pass the
 watch name, the file's path relative to the watch's `source` folder, and its
-lowercase hex SHA-256. It returns one outcome within `--timeout`, a whole
-number of seconds from `0s` to `50s` (default `30s`; `0s` checks once):
-
-| Outcome | Exit | Meaning |
-|---------|------|---------|
-| `accepted` | `0` | The watch's latest accepted bytes match; the receipt names the document and a retained version with those bytes |
-| `source_missing` | `3` | The watcher recorded the file as gone after the call started, or its document is in trash |
-| `source_changed` | `4` | A later check saw different accepted bytes, and they still differ from the expected hash at the deadline |
-| `timeout` | `5` | Nothing matched before the deadline, including for a path the watch never accepted or while an absence recorded before the call stands |
-
-Human output prints the outcome, and for `accepted` also
+lowercase hex SHA-256. It returns `accepted` (exit `0`), `source_missing` (`3`),
+`source_changed` (`4`), or `timeout` (`5`) within `--timeout`, a whole number
+of seconds from `0s` to `50s` (default `30s`; `0s` checks once). Human output
+prints the outcome, and for `accepted` also
 `node=<id> version=<content-version-id> lexical=<state>`. `--json` prints the
-complete receipt to stdout even when the exit code is nonzero; the usual JSON
-error record follows on stderr. A receipt identifies retained bytes, not a
-particular save, and lexical search readiness is reported separately from
-acceptance. A timeout above `50s` or with a fraction of a second, or a
-`--sha256` that is not 64 lowercase hex characters, exits `2` before contacting
-the daemon. See
+receipt to stdout even when the exit code is nonzero; the usual JSON error
+record follows on stderr. A bad `--timeout` or `--sha256`
+exits `2` before contacting the daemon. See
 [Confirm a saved file before citing it](usage/importing.md#confirm-a-saved-file-before-citing-it)
-for the recipe and every field.
+for each outcome and field.
 
 ## docbank update
 

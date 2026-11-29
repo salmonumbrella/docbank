@@ -117,13 +117,11 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 		if !slices.ContainsFunc(d.Cfg.Watches, func(w config.WatchConfig) bool { return w.Name == in.Name }) {
 			return nil, NewError(http.StatusNotFound, "watch_not_found", "watch not found")
 		}
-		ref := in.SourceRef
-		if store.ValidateWatchSourceRef(ref) != nil {
+		if store.ValidateWatchSourceRef(in.SourceRef) != nil {
 			return nil, NewError(http.StatusUnprocessableEntity, "validation", "source_ref must be a canonical relative slash path")
 		}
-		timeout := in.TimeoutSeconds
 		start := time.Now()
-		deadline := start.Add(time.Duration(timeout) * time.Second)
+		deadline := start.Add(time.Duration(in.TimeoutSeconds) * time.Second)
 		ticker := time.NewTicker(250 * time.Millisecond)
 		defer ticker.Stop()
 		var firstHash string
@@ -131,11 +129,11 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 		first := true
 		changed := false
 		for {
-			snapshot, err := d.Store.WatchedSourceAcceptance(ctx, in.Name, ref, in.SHA256)
+			snapshot, err := d.Store.WatchedSourceAcceptance(ctx, in.Name, in.SourceRef, in.SHA256)
 			if err != nil {
 				return nil, FromStoreError(err)
 			}
-			result := WatchedSourceWait{Watch: in.Name, SourceRef: ref, ExpectedSHA256: in.SHA256, Recorded: snapshot.Recorded, AcceptedSHA256: snapshot.AcceptedSHA256, AbsentSince: snapshot.AbsentSince}
+			result := WatchedSourceWait{Watch: in.Name, SourceRef: in.SourceRef, ExpectedSHA256: in.SHA256, Recorded: snapshot.Recorded, AcceptedSHA256: snapshot.AcceptedSHA256, AbsentSince: snapshot.AbsentSince}
 			if first {
 				firstHash = snapshot.AcceptedSHA256
 				initialAbsence = snapshot.AbsentSince

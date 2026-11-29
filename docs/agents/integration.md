@@ -81,16 +81,11 @@ docbank watch wait working-notes notes/today.md --sha256 <hex> --json
 ```
 
 Branch on `outcome` or the exit code: `accepted` (0), `source_missing` (3),
-`source_changed` (4), or `timeout` (5). An `accepted` receipt gives `node_id`
-and `content_version_id` for a retained version with those bytes; it does not
-prove which save produced them. Acceptance does not mean search can find the
-file: read `indexing.lexical` (`ready`, `partial`, `pending`, `not_indexed`, or
-`not_current`) and call again while it is `pending`; `not_indexed` can also
-change after processing. See
+`source_changed` (4), or `timeout` (5). Cite the receipt's `node_id` and
+`content_version_id`. Acceptance does not mean search can find the file yet:
+call again while `indexing.lexical` is `pending`. See
 [Confirm a saved file before citing it](../usage/importing.md#confirm-a-saved-file-before-citing-it)
-for the outcomes, receipt fields, and readiness states. HTTP clients use the
-[watch wait route](../architecture/http-api.md#background-job-status); there is
-no MCP tool for it.
+for every outcome and readiness state. There is no MCP tool for it.
 
 Docbank generates its canonical contract directly from the running route
 definitions:
