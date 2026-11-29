@@ -3,8 +3,8 @@
 This sidecar lets Docbank index photo previews and embed Photos search queries
 on the same machine, with no hosted provider. It runs the pinned EmbeddingGemma
 2 Text Vision 440M model on CPU and answers Docbank's v2 image bridge
-(`/docbank-embedding/v2/embeddings`) on a loopback port. It has been qualified
-on macOS arm64 only.
+(`/docbank-embedding/v2/embeddings`) on a loopback port. It has been tested
+only on macOS arm64 CPU.
 
 What this pinned example delivers is offline indexing: photo previews are
 embedded and stored without leaving the machine. Meaning search does not rank
@@ -110,7 +110,9 @@ separately.
    [Browse photo assets over HTTP](../../docs/usage/photos.md#browse-photo-assets-over-http),
    with the daemon's `X-Api-Key` header
    ([HTTP API](../../docs/architecture/http-api.md#shape)).
-   Each photo is ready when its `items[].previews.grid.state` is `ready`.
+   Each photo is ready when its `items[].previews.grid.state` is `ready`. If a
+   photo is not on the first page, send the response's `next_cursor` back as
+   `cursor` to read the next page.
    `failed` or `unsupported` means that photo will not be embedded. Do not use
    the plan's `rendition_ineligible_reason` as a readiness check, because this
    image-only profile leaves it empty even before the preview exists.
@@ -151,7 +153,10 @@ This deployment recommends no floor. The frozen synthetic calibration in
 
 - For each answerable query, the run took its best-matching image's score.
   The lowest of those scores (0.697637) was only 0.009850 above the highest
-  score of any non-matching image (0.687787). The rule requires a gap of 0.03.
+  non-matching score (0.687787). The rule requires a gap of 0.03. Non-matching
+  scores include every score for the 3 queries that have no matching drawing.
+- All scores came from vectors the pinned model produced for synthetic
+  drawings.
 - The held-out queries were not scored, and no floor was selected.
 - The run embedded 14 drawings in 6 classes and 15 queries: 12 with a matching
   drawing and 3 with none. It took 12.94 s on macOS arm64 CPU. This one small
@@ -222,9 +227,11 @@ stops its daemon and sidecar when it finishes.
 
 ## Limits
 
-- Qualified only on macOS arm64 CPU. The `offline.sb` sandbox is macOS-specific.
+- Tested only on macOS arm64 CPU. The `offline.sb` sandbox is macOS-specific.
 - Inference runs on CPU, one request at a time. The sidecar accepts up to four
-  connections, each with a 30-second socket timeout. It has no idle exit and no
-  background CPU budget.
+  connections. A connection fails if a single socket read or write waits 30
+  seconds without any data moving. That limit is not a deadline for the whole
+  request, and it does not cover the time spent on inference. The sidecar has no
+  idle exit and no background CPU budget.
 - The sidecar embeds images and search queries only. It does not embed document
   text, and its vectors are not shared with any text embedding profile.

@@ -350,7 +350,9 @@ endpoint from a provider interface.
 
 Each endpoint must describe the provider's configured HTTP(S) destination
 without URL credentials, query parameters, or a fragment. A `local_process`
-provider accepts either an empty endpoint or `in-process`. Docbank fills in
+provider accepts either an empty endpoint or `in-process`. The one exception is
+a `local_process` image embedding provider, whose disclosure may also name a
+literal loopback HTTP endpoint such as `http://127.0.0.1:30006`. Docbank fills in
 omitted processor and deployment identities from the provider and profile, and
 derives metadata classes and retained artifact roles. Review the resulting
 `PlanProcessing` response before granting consent. These disclosures are part
