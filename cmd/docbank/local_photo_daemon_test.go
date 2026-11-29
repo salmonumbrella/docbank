@@ -239,31 +239,34 @@ func TestLocalPhotoColdImport(t *testing.T) {
 	// Stop before the normal reconciliation pass so the first reviewed build's
 	// immediate publication is measured separately from later startup work.
 	stop()
-	countVectors := func() int {
+	countVectors := func() (int, int) {
 		catalog, e := store.Open(t.Context(), (home.Layout{Root: root}).DBPath())
 		require.NoError(t, e)
 		defer func() { require.NoError(t, catalog.Close()) }()
 		spaces, e := catalog.ListVectorIndexSpaces(t.Context())
 		require.NoError(t, e)
 		count := 0
+		ids := make(map[string]struct{})
 		for _, space := range spaces {
 			src, e := catalog.CaptureVectorIndexSource(t.Context(), space)
 			require.NoError(t, e)
 			count += len(src.Members)
+			for _, member := range src.Members {
+				ids[member.EmbeddingSetID] = struct{}{}
+			}
 		}
-		return count
+		return count, len(ids)
 	}
-	immediate := countVectors()
+	immediate, _ := countVectors()
 	require.GreaterOrEqual(t, immediate, 1, "first reviewed build must publish a vector")
 	// A restart triggers the existing startup reconciliation. This is test
 	// evidence for durable state, not an operator recovery requirement.
 	stop = startServe(t)
 	rec = waitForDaemon(t, root)
-	for _, name := range names[1:] {
-		build(name)
-	}
 	wakeDaemon(t)
 	settleDaemon(t)
 	stop()
-	require.GreaterOrEqual(t, countVectors(), 3)
+	count, distinct := countVectors()
+	require.Equal(t, 3, count, "one reviewed consent must reconcile all three content versions")
+	require.Equal(t, 3, distinct, "reconciled vectors must be distinct embedding sets")
 }
