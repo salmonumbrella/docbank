@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/hex"
 	"fmt"
 	"io"
 	"strconv"
@@ -132,6 +133,10 @@ search, call again; an accepted hash returns at once with current readiness.
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if watchWaitTimeout < 0 || watchWaitTimeout > 50*time.Second || watchWaitTimeout%time.Second != 0 {
 			return usageError(fmt.Errorf("timeout must be a whole number of seconds between 0s and 50s"))
+		}
+		decoded, err := hex.DecodeString(watchWaitHash)
+		if err != nil || len(decoded) != 32 || hex.EncodeToString(decoded) != watchWaitHash {
+			return usageError(fmt.Errorf("--sha256 must contain 64 lowercase hexadecimal characters"))
 		}
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {

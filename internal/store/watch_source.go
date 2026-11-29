@@ -99,6 +99,7 @@ type WatchSourceAcceptance struct {
 	AbsentSince    string
 	Node           Node
 	Version        *ContentVersion
+	Lexical        string
 }
 
 // WatchedSourceAcceptance reads the cursor and a matching same-node version together.
@@ -131,6 +132,35 @@ func (s *Store) WatchedSourceAcceptance(ctx context.Context, watchName, sourceRe
 			}
 			if versionErr == nil {
 				result.Version = &version
+			}
+		}
+	}
+	if result.Version != nil {
+		result.Lexical = "not_current"
+		if result.Node.CurrentVersionID == result.Version.ID && result.Node.TrashedAt == nil {
+			generation, err := collectionGenerationTx(ctx, tx)
+			if err != nil {
+				return result, err
+			}
+			var queued, native, serving bool
+			err = tx.QueryRowContext(ctx, `SELECT
+    EXISTS(SELECT 1 FROM text_extraction_queue WHERE blob_hash=$1)
+      AND EXISTS(SELECT 1 FROM text_searchable_versions WHERE version_id=$2),
+    EXISTS(SELECT 1 FROM text_searchable_versions sv JOIN extracted_text e ON e.blob_hash=$1
+      WHERE sv.version_id=$2 AND e.status='ok' AND `+nonemptyLegacyTextSQL("e.text", postgres)+`),
+    EXISTS(SELECT 1 FROM rendition_heads h JOIN rendition_attachments a
+      ON a.attachment_id=h.attachment_id AND a.content_version_id=h.content_version_id AND a.profile_fingerprint=h.profile_fingerprint
+      JOIN rendition_lexical_generation_builds gb ON gb.build_id=a.build_id
+      WHERE h.content_version_id=$2 AND gb.generation_id=$3 AND `+renditionHasSearchableTextSQL("a.build_id", postgres)+`)`,
+				result.Version.BlobHash, result.Version.ID, generation).Scan(&queued, &native, &serving)
+			if err != nil {
+				return result, fmt.Errorf("reading watched lexical evidence: %w", err)
+			}
+			result.Lexical = "no_text"
+			if serving || (generation == "" && native) {
+				result.Lexical = "ready"
+			} else if queued {
+				result.Lexical = "pending"
 			}
 		}
 	}

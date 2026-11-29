@@ -104,3 +104,17 @@ func TestWatchWaitHelpExplainsReceipt(t *testing.T) {
 	assert.Contains(t, out, "wait to confirm that a watch accepted")
 	assert.NotContains(t, out, "only lists")
 }
+
+func TestWatchWaitRejectsMalformedSHA256BeforeDaemon(t *testing.T) {
+	t.Setenv("DOCBANK_HOME", t.TempDir())
+	oldHash, oldTimeout := watchWaitHash, watchWaitTimeout
+	t.Cleanup(func() { watchWaitHash = oldHash; watchWaitTimeout = oldTimeout })
+	watchWaitTimeout = 0
+	for _, hash := range []string{"bad", strings.Repeat("A", 64), strings.Repeat("g", 64)} {
+		watchWaitHash = hash
+		err := watchWaitCmd.RunE(watchWaitCmd, []string{"notes", "draft.md"})
+		require.Error(t, err)
+		assert.Equal(t, exitUsage, commandExitCode(err, true))
+		assert.Contains(t, err.Error(), "64 lowercase hexadecimal")
+	}
+}

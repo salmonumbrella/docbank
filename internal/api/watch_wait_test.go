@@ -219,3 +219,88 @@ func startWatchWait(t *testing.T, ts *httptest.Server, hash, timeout string) <-c
 	}()
 	return result
 }
+
+func TestWaitWatchedSourceNoSearchableText(t *testing.T) {
+	for _, tc := range []struct{ name, status, text string }{
+		{"failed", store.ExtractionFailed, ""}, {"empty", store.ExtractionOK, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+			hash := testHash(tc.name)
+			run, err := s.BeginIngest(t.Context(), "watch", "notes")
+			require.NoError(t, err)
+			_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 5, "text/plain", "draft.md", "")
+			require.NoError(t, err)
+			extraction := store.ExtractionResult{BlobHash: hash, Extractor: "plain-text", ExtractorVersion: 1, Status: tc.status, Text: tc.text}
+			if tc.status == store.ExtractionFailed {
+				extraction.Error = "synthetic failure"
+			}
+			require.NoError(t, s.RecordExtraction(t.Context(), extraction))
+			resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=draft.md&sha256="+hash+"&timeout_seconds=0", nil)
+			require.Equal(t, http.StatusOK, resp.StatusCode, body)
+			var got struct {
+				Outcome  string `json:"outcome"`
+				Indexing struct {
+					Lexical string `json:"lexical"`
+				} `json:"indexing"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(body), &got))
+			require.Equal(t, "accepted", got.Outcome)
+			require.Equal(t, "no_text", got.Indexing.Lexical)
+		})
+	}
+}
+
+func TestWaitWatchedSourceStaleAbsenceAtDeadline(t *testing.T) {
+	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+	hash := testHash("stale")
+	run, err := s.BeginIngest(t.Context(), "watch", "notes")
+	require.NoError(t, err)
+	_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 5, "text/plain", "draft.md", "")
+	require.NoError(t, err)
+	require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
+	for _, expected := range []string{hash, testHash("other")} {
+		resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=draft.md&sha256="+expected+"&timeout_seconds=0", nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, body)
+		var got struct {
+			Outcome string `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &got))
+		require.Equal(t, "timeout", got.Outcome)
+	}
+}
+
+func TestWaitWatchedSourceBackslashReference(t *testing.T) {
+	ts, s := newTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+	hash := testHash("backslash")
+	run, err := s.BeginIngest(t.Context(), "watch", "notes")
+	require.NoError(t, err)
+	_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 5, "text/plain", `notes\draft.md`, "")
+	require.NoError(t, err)
+	resp, body := get(t, ts, "/api/v1/watches/notes/sources/wait?source_ref=notes%5Cdraft.md&sha256="+hash+"&timeout_seconds=0", nil)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	require.Contains(t, body, `"outcome":"accepted"`)
+}
+
+func TestWaitWatchedSourceAcceptsSameBytesAfterPresenceClears(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ts, s := newBubbleTestServer(t, func(d *api.Deps) { d.Cfg.Watches = []config.WatchConfig{{Name: "notes"}} })
+		hash := testHash("initial")
+		run, err := s.BeginIngest(t.Context(), "watch", "notes")
+		require.NoError(t, err)
+		_, err = s.IngestFileExact(t.Context(), run, s.RootID(), "draft.md", hash, 1, "text/plain", "draft.md", "")
+		require.NoError(t, err)
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{ListedDirs: []string{""}}, time.Now().Add(-time.Hour)))
+		response := startWatchWait(t, ts, hash, "2")
+		synctest.Wait()
+		require.NoError(t, s.ReconcileWatchSourcePresence(t.Context(), "notes", store.WatchPresenceScan{RegularFiles: []string{"draft.md"}}, time.Now()))
+		got := <-response
+		require.NoError(t, got.err)
+		require.Equal(t, http.StatusOK, got.status, got.body)
+		var result struct {
+			Outcome string `json:"outcome"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(got.body), &result))
+		require.Equal(t, "accepted", result.Outcome)
+	})
+}

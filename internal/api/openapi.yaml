@@ -6574,8 +6574,6 @@ components:
           type:
             - string
             - "null"
-        referenced:
-          type: boolean
         state:
           type: string
       required:

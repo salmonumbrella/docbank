@@ -3026,7 +3026,6 @@ export interface EmailResourceV1 {
   candidates: string[];
   /** @nullable */
   cid: string | null;
-  referenced?: boolean;
   state: string;
 }
 

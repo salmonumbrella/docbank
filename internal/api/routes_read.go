@@ -455,9 +455,20 @@ func registerReadRoutes(api huma.API, d Deps) {
 		opts := searchFilterOptions(&DocumentSourceFenceFilters{SourcePresent: in.SourcePresent, TagID: in.TagID,
 			MIMEType: mimeType, UnderNodeID: in.UnderNodeID, UnderPath: in.UnderPath, ModifiedSince: since, ModifiedBefore: before})
 		opts.PDFFilter = in.PDFFilter
-		coverage, err := searchTextCoverage(ctx, d, opts)
+		profile, noTextLayer := pdfSearchTextCoverage(d)
+		var unqueuedPDF func(string, int64) bool
+		if d.PDFText != nil {
+			unqueuedPDF, err = d.PDFText.UnqueuedPending(ctx)
+			if err != nil {
+				return nil, FromStoreError(err)
+			}
+		}
+		coverage, err := d.Store.SearchTextCoverage(ctx, opts, profile, noTextLayer, unqueuedPDF)
 		if err != nil {
-			return nil, err
+			if _, ok := errors.AsType[*query.ExpressionError](err); ok {
+				return nil, NewError(http.StatusUnprocessableEntity, "validation", err.Error())
+			}
+			return nil, FromStoreError(err)
 		}
 		return &textCoverageOutput{Body: SearchTextCoverage(coverage)}, nil
 	})
@@ -546,26 +557,4 @@ func registerReadRoutes(api huma.API, d Deps) {
 		}
 		return out, nil
 	})
-}
-
-// searchTextCoverage shares the same processing and extraction evidence with
-// callers that need the state of a single current version.
-func searchTextCoverage(ctx context.Context, d Deps, opts store.SearchOptions) (store.SearchTextCoverage, error) {
-	profile, noTextLayer := pdfSearchTextCoverage(d)
-	var unqueuedPDF func(string, int64) bool
-	if d.PDFText != nil {
-		var err error
-		unqueuedPDF, err = d.PDFText.UnqueuedPending(ctx)
-		if err != nil {
-			return store.SearchTextCoverage{}, FromStoreError(err)
-		}
-	}
-	coverage, err := d.Store.SearchTextCoverage(ctx, opts, profile, noTextLayer, unqueuedPDF)
-	if err != nil {
-		if _, ok := errors.AsType[*query.ExpressionError](err); ok {
-			return coverage, NewError(http.StatusUnprocessableEntity, "validation", err.Error())
-		}
-		return coverage, FromStoreError(err)
-	}
-	return coverage, nil
 }

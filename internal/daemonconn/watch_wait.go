@@ -10,9 +10,7 @@ import (
 
 // WaitWatchedSource returns a validated receipt for a watched source.
 func (c *Connection) WaitWatchedSource(ctx context.Context, watch, ref, hash string, timeoutSeconds int64) (api.WatchedSourceWait, error) {
-	if timeoutSeconds < 0 || timeoutSeconds > 50 || !validSHA256Hex(hash) {
-		return api.WatchedSourceWait{}, errors.New("invalid watch wait input")
-	}
+
 	result, err := c.API().WaitWatchedSource(ctx, &apiclient.WaitWatchedSourceRequestOptions{
 		PathParams: &apiclient.WaitWatchedSourcePath{Name: watch},
 		Query:      &apiclient.WaitWatchedSourceQuery{SourceRef: ref, Sha256: hash, TimeoutSeconds: &timeoutSeconds},

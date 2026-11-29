@@ -121,7 +121,7 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 			return nil, NewError(http.StatusNotFound, "watch_not_found", "watch not found")
 		}
 		ref := in.SourceRef
-		if !utf8.ValidString(ref) || ref == "" || ref == "." || path.IsAbs(ref) || ref == ".." || strings.HasPrefix(ref, "../") || path.Clean(ref) != ref || strings.Contains(ref, "\\") {
+		if !utf8.ValidString(ref) || ref == "" || ref == "." || path.IsAbs(ref) || ref == ".." || strings.HasPrefix(ref, "../") || path.Clean(ref) != ref {
 			return nil, NewError(http.StatusUnprocessableEntity, "validation", "source_ref must be a canonical relative slash path")
 		}
 		timeout := in.TimeoutSeconds
@@ -151,34 +151,19 @@ func registerWaitWatchedSource(api huma.API, d Deps) {
 				result.Outcome = "source_missing"
 				return &output{Body: result}, nil
 			}
-			if snapshot.Version != nil {
+			if snapshot.Version != nil && snapshot.AbsentSince == "" {
 				result.Outcome = "accepted"
 				result.NodeID = snapshot.Node.ID
 				result.ContentVersionID = snapshot.Version.ID
 				result.SHA256 = snapshot.Version.BlobHash
 				result.Size = snapshot.Version.Size
 				result.IsCurrent = snapshot.Node.CurrentVersionID == snapshot.Version.ID
-				lexical := "not_current"
-				if result.IsCurrent {
-					coverage, err := searchTextCoverage(ctx, d, store.SearchOptions{ContentVersionIDs: []string{snapshot.Version.ID}})
-					if err != nil {
-						return nil, err
-					}
-					lexical = "ready"
-					if coverage.Pending > 0 {
-						lexical = "pending"
-					} else if coverage.NoText > 0 {
-						lexical = "no_text"
-					}
-				}
-				result.Indexing = &WatchedSourceIndexing{Lexical: lexical}
+				result.Indexing = &WatchedSourceIndexing{Lexical: snapshot.Lexical}
 				return &output{Body: result}, nil
 			}
 			if !time.Now().Before(deadline) {
 				result.Outcome = "timeout"
-				if snapshot.AbsentSince != "" {
-					result.Outcome = "source_missing"
-				} else if changed && snapshot.AcceptedSHA256 != in.SHA256 {
+				if changed && snapshot.AcceptedSHA256 != in.SHA256 {
 					result.Outcome = "source_changed"
 				}
 				return &output{Body: result}, nil
