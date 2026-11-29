@@ -84,3 +84,23 @@ func TestWatchWaitOutputAndExitCodes(t *testing.T) {
 		})
 	}
 }
+
+func TestWatchWaitHelpExplainsReceipt(t *testing.T) {
+	out, err := runCLI(t, "watch", "wait", "--help")
+	require.NoError(t, err)
+	for _, want := range []string{
+		"docbank watch wait <watch> <source-ref> --sha256",
+		"relative to the watch's source folder",
+		"not a particular save",
+		"accepted", "source_missing", "source_changed", "timeout",
+		"exit 0", "exit 3", "exit 4", "exit 5",
+		"Lexical indexing is separate",
+		"call again",
+	} {
+		assert.Contains(t, out, want)
+	}
+	out, err = runCLI(t, "watch", "--help")
+	require.NoError(t, err)
+	assert.Contains(t, out, "wait to confirm that a watch accepted")
+	assert.NotContains(t, out, "only lists")
+}

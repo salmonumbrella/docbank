@@ -2149,6 +2149,7 @@ registered acquisition policy reports the capability as unavailable.
 
 ```
 docbank watch list [--json]
+docbank watch wait <watch> <source-ref> --sha256 <hex> [--timeout 30s] [--json]
 ```
 
 List the daemon's effective watched-inbox configuration in stable name order:
@@ -2165,8 +2166,29 @@ corresponding job record, and optional `processing` status for agents and
 automation. See the [watch API](architecture/http-api.md#background-job-status)
 for its fields.
 
-This command is inspection only. To change a watch, edit `config.toml` and
+`watch list` is inspection only. To change a watch, edit `config.toml` and
 restart the daemon.
+
+`watch wait` confirms that a watch accepted a file's exact bytes. Pass the
+watch name, the file's path relative to the watch's `source` folder, and its
+lowercase hex SHA-256. It returns one outcome within `--timeout`, a whole
+number of seconds from `0s` to `50s` (default `30s`; `0s` checks once):
+
+| Outcome | Exit | Meaning |
+|---------|------|---------|
+| `accepted` | `0` | The watch's latest accepted bytes match; the receipt names the document and a retained version with those bytes |
+| `source_missing` | `3` | The watcher saw the file disappear, or its document is in trash |
+| `source_changed` | `4` | The watch accepted different bytes during the wait |
+| `timeout` | `5` | Nothing matched before the deadline |
+
+Human output prints the outcome, and for `accepted` also
+`node=<id> version=<content-version-id> lexical=<state>`. `--json` prints the
+complete receipt to stdout even when the exit code is nonzero; the usual JSON
+error record follows on stderr. A receipt identifies retained bytes, not a
+particular save, and lexical search readiness is reported separately from
+acceptance. A timeout above `50s` or with a fraction of a second exits `2`. See
+[Confirm a saved file before citing it](usage/importing.md#confirm-a-saved-file-before-citing-it)
+for the recipe and every field.
 
 ## docbank update
 

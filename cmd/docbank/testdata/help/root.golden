@@ -66,7 +66,7 @@ Email, media, photos, people:
   people  Manage canonical people
   photos  Manage photo assets
   push  Push a local folder to a remote daemon
-  watch  Inspect configured watched inboxes
+  watch  Inspect watched inboxes and confirm accepted files
 
 Exports and productions:
   bates  Plan and reserve Bates labels for exported PDFs

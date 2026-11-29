@@ -636,3 +636,89 @@ restart the daemon. Successful additions, updates, and unchanged observations
 appear in the daemon log. See
 [Configuration](../configuration.md#watched-inboxes) for the complete field
 contract.
+
+### Confirm a saved file before citing it
+
+An agent or script that saves a file into a watched folder often needs to cite
+those exact bytes. `docbank watch wait` tells it when the watch has accepted
+them, so it does not have to poll search or version lists.
+
+1. Finish writing the file, then hash it with `shasum -a 256 notes/today.md`
+   on macOS or `sha256sum notes/today.md` on Linux.
+2. Wait for the watch to accept that hash:
+
+    ```bash
+    docbank watch wait working-notes notes/today.md --sha256 <hex> --json
+    ```
+
+    `working-notes` is the watch name. `notes/today.md` is the file's path
+    relative to that watch's `source` folder, written with forward slashes.
+    The hash is 64 lowercase hex characters.
+
+3. Act on the outcome:
+
+| Outcome | Exit | Meaning | Next step |
+|---------|------|---------|-----------|
+| `accepted` | `0` | The watch's latest accepted bytes for this file match the hash | Cite `node_id` and `content_version_id` |
+| `source_missing` | `3` | The watcher saw the file disappear, or its archived document is in trash | Check the file or restore the document |
+| `source_changed` | `4` | During the wait, the watch accepted different bytes for this file, shown in `accepted_sha256` | Hash the file again and wait for the new hash |
+| `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path | Check `docbank watch list` and the `watch:<name>` job, then retry |
+
+The wait lasts at most `--timeout`, a whole number of seconds from `0s` to
+`50s`, and defaults to `30s`. `0s` checks once without waiting. If the watch
+accepted the bytes before you called, `accepted` returns immediately.
+
+Other outcomes wait for the deadline so that short-lived content cannot end the
+wait early. For example, an editor that first truncates the file and then
+writes it still produces `accepted` when the final bytes match.
+`source_changed` means the accepted hash moved during this call and does not
+match at the deadline. If the watch had already accepted other bytes before
+you called and nothing changes, the result is `timeout`, with those bytes in
+`accepted_sha256`. A disappearance the watcher records during the wait ends it
+at once with `source_missing`. An older absence record does not end the wait
+early, so a re-created file can still be accepted, but it produces
+`source_missing` if it is still present at the deadline.
+
+#### What an accepted receipt identifies
+
+- `watch`, `source_ref`, and `expected_sha256` repeat the request. The CLI
+  rejects a reply that does not match them.
+- `sha256` and `size` describe the accepted bytes, and `node_id` is the
+  document the watch keeps for this file.
+- `content_version_id` is a retained version of that document holding those
+  bytes. It is the document's selected version when that version matches,
+  otherwise the newest matching version.
+- `is_current` says whether that version is still the selected one. A later
+  edit or revert inside Docbank leaves the receipt `accepted` with
+  `is_current: false`.
+
+The receipt identifies bytes, not a write event. Saving the same content twice
+returns the same version, and so does a save whose bytes were already the
+document's selected version, because Docbank adds no version for unchanged
+bytes. Acceptance also follows the watch's latest accepted bytes: once the
+watch accepts a newer save, an older hash no longer returns `accepted`, though
+its version stays in `docbank document versions list`.
+
+#### Retained bytes, not individual saves
+
+Prompt capture can merge or miss intermediate saves, as described above. If
+you overwrite a file before Docbank reads it, the earlier hash is never
+accepted, and waiting for it ends in `source_changed` or `timeout`. Hash the
+file after your last write and wait for those bytes.
+
+#### Search readiness is reported separately
+
+`accepted` means Docbank stored the bytes, not that search can find them yet.
+The `indexing.lexical` field reports keyword-search readiness for the receipt's
+version, and human output shows it as `lexical=`:
+
+- `pending`: text extraction or indexing has not finished.
+- `ready`: lexical search covers this version.
+- `no_text`: Docbank found no searchable text in this version.
+- `not_current`: the version is not the document's selected version, so its
+  readiness is not reported.
+
+To wait for search, call `docbank watch wait` again with the same hash. An
+accepted hash returns at once with the current state. Semantic search readiness
+is not reported; see
+[search modes and coverage](search.md#modes-and-coverage).

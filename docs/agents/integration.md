@@ -73,6 +73,23 @@ This command only inspects configuration. After you change `config.toml`,
 restart the daemon. See [Watched inboxes](../configuration.md#watched-inboxes)
 for the complete timing and source-identity rules.
 
+After writing a file into a watched folder, confirm that Docbank holds those
+exact bytes before you cite them:
+
+```bash
+docbank watch wait working-notes notes/today.md --sha256 <hex> --json
+```
+
+Branch on `outcome` or the exit code: `accepted` (0), `source_missing` (3),
+`source_changed` (4), or `timeout` (5). An `accepted` receipt gives `node_id`
+and `content_version_id` for a retained version with those bytes; it does not
+prove which save produced them. Acceptance does not mean search can find the
+file: read `indexing.lexical`, and call again while it is `pending`. See
+[Confirm a saved file before citing it](../usage/importing.md#confirm-a-saved-file-before-citing-it)
+for the outcomes, receipt fields, and readiness states. HTTP clients use the
+[watch wait route](../architecture/http-api.md#background-job-status); there is
+no MCP tool for it.
+
 Docbank generates its canonical contract directly from the running route
 definitions:
 

@@ -15,11 +15,12 @@ import (
 )
 
 var watchCmd = &cobra.Command{
-	Long: `Watched inboxes are configured in $DOCBANK_HOME/config.toml.
-Edit that config to change what is watched.`,
+	Long: `Watched inboxes are configured in $DOCBANK_HOME/config.toml. Edit that
+config and restart the daemon to change what is watched. Use list to inspect
+watches and wait to confirm that a watch accepted a file's exact bytes.`,
 	GroupID: groupSources,
 	Use:     "watch",
-	Short:   "Inspect configured watched inboxes",
+	Short:   "Inspect watched inboxes and confirm accepted files",
 }
 
 var watchListJSON bool
@@ -113,10 +114,21 @@ var watchWaitTimeout time.Duration
 var watchWaitJSON bool
 
 var watchWaitCmd = &cobra.Command{
-	Use:   "wait <watch> <source-ref>",
-	Short: "Wait for watched bytes to be accepted",
-	Long:  "Wait for the watch to accept a SHA-256 digest. The returned retained version has matching bytes; it does not identify a particular write event. Lexical indexing is reported separately.",
-	Args:  cobra.ExactArgs(2),
+	Example: `  docbank watch wait working-notes notes/today.md --sha256 <hex>
+  docbank watch wait working-notes notes/today.md --sha256 <hex> --timeout 0s --json`,
+	Use:   "wait <watch> <source-ref> --sha256 <hex>",
+	Short: "Wait until a watch accepts a file's exact bytes",
+	Long: `Wait up to --timeout for a watch to accept a file with the expected SHA-256.
+<source-ref> is the file's path relative to the watch's source folder.
+
+Outcomes: accepted (exit 0), source_missing (exit 3), source_changed (exit 4:
+the watch accepted other bytes during the wait), or timeout (exit 5).
+An accepted receipt names the document and a retained version holding those
+bytes, not a particular save; merged or skipped saves get no receipt.
+Lexical indexing is separate: accepted may report lexical=pending. To wait for
+search, call again; an accepted hash returns at once with current readiness.
+--json prints the receipt even when the exit code is nonzero.`,
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if watchWaitTimeout < 0 || watchWaitTimeout > 50*time.Second || watchWaitTimeout%time.Second != 0 {
 			return usageError(fmt.Errorf("timeout must be a whole number of seconds between 0s and 50s"))
@@ -158,8 +170,8 @@ func writeWatchWait(w io.Writer, result api.WatchedSourceWait, asJSON bool) erro
 
 func init() {
 	watchListCmd.Flags().BoolVar(&watchListJSON, "json", false, "print JSON to stdout")
-	watchWaitCmd.Flags().StringVar(&watchWaitHash, "sha256", "", "expected lowercase SHA-256")
-	watchWaitCmd.Flags().DurationVar(&watchWaitTimeout, "timeout", 30*time.Second, "maximum wait (0s to 50s)")
+	watchWaitCmd.Flags().StringVar(&watchWaitHash, "sha256", "", "lowercase hex SHA-256 of the file bytes to confirm")
+	watchWaitCmd.Flags().DurationVar(&watchWaitTimeout, "timeout", 30*time.Second, "maximum wait in whole seconds, 0s to 50s; 0s checks once")
 	watchWaitCmd.Flags().BoolVar(&watchWaitJSON, "json", false, "print JSON to stdout")
 	_ = watchWaitCmd.MarkFlagRequired("sha256")
 	watchCmd.AddCommand(watchListCmd, watchWaitCmd)
