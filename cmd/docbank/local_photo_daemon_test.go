@@ -148,7 +148,6 @@ func TestLocalPhotoColdImport(t *testing.T) {
 		require.NoError(t, err, output)
 	}
 	build(names[0])
-	settleDaemon(t)
 	page = query("semantic", "red apple")
 	require.Equal(t, "similarity_floor_unset", page.FallbackReason)
 	// Stop before the normal reconciliation pass so the first reviewed build's
