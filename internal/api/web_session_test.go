@@ -128,6 +128,20 @@ func TestWebSessionPhotoGroupingAndCheckpointMethods(t *testing.T) {
 	}
 }
 
+func TestWebSessionAllowsOnlyExactVaultIdentityRead(t *testing.T) {
+	t.Parallel()
+	path := "/api/v1/vault"
+	require.True(t, webSessionRequestAllowed(httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)))
+	for _, request := range []struct{ method, path string }{
+		{http.MethodPost, path},
+		{http.MethodGet, path + "?extra=1"},
+		{http.MethodPut, path},
+		{http.MethodDelete, path},
+	} {
+		require.False(t, webSessionRequestAllowed(httptest.NewRequestWithContext(t.Context(), request.method, request.path, nil)), request.method+" "+request.path)
+	}
+}
+
 func TestWebSessionAllowsBrowserPhotoImportLookup(t *testing.T) {
 	t.Parallel()
 	path := "/api/v1/photos/browser-imports"

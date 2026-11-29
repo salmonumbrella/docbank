@@ -1174,8 +1174,8 @@
     const controller = new AbortController();
     const photos = untrack(() => photoMode);
     vaultIdentityError = false;
-    void generated
-      .auditStatus({}, { session, signal: controller.signal })
+    const options = { session, signal: controller.signal };
+    void (photos ? generated.auditStatus({}, options) : generated.vaultIdentity(options))
       .then((status) => {
         if (controller.signal.aborted || session !== webSession || vaultID) return;
         if (!isTagHotkeyVaultID(status.vault_id)) {

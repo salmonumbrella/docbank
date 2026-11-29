@@ -582,6 +582,8 @@ func webSessionRequestAllowed(r *http.Request) bool {
 		"/api/v1/storage", "/api/v1/tags", "/api/v1/processing/profiles",
 		"/api/v1/coverage":
 		return true
+	case "/api/v1/vault":
+		return r.URL.RawQuery == ""
 	case "/api/v1/backup/snapshots":
 		// Browser sessions may inspect only the repository selected by daemon
 		// configuration. An arbitrary repo query is a server-filesystem read

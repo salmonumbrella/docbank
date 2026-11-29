@@ -170,6 +170,7 @@ const auditStatus = () =>
     operation_sequence_high_water: 0,
     vault_id: vault,
   });
+const vaultIdentity = () => Response.json({ vault_id: vault });
 const problem = (detail: string) =>
   Response.json(
     { title: "Internal Server Error", status: 500, detail, code: "internal" },
@@ -267,9 +268,11 @@ it("opens a pinned search using its current full definition", async () => {
 
 it("retries a transient vault identity failure from the sidebar", async () => {
   let attempts = 0;
+  const calls: string[] = [];
   signIn((url) => {
-    if (url !== "/api/v1/audit/status") return;
-    return ++attempts === 1 ? problem("Temporary failure") : auditStatus();
+    calls.push(url);
+    if (url !== "/api/v1/vault") return;
+    return ++attempts === 1 ? problem("Temporary failure") : vaultIdentity();
   });
   render(App);
   const retry = await screen.findByRole("button", { name: "Retry shortcuts" });
@@ -277,6 +280,7 @@ it("retries a transient vault identity failure from the sidebar", async () => {
   await fireEvent.click(retry);
   await waitFor(() => expect(attempts).toBe(2));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
+  expect(calls.filter((url) => url === "/api/v1/vault")).toHaveLength(2);
 });
 
 it("reports audit status failures from Photos through the shared error handler", async () => {
@@ -294,7 +298,7 @@ it("reports audit status failures from Photos through the shared error handler",
 
 it("offers retry for a present incompatible shortcut preference", async () => {
   localStorage.setItem(pinsKey, '{"version":2,"ids":[]}');
-  signIn((url) => (url === "/api/v1/audit/status" ? auditStatus() : undefined));
+  signIn((url) => (url === "/api/v1/vault" ? vaultIdentity() : undefined));
   render(App);
   expect(await screen.findByText(/shortcuts are incompatible/i)).toBeTruthy();
   localStorage.removeItem(pinsKey);

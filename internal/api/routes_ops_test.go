@@ -473,6 +473,29 @@ func TestVaultIdentityReportsSelectedVault(t *testing.T) {
 	assert.Equal(t, s.VaultID(), identity.VaultID)
 }
 
+func TestVaultIdentityAllowsBrowserSessionAndRequiresAuthentication(t *testing.T) {
+	t.Parallel()
+	ts, s := newTestServer(t, nil)
+	resp, body := do(t, ts, http.MethodPost, "/api/daemon/web-session", nil, nil)
+	require.Equal(t, http.StatusCreated, resp.StatusCode, body)
+	var session struct{ Token string `json:"token"` }
+	require.NoError(t, json.Unmarshal([]byte(body), &session))
+	webHeaders := map[string]string{"X-Api-Key": "", api.WebSessionHeader: session.Token}
+
+	resp, body = rawJSONRequest(t, ts.URL, http.MethodGet, "/api/v1/vault", webHeaders, "")
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var identity api.VaultIdentity
+	require.NoError(t, json.Unmarshal([]byte(body), &identity))
+	assert.Equal(t, s.VaultID(), identity.VaultID)
+
+	resp, _ = rawJSONRequest(t, ts.URL, http.MethodGet, "/api/v1/vault?extra=1", webHeaders, "")
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	resp, _ = rawJSONRequest(t, ts.URL, http.MethodPost, "/api/v1/vault", webHeaders, "")
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	resp, _ = rawJSONRequest(t, ts.URL, http.MethodGet, "/api/v1/vault", map[string]string{"X-Api-Key": ""}, "")
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+}
+
 func TestVaultInfoIdentifiesRootAndSummarizesContents(t *testing.T) {
 	t.Parallel()
 	ts, s := newTestServer(t, nil)
