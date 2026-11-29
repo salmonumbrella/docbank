@@ -262,7 +262,7 @@ func TestLocalPhotoColdImport(t *testing.T) {
 	// A restart triggers the existing startup reconciliation. This is test
 	// evidence for durable state, not an operator recovery requirement.
 	stop = startServe(t)
-	rec = waitForDaemon(t, root)
+	waitForDaemon(t, root)
 	wakeDaemon(t)
 	settleDaemon(t)
 	stop()
