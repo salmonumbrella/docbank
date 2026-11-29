@@ -169,6 +169,14 @@ function start(sets: "empty" | "package" | "bates" = "empty", failedListing?: st
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     const url = String(input);
     if (url === failedListing) return new Response("listing unavailable", { status: 500 });
+    if (url === "/api/v1/audit/status")
+      return Response.json({
+        enabled: false,
+        scopes: [],
+        allocation_entry_count: 0,
+        operation_sequence_high_water: 0,
+        vault_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      });
     const value = url.startsWith("/api/v1/packages?")
       ? {
           items: sets === "package" ? [productionPackage()] : [],

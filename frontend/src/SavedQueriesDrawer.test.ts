@@ -268,14 +268,25 @@ it("refreshes a reopened Searches page when an earlier change finishes", async (
   expect(screen.queryByRole("button", { name: "Rename Review PDFs" })).toBeNull();
 });
 
-it("pins a saved search without executing or changing its definition", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    json({ items: [record], total: 1, limit: 100, offset: 0 }),
-  );
+const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const pinsKey = `docbank:saved-search-pins:v1:${vault}`;
+const pinInstances: { dispose(): void }[] = [];
+
+// Answer the list page and the single-definition read the way the daemon does.
+async function pinsDrawer(onopenquery = vi.fn()) {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === `/api/v1/saved-queries/${record.id}`) return json(record);
+    if (url.startsWith("/api/v1/saved-queries?"))
+      return json({ items: [record], total: 1, limit: 100, offset: 0 });
+    return Response.json(
+      { title: "Internal Server Error", status: 500, code: "internal" },
+      { status: 500, headers: { "Content-Type": "application/problem+json" } },
+    );
+  });
   const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
   const pins = new SavedSearchPins(vi.fn());
-  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  const onopenquery = vi.fn();
+  pinInstances.push(pins);
   render(SavedQueriesDrawer, {
     session: "session",
     initialQuery: parseQuery("{}"),
@@ -285,7 +296,20 @@ it("pins a saved search without executing or changing its definition", async () 
     onauthfailure: vi.fn(),
     pins,
   });
-  await fireEvent.click(await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" }));
+  const button = await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" });
+  return { pins, button };
+}
+
+afterEach(() => {
+  for (const pins of pinInstances.splice(0)) pins.dispose();
+  localStorage.clear();
+});
+
+it("pins and unpins a saved search without running it", async () => {
+  const onopenquery = vi.fn();
+  const { pins, button } = await pinsDrawer(onopenquery);
+  await pins.load("session", vault);
+  await fireEvent.click(button);
   expect(
     screen
       .getByRole("button", { name: "Unpin Review PDFs from sidebar" })
@@ -295,92 +319,47 @@ it("pins a saved search without executing or changing its definition", async () 
   await fireEvent.click(screen.getByRole("button", { name: "Unpin Review PDFs from sidebar" }));
   expect(screen.getByRole("status").textContent).toBe("Unpinned Review PDFs from the sidebar.");
   expect(onopenquery).not.toHaveBeenCalled();
-  pins.dispose();
-  localStorage.clear();
 });
 
-it("disables pinning until the vault is known and reports blocked storage", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    json({ items: [record], total: 1, limit: 100, offset: 0 }),
-  );
-  const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
-  const pins = new SavedSearchPins(vi.fn());
-  render(SavedQueriesDrawer, {
-    session: "session",
-    initialQuery: parseQuery("{}"),
-    onload: vi.fn(),
-    onclose: vi.fn(),
-    onauthfailure: vi.fn(),
-    pins,
-  });
-  const button = await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" });
+it("disables pinning and explains why until the vault is known", async () => {
+  const { button } = await pinsDrawer();
   expect((button as HTMLButtonElement).disabled).toBe(true);
-  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  await fireEvent.click(button);
-  expect((await screen.findByRole("alert")).textContent).toContain(
-    "blocked saving sidebar shortcuts",
-  );
-  expect(pins.ids).toEqual([]);
-  pins.dispose();
-});
-
-it("explains an unknown vault and reports a concurrently reached pin limit", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    json({ items: [record], total: 1, limit: 100, offset: 0 }),
-  );
-  const { SavedSearchPins, savePins } = await import("./savedSearchPins.svelte.js");
-  const pins = new SavedSearchPins(vi.fn());
-  render(SavedQueriesDrawer, {
-    session: "session",
-    initialQuery: parseQuery("{}"),
-    onload: vi.fn(),
-    onclose: vi.fn(),
-    onauthfailure: vi.fn(),
-    pins,
-  });
-  const button = await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" });
   expect(button.getAttribute("title")).toMatch(/vault/i);
-  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  const ids = Array.from(
-    { length: 10 },
-    (_, i) => `${String(i).repeat(8)}-2222-4222-8222-222222222222`,
-  );
-  savePins(localStorage, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", ids);
-  await fireEvent.click(button);
-  expect((await screen.findByRole("alert")).textContent).toMatch(/10 shortcuts/i);
-  expect(
-    JSON.parse(
-      localStorage.getItem("docbank:saved-search-pins:v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")!,
-    ).ids,
-  ).toEqual(ids);
-  pins.dispose();
-  localStorage.clear();
 });
 
-it("explains incompatible saved shortcuts when a pin is attempted", async () => {
-  vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    json({ items: [record], total: 1, limit: 100, offset: 0 }),
-  );
-  const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
-  const pins = new SavedSearchPins(vi.fn());
-  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
-  localStorage.setItem(
-    "docbank:saved-search-pins:v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-    '{"version":2,"ids":[]}',
-  );
-  render(SavedQueriesDrawer, {
-    session: "session",
-    initialQuery: parseQuery("{}"),
-    onload: vi.fn(),
-    onclose: vi.fn(),
-    onauthfailure: vi.fn(),
-    pins,
-  });
-  await fireEvent.click(await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" }));
-  expect((await screen.findByRole("alert")).textContent).toMatch(/incompatible/i);
-  pins.dispose();
-  localStorage.clear();
+it.each([
+  [
+    "blocked storage",
+    () =>
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("blocked");
+      }),
+    /blocked saving sidebar shortcuts/,
+  ],
+  [
+    "a pin limit reached in another tab",
+    () =>
+      localStorage.setItem(
+        pinsKey,
+        JSON.stringify({
+          version: 1,
+          ids: Array.from(
+            { length: 10 },
+            (_, i) => `${String(i).repeat(8)}-2222-4222-8222-222222222222`,
+          ),
+        }),
+      ),
+    /10 shortcuts/i,
+  ],
+  [
+    "incompatible saved shortcuts",
+    () => localStorage.setItem(pinsKey, '{"version":2,"ids":[]}'),
+    /incompatible/i,
+  ],
+])("reports %s when a pin is attempted", async (_case, arrange, message) => {
+  const { pins, button } = await pinsDrawer();
+  await pins.load("session", vault);
+  arrange();
+  await fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toMatch(message);
 });

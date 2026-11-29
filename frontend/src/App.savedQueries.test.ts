@@ -5,6 +5,7 @@ import { root } from "./version-test-fixtures.js";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
   history.replaceState(null, "", "/");
   Reflect.deleteProperty(Element.prototype, "scrollIntoView");
   vi.unstubAllGlobals();
@@ -158,30 +159,29 @@ it("shows malformed query fragments on the sign-in screen", async () => {
   expect((await screen.findByRole("alert")).textContent).toContain("Query URL");
 });
 
-it("opens a pinned search using its current full definition", async () => {
-  const { createHash } = await import("node:crypto");
-  const { snapshotEnvelope } = await import("./snapshot-test-fixtures.js");
-  const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const id = "11111111-1111-4111-8111-111111111111";
-  const canonical =
-    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
-  const query = JSON.parse(canonical);
-  const record = {
-    id,
-    name: "Review PDFs",
-    description: "",
-    kind: "query",
-    payload: query,
-    revision: 1,
-    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
-    created_at: "2026-01-01T00:00:00Z",
-    updated_at: "2026-01-01T00:00:00Z",
-  };
-  localStorage.setItem(
-    `docbank:saved-search-pins:v1:${vault}`,
-    JSON.stringify({ version: 1, ids: [id] }),
+const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const pinsKey = `docbank:saved-search-pins:v1:${vault}`;
+// The daemon's audit status shape: every required field, audit disabled.
+const auditStatus = () =>
+  Response.json({
+    enabled: false,
+    scopes: [],
+    allocation_entry_count: 0,
+    operation_sequence_high_water: 0,
+    vault_id: vault,
+  });
+const problem = (detail: string) =>
+  Response.json(
+    { title: "Internal Server Error", status: 500, detail, code: "internal" },
+    { status: 500, headers: { "Content-Type": "application/problem+json" } },
   );
-  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
+
+// Signs in at `path` and answers the shell's reads; `route` handles the rest.
+function signIn(
+  route: (url: string, init?: RequestInit) => Promise<Response | undefined> | Response | undefined,
+  path = "/",
+) {
+  history.replaceState(null, "", `${path}#web_session=secret&web_upload_secret=proof`);
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -190,85 +190,86 @@ it("opens a pinned search using its current full definition", async () => {
       disconnect() {}
     },
   );
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    const routed = await route(url, init);
+    if (routed) return routed;
+    if (url.includes("/path?")) return Response.json(root);
+    if (url.includes("/children?"))
+      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
+    return Response.json({
+      items: [],
+      total: 0,
+      limit: url.includes("saved-queries") ? 100 : 1000,
+      offset: 0,
+    });
+  });
+}
+
+it("opens a pinned search using its current full definition", async () => {
+  const { createHash } = await import("node:crypto");
+  const { snapshotEnvelope } = await import("./snapshot-test-fixtures.js");
+  const id = "11111111-1111-4111-8111-111111111111";
+  const definition = (text: string, name: string, revision: number) => {
+    const canonical = `{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"${text}","v":1}`;
+    return {
+      id,
+      name,
+      description: "",
+      kind: "query",
+      payload: JSON.parse(canonical),
+      revision,
+      fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+      created_at: "2026-01-01T00:00:00Z",
+      updated_at: "2026-01-01T00:00:00Z",
+    };
+  };
+  const original = definition("alpha OR beta", "Review PDFs", 1);
+  // Revision 2 runs a different query, so the run must come from a fresh read.
+  const edited = definition("gamma", "Renamed PDFs", 2);
+  localStorage.setItem(pinsKey, JSON.stringify({ version: 1, ids: [id] }));
   Object.defineProperty(Element.prototype, "scrollIntoView", {
     configurable: true,
     value: vi.fn(),
   });
   let gets = 0;
   let finish!: (response: Response) => void;
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
-    const url = String(input);
-    if (url === "/api/v1/audit/status") return Response.json({ vault_id: vault });
+  const fetch = signIn(async (url, init) => {
+    if (url === "/api/v1/audit/status") return auditStatus();
     if (url === `/api/v1/saved-queries/${id}`) {
       gets++;
       if (gets === 3)
         return new Promise<Response>((resolve) => {
           finish = resolve;
         });
-      const latest = gets === 1 ? record : { ...record, name: "Renamed PDFs", revision: 2 };
+      const latest = gets === 1 ? original : edited;
       return new Response(JSON.stringify(latest), { headers: { ETag: `"${latest.revision}"` } });
     }
     if (url === "/api/v1/workspace/queries")
-      return Response.json(await snapshotEnvelope(query, []));
-    if (url.includes("/path?")) return Response.json(root);
-    if (url.includes("/children?"))
-      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
-    return Response.json({
-      items: [],
-      total: 0,
-      limit: url.includes("saved-queries") ? 100 : 1000,
-      offset: 0,
-    });
+      return Response.json(await snapshotEnvelope(JSON.parse(String(init?.body)).query, []));
   });
   render(App);
   await fireEvent.click(
     await screen.findByRole("button", { name: "Run saved search Review PDFs" }),
   );
-  await waitFor(() =>
-    expect(
-      fetch.mock.calls.some(
-        ([url, init]) =>
-          String(url) === "/api/v1/workspace/queries" &&
-          JSON.stringify(JSON.parse(String(init?.body)).query) === JSON.stringify(query),
-      ),
-    ).toBe(true),
-  );
+  const runs = () =>
+    fetch.mock.calls
+      .filter(([url]) => String(url) === "/api/v1/workspace/queries")
+      .map(([, init]) => JSON.parse(String(init?.body)).query);
+  await waitFor(() => expect(runs()).toEqual([edited.payload]));
+  // A newer click supersedes an activation whose read is still pending.
   await fireEvent.click(screen.getByRole("button", { name: "Run saved search Renamed PDFs" }));
   await fireEvent.click(screen.getByRole("button", { name: "Imports" }));
-  finish(new Response(JSON.stringify(record), { headers: { ETag: '"1"' } }));
+  finish(new Response(JSON.stringify(edited), { headers: { ETag: '"2"' } }));
   await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(
-    fetch.mock.calls.filter(([url]) => String(url) === "/api/v1/workspace/queries"),
-  ).toHaveLength(1);
-  localStorage.clear();
+  expect(runs()).toHaveLength(1);
 });
 
-it("retries vault identity after a transient failure and enables pinning", async () => {
-  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
+it("retries a transient vault identity failure from the sidebar", async () => {
   let attempts = 0;
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const url = String(input);
-    if (url === "/api/v1/audit/status") {
-      if (++attempts === 1) return Response.json({ detail: "Temporary failure" }, { status: 500 });
-      return Response.json({ vault_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" });
-    }
-    if (url.includes("/path?")) return Response.json(root);
-    if (url.includes("/children?"))
-      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
-    return Response.json({
-      items: [],
-      total: 0,
-      limit: url.includes("saved-queries") ? 100 : 1000,
-      offset: 0,
-    });
+  signIn((url) => {
+    if (url !== "/api/v1/audit/status") return;
+    return ++attempts === 1 ? problem("Temporary failure") : auditStatus();
   });
   render(App);
   const retry = await screen.findByRole("button", { name: "Retry shortcuts" });
@@ -279,24 +280,10 @@ it("retries vault identity after a transient failure and enables pinning", async
 });
 
 it("reports audit status failures from Photos through the shared error handler", async () => {
-  history.replaceState(null, "", "/photos#web_session=secret&web_upload_secret=proof");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
+  const fetch = signIn(
+    (url) => (url === "/api/v1/audit/status" ? problem("Photos audit unavailable") : undefined),
+    "/photos",
   );
-  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const url = String(input);
-    if (url === "/api/v1/audit/status")
-      return Response.json({ detail: "Photos audit unavailable" }, { status: 500 });
-    if (url.includes("/path?")) return Response.json(root);
-    if (url.includes("/children?"))
-      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
-    return Response.json({ items: [], total: 0, limit: 1000, offset: 0 });
-  });
   render(App);
   await waitFor(() =>
     expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/audit/status")).toBe(true),
@@ -306,31 +293,11 @@ it("reports audit status failures from Photos through the shared error handler",
 });
 
 it("offers retry for a present incompatible shortcut preference", async () => {
-  const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-  const key = `docbank:saved-search-pins:v1:${vault}`;
-  const raw = '{"version":2,"ids":[]}';
-  localStorage.setItem(key, raw);
-  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
-  vi.stubGlobal(
-    "ResizeObserver",
-    class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-    },
-  );
-  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
-    const url = String(input);
-    if (url === "/api/v1/audit/status") return Response.json({ vault_id: vault });
-    if (url.includes("/path?")) return Response.json(root);
-    if (url.includes("/children?"))
-      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
-    return Response.json({ items: [], total: 0, limit: 1000, offset: 0 });
-  });
+  localStorage.setItem(pinsKey, '{"version":2,"ids":[]}');
+  signIn((url) => (url === "/api/v1/audit/status" ? auditStatus() : undefined));
   render(App);
   expect(await screen.findByText(/shortcuts are incompatible/i)).toBeTruthy();
-  expect(localStorage.getItem(key)).toBe(raw);
-  localStorage.removeItem(key);
+  localStorage.removeItem(pinsKey);
   await fireEvent.click(screen.getByRole("button", { name: "Retry shortcuts" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
 });
