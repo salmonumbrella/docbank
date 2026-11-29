@@ -88,14 +88,40 @@ The sidecar handles one image or query per request. Queries arrive already
 formatted by Docbank (`task: search result | query: …`, from the profile's
 `model_input.query` template), and the sidecar embeds them without changes.
 
+The model accepts at most 1,024 tokens, and the bridge never truncates. An
+unusually long query can pass that limit once formatted, and the bridge then
+returns an error instead of a vector. If that happens, shorten the query. The
+bridge accepts formatted query text up to 36 KiB, which covers Docbank's
+longest query plus the template. Docbank's own request limits still apply
+separately.
+
 ## Index photos and grant consent
 
 1. Start or restart the daemon with the new configuration.
-2. Import photos: `docbank photos import <folder> /`.
-3. Preview the provider disclosure for one imported photo:
+2. Import photos: `docbank photos import <folder> / --json`. The import runs in
+   the background and prints its `operation_id`.
+3. Run `docbank jobs show <operation_id> --json` until its `state` is
+   `completed` and it includes a receipt. `failed` or `cancelled` means the
+   import stopped.
+4. Wait for each photo's grid preview. The daemon builds these in the
+   background, and no command is needed to start them. To check, call
+   `POST /api/v1/photos/assets/query` with
+   `{"query":{"mode":"lexical","text":""},"page_size":10}`, as described in
+   [Browse photo assets over HTTP](../../docs/usage/photos.md#browse-photo-assets-over-http),
+   with the daemon's `X-Api-Key` header
+   ([HTTP API](../../docs/architecture/http-api.md#shape)).
+   Each photo is ready when its `items[].previews.grid.state` is `ready`.
+   `failed` or `unsupported` means that photo will not be embedded. Do not use
+   the plan's `rendition_ineligible_reason` as a readiness check, because this
+   image-only profile leaves it empty even before the preview exists.
+5. Preview the provider disclosure for a photo whose grid preview is ready:
    `docbank processing plan /<photo>.jpg --profile photos --json`.
-4. Grant consent with the plan's `fingerprint`:
+6. Grant consent with the `fingerprint` from that latest plan:
    `docbank processing build /<photo>.jpg --profile photos --plan-fingerprint <fingerprint> --consent`.
+
+If `build` returns `422` with `preview_missing`, that photo's grid preview is
+not ready yet. Wait until step 4 shows `ready`, then run `processing plan` again
+and build with the new fingerprint.
 
 After consent, the daemon's background workers send each eligible photo's
 stripped preview to the sidecar and store the returned vectors. If the sidecar
