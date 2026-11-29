@@ -141,12 +141,14 @@ wildcards, and rejects hostnames and IPv6 zone identifiers. Printed URLs replace
 wildcard addresses with loopback and require a nonzero port. Put HTTP write
 flags on the standalone listener's startup command.
 
-Docbank resolves the HTTP credential from its environment binding when the
-listener starts and keeps it fixed for the life of the hosting process. To
-rotate it, restart that process. This credential is separate from the daemon API
-key, and Docbank refuses to start if the two values match. Standalone MCP
-repeats that check whenever it acquires a restarted daemon. The MCP bearer never
-appears in a flag, URL, runtime record, discovery result, log, or error.
+Docbank resolves the HTTP credential from its named binding, either the variable
+(or its `_FILE` form) or the binding's key file, when the listener starts, and
+keeps it fixed for the life of the hosting process. To rotate it, replace the
+variable or file, then restart that process. This credential is separate from
+the daemon API key, and Docbank refuses to start if the two values match.
+Standalone MCP repeats that check whenever it acquires a restarted daemon. The
+MCP bearer never appears in a flag, URL, runtime record, discovery result, log,
+or error.
 
 This bearer is a fixed credential rather than MCP OAuth. Docbank does not
 publish protected-resource metadata, authorization-server discovery, dynamic
@@ -156,8 +158,9 @@ Docbank does not support clients that require the MCP HTTP OAuth flow.
 
 The daemon also hosts the same read-only HTTP tools at `/mcp` on its API port.
 For a loopback API, hosting is on by default only when both `[mcp.http] port`
-and `[mcp.http] enabled` are unset and the MCP bearer resolves in the daemon's
-environment; without that bearer, the daemon logs why and starts without MCP.
+and `[mcp.http] enabled` are unset and the daemon can resolve the MCP bearer
+from its binding's variable or file; without that bearer, the daemon logs why
+and starts without MCP.
 Set `[mcp.http] enabled` or `DOCBANK_MCP_HTTP_ENABLED` to `true` to require
 hosting, or to `false` to turn it off. Setting `[mcp.http] port` moves hosting
 to a separate loopback port and turns the default off, so a separate loopback
@@ -175,8 +178,10 @@ stop daemon startup. To rotate the daemon's bearer, restart the daemon. See the
 To connect to the daemon-hosted endpoint, pass its pinned `[server] api_port`
 or separate `[mcp.http] port` as `--listen` when printing configuration. For
 example, `--listen 127.0.0.1:7341` targets the daemon when its API port is 7341.
-Start the daemon with the same bearer binding available in its environment;
-printing configuration leaves starting the listener to you.
+Start the daemon with the same bearer binding: put its variable (or `_FILE`
+form) in the daemon's environment, or use a `file` binding the daemon user can
+read. Printing configuration leaves starting the listener to you, and the
+client still needs the token in the printed variable.
 
 Both transports expose the fixed read catalog described below. Standalone MCP
 also accepts six independent write flags that you can combine at startup:
