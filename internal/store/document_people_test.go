@@ -457,7 +457,8 @@ func checkDocumentPeopleResolverInputsHonorsExternalUIDUnlink(t *testing.T, newS
 
 	person, _, err = s.PersonByID(t.Context(), person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, s.UnlinkExternalIdentity(t.Context(), identity.System, identity.ArchiveID, identity.UID, person.Revision))
+	_, err = s.UnlinkExternalIdentity(t.Context(), person.PersonID, identity.System, identity.ArchiveID, identity.UID, person.Revision)
+	require.NoError(t, err)
 	input, err = s.PrepareDocumentPeopleInputs(t.Context(), version.ID)
 	require.NoError(t, err)
 	require.Len(t, input.Bindings[key], 1)

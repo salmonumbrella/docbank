@@ -103,3 +103,27 @@ func TestPeopleCLIWorkflow(t *testing.T) {
 	_, err = runCLI(t, "people", "show", created.PersonID)
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
+
+func TestExternalContactCLI(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DOCBANK_HOME", dir)
+	catalog, err := store.Open(t.Context(), (home.Layout{Root: dir}).DBPath())
+	require.NoError(t, err)
+	person, err := catalog.CreatePerson(t.Context(), "Synthetic", "operator")
+	require.NoError(t, err)
+	require.NoError(t, catalog.Close())
+	startTestDaemon(t, dir)
+	output, err := runCLI(t, "people", "link", person.PersonID, "--archive", "archive", "--uid", "uid", "--revision", "1")
+	require.NoError(t, err, output)
+	var result struct {
+		PersonRevision int64 `json:"person_revision"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(output), &result))
+	require.Equal(t, int64(2), result.PersonRevision)
+	output, err = runCLI(t, "people", "resolve-external", "--archive", "archive", "--uid", "uid")
+	require.NoError(t, err, output)
+	output, err = runCLI(t, "people", "record-aliases", "--archive", "archive", "--surviving", "uid", "--retired", "old")
+	require.NoError(t, err, output)
+	output, err = runCLI(t, "people", "unlink", person.PersonID, "--archive", "archive", "--uid", "uid", "--revision", "2")
+	require.NoError(t, err, output)
+}

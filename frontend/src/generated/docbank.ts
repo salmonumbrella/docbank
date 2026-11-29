@@ -3342,6 +3342,100 @@ export interface ExportJob {
   state: string;
 }
 
+export type ExternalAliasRequestSystem = typeof ExternalAliasRequestSystem[keyof typeof ExternalAliasRequestSystem];
+
+
+export const ExternalAliasRequestSystem = {
+  msgvault: 'msgvault',
+} as const;
+
+export interface ExternalAliasRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  archive_id: string;
+  /**
+     * @minItems 1
+     * @maxItems 64
+     */
+  retired_uids: string[];
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  surviving_uid: string;
+  system: ExternalAliasRequestSystem;
+}
+
+export type ExternalIdentityRequestSystem = typeof ExternalIdentityRequestSystem[keyof typeof ExternalIdentityRequestSystem];
+
+
+export const ExternalIdentityRequestSystem = {
+  msgvault: 'msgvault',
+} as const;
+
+export type ExternalIdentityRequestUidState = typeof ExternalIdentityRequestUidState[keyof typeof ExternalIdentityRequestUidState];
+
+
+export const ExternalIdentityRequestUidState = {
+  current: 'current',
+  unlinked: 'unlinked',
+} as const;
+
+export interface ExternalIdentityRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  archive_id: string;
+  display_name_snapshot?: string;
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  last_seen_revision?: number | null;
+  system: ExternalIdentityRequestSystem;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  uid: string;
+  uid_state: ExternalIdentityRequestUidState;
+}
+
+export interface ExternalIdentityResponse {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  archive_id: string;
+  display_name_snapshot: string;
+  /** @nullable */
+  last_seen_revision?: number | null;
+  linked_at: string;
+  relinked_from?: string;
+  system: string;
+  uid: string;
+  uid_kind: string;
+  uid_state: string;
+  updated_at: string;
+}
+
+export interface ExternalResolution {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  archive_id: string;
+  forwarded: boolean;
+  person_id: string;
+  requested_uid: string;
+  resolved_uid: string;
+  system: string;
+  uid_state: string;
+}
+
 export interface PersonFacePreview {
   asset_id: string;
   box?: FaceBox;
@@ -10235,6 +10329,10 @@ export type RenamePersonHeaders = {
 'If-Match': string;
 };
 
+export type PutPersonExternalIdentityHeaders = {
+'If-Match': string;
+};
+
 export type MergePersonHeaders = {
 'If-Match': string;
 };
@@ -10262,6 +10360,12 @@ offset?: number;
 
 export type DecideFaceCandidateHeaders = {
 'If-Match'?: string;
+};
+
+export type ResolveExternalPersonParams = {
+system?: string;
+archive_id?: string;
+uid?: string;
 };
 
 export type DeletePhotoAlbumHeaders = {
@@ -17023,6 +17127,46 @@ return sessionResponse<Person>(getRenamePersonUrl(personId),
 
 
 
+export const getPutPersonExternalIdentityUrl = (personId: string,) => {
+
+
+
+
+  return `/api/v1/people/by-id/${encodeURIComponent(String(personId))}/external-identities`
+}
+
+/**
+ * @summary Link or unlink a contact
+ */
+export const putPersonExternalIdentity = async (personId: string,
+    externalIdentityRequest: NonReadonly<ExternalIdentityRequest>,
+    headers: PutPersonExternalIdentityHeaders, options?: Parameters<typeof sessionJSON>[1]): Promise<ExternalIdentityResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<ExternalIdentityResponse>(getPutPersonExternalIdentityUrl(personId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json',...headers, ...getHeaders(options?.headers) },
+    body: JSON.stringify(externalIdentityRequest)
+  }
+);}
+
+
+
 export const getMergePersonUrl = (personId: string,) => {
 
 
@@ -17166,6 +17310,44 @@ export const getPeopleCoverage = async ( options?: Parameters<typeof sessionJSON
 
 
 
+export const getRecordExternalAliasesUrl = () => {
+
+
+
+
+  return `/api/v1/people/external-aliases`
+}
+
+/**
+ * @summary Record merged contact identifiers
+ */
+export const recordExternalAliases = async (externalAliasRequest: NonReadonly<ExternalAliasRequest>, options?: Parameters<typeof sessionJSON>[1]): Promise<ExternalAliasRequest> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<ExternalAliasRequest>(getRecordExternalAliasesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(externalAliasRequest)
+  }
+);}
+
+
+
 export const getListFaceCandidatesUrl = (params?: ListFaceCandidatesParams,) => {
   const normalizedParams = new URLSearchParams();
 
@@ -17289,6 +17471,37 @@ export const getGetPeopleRebuildUrl = (operationId: string,) => {
 export const getPeopleRebuild = async (operationId: string, options?: Parameters<typeof sessionJSON>[1]): Promise<PeopleBuild> => {
 
   return sessionJSON<PeopleBuild>(getGetPeopleRebuildUrl(operationId),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export const getResolveExternalPersonUrl = (params?: ResolveExternalPersonParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/people/resolve-external?${stringifiedParams}` : `/api/v1/people/resolve-external`
+}
+
+/**
+ * @summary Resolve a contact to a person
+ */
+export const resolveExternalPerson = async (params?: ResolveExternalPersonParams, options?: Parameters<typeof sessionJSON>[1]): Promise<ExternalResolution> => {
+
+  return sessionJSON<ExternalResolution>(getResolveExternalPersonUrl(params),
   {
     ...options,
     method: 'GET'

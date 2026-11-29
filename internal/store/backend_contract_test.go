@@ -1201,6 +1201,8 @@ var backendSuites = []backendSuite{
 			t.Helper()
 			checkRecordExternalUIDAliasesPreservesExistingHopBound(t, newPostgresQueryStore)
 		}},
+		{"ExternalRelinkLimit", func(t *testing.T) { t.Helper(); checkExternalRelinkLimit(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkExternalRelinkLimit(t, newPostgresQueryStore) }},
+		{"ExternalIdentityRelink", func(t *testing.T) { t.Helper(); checkExternalIdentityRelink(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkExternalIdentityRelink(t, newPostgresQueryStore) }},
 		{"PersonExternalIdentityLimitRejectsNewAndAllowsExistingUpdate", func(t *testing.T) {
 			t.Helper()
 			checkPersonExternalIdentityLimitRejectsNewAndAllowsExistingUpdate(t, newTestStore)

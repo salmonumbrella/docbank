@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -21,6 +22,13 @@ type PersonExternalIdentity struct {
 	PersonID, System, ArchiveID, UID, UIDKind, UIDState string
 	LastSeenRevision                                    *int64
 	DisplayNameSnapshot, LinkedAt, UpdatedAt            string
+}
+
+type ExternalIdentityLink struct {
+	PersonExternalIdentity
+
+	PersonRevision int64
+	RelinkedFrom   string
 }
 
 type ExternalUIDResolution struct {
@@ -53,22 +61,52 @@ func validExternalIdentityDetails(snapshot string, revision *int64) bool {
 		(revision == nil || *revision >= 0)
 }
 
-func (s *Store) LinkExternalIdentity(ctx context.Context, identity PersonExternalIdentity, revision int64) (PersonExternalIdentity, error) {
+func (s *Store) LinkExternalIdentity(ctx context.Context, identity PersonExternalIdentity, revision int64) (ExternalIdentityLink, error) {
 	if !validExternalTuple(identity.System, identity.ArchiveID, identity.UID) ||
 		!validExternalIdentityClassification(identity.UIDKind, identity.UIDState) ||
 		!validExternalIdentityDetails(identity.DisplayNameSnapshot, identity.LastSeenRevision) {
-		return PersonExternalIdentity{}, ErrInvalidPerson
+		return ExternalIdentityLink{}, ErrInvalidPerson
 	}
 	now := nowRFC3339()
+	var result ExternalIdentityLink
 	err := s.withLogicalTx(ctx, func(tx *sql.Tx) error {
 		if err := fencePersonTx(ctx, tx, identity.PersonID, revision); err != nil {
 			return err
 		}
-		var owner string
-		err := tx.QueryRowContext(ctx, `SELECT person_id FROM person_external_identities WHERE system=$1 AND archive_id=$2 AND uid=$3`, identity.System, identity.ArchiveID, identity.UID).Scan(&owner)
+		var owner, state string
+		err := tx.QueryRowContext(ctx, `SELECT person_id,uid_state FROM person_external_identities WHERE system=$1 AND archive_id=$2 AND uid=$3`, identity.System, identity.ArchiveID, identity.UID).Scan(&owner, &state)
 		isNew := errors.Is(err, sql.ErrNoRows)
 		if err == nil && owner != identity.PersonID {
-			return ErrPersonIdentityConflict
+			if state != "unlinked" {
+				return ErrPersonIdentityConflict
+			}
+			var oldRevision int64
+			if err := tx.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, owner).Scan(&oldRevision); err != nil {
+				return err
+			}
+			moved, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET person_id=$1,linked_at=$2 WHERE system=$3 AND archive_id=$4 AND uid=$5 AND person_id=$6 AND uid_state='unlinked'`, identity.PersonID, now, identity.System, identity.ArchiveID, identity.UID, owner)
+			if err != nil {
+				return err
+			}
+			n, err := moved.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return ErrPersonIdentityConflict
+			}
+			bumped, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=$2 AND revision=$3`, now, owner, oldRevision)
+			if err != nil {
+				return err
+			}
+			n, err = bumped.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n != 1 {
+				return ErrPersonIdentityConflict
+			}
+			result.RelinkedFrom = owner
 		}
 		if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return err
@@ -77,7 +115,7 @@ func (s *Store) LinkExternalIdentity(ctx context.Context, identity PersonExterna
 		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM person_external_identities WHERE person_id=$1`, identity.PersonID).Scan(&count); err != nil {
 			return err
 		}
-		if isNew && count >= document.MaxPersonExternalIdentities {
+		if isNew && count >= document.MaxPersonExternalIdentities || result.RelinkedFrom != "" && count > document.MaxPersonExternalIdentities {
 			return ErrPersonIdentityConflict
 		}
 		if identity.UIDState == "current" {
@@ -99,46 +137,58 @@ func (s *Store) LinkExternalIdentity(ctx context.Context, identity PersonExterna
 		if _, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=$2`, now, identity.PersonID); err != nil {
 			return err
 		}
-		return advancePersonBindingEpochTx(ctx, tx)
-	})
-	if err != nil {
-		return PersonExternalIdentity{}, err
-	}
-	items, err := s.PersonExternalIdentities(ctx, identity.PersonID)
-	if err != nil {
-		return PersonExternalIdentity{}, err
-	}
-	for _, item := range items {
-		if item.System == identity.System && item.ArchiveID == identity.ArchiveID && item.UID == identity.UID {
-			return item, nil
-		}
-	}
-	return PersonExternalIdentity{}, ErrNotFound
-}
-
-func (s *Store) UnlinkExternalIdentity(ctx context.Context, system, archiveID, uid string, revision int64) error {
-	if !validExternalTuple(system, archiveID, uid) {
-		return ErrInvalidPerson
-	}
-	return s.withLogicalTx(ctx, func(tx *sql.Tx) error {
-		var personID string
-		if err := tx.QueryRowContext(ctx, `SELECT person_id FROM person_external_identities WHERE system=$1 AND archive_id=$2 AND uid=$3`, system, archiveID, uid).Scan(&personID); errors.Is(err, sql.ErrNoRows) {
-			return ErrNotFound
-		} else if err != nil {
+		if err := advancePersonBindingEpochTx(ctx, tx); err != nil {
 			return err
 		}
+		return readExternalIdentityLinkTx(ctx, tx, identity.PersonID, identity.System, identity.ArchiveID, identity.UID, &result)
+	})
+	return result, err
+}
+
+func readExternalIdentityLinkTx(ctx context.Context, tx *sql.Tx, personID, system, archiveID, uid string, result *ExternalIdentityLink) error {
+	items, err := personExternalIdentitiesTx(ctx, tx, personID)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if item.System == system && item.ArchiveID == archiveID && item.UID == uid {
+			result.PersonExternalIdentity = item
+			return tx.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, personID).Scan(&result.PersonRevision)
+		}
+	}
+	return ErrNotFound
+}
+
+func (s *Store) UnlinkExternalIdentity(ctx context.Context, personID, system, archiveID, uid string, revision int64) (ExternalIdentityLink, error) {
+	var result ExternalIdentityLink
+	if !validExternalTuple(system, archiveID, uid) {
+		return result, ErrInvalidPerson
+	}
+	err := s.withLogicalTx(ctx, func(tx *sql.Tx) error {
 		if err := fencePersonTx(ctx, tx, personID, revision); err != nil {
 			return err
 		}
 		now := nowRFC3339()
-		if _, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='unlinked',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4`, now, system, archiveID, uid); err != nil {
+		updated, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='unlinked',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4 AND person_id=$5`, now, system, archiveID, uid, personID)
+		if err != nil {
 			return err
+		}
+		n, err := updated.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if n != 1 {
+			return ErrNotFound
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=$2`, now, personID); err != nil {
 			return err
 		}
-		return advancePersonBindingEpochTx(ctx, tx)
+		if err := advancePersonBindingEpochTx(ctx, tx); err != nil {
+			return err
+		}
+		return readExternalIdentityLinkTx(ctx, tx, personID, system, archiveID, uid, &result)
 	})
+	return result, err
 }
 
 // RecordExternalUIDAliases retires any current identities for retiredUIDs and
@@ -180,7 +230,7 @@ func validateExternalAliasChainTx(ctx context.Context, tx *sql.Tx, system, archi
 	seen := map[string]bool{}
 	for hops := range 33 {
 		if seen[uid] {
-			return errors.New("external UID alias cycle")
+			return fmt.Errorf("%w: external UID alias cycle", ErrPersonIdentityConflict)
 		}
 		seen[uid] = true
 		var next string
@@ -197,7 +247,7 @@ func validateExternalAliasChainTx(ctx context.Context, tx *sql.Tx, system, archi
 				return err
 			}
 			if tooLong {
-				return errors.New("external UID alias hop limit")
+				return fmt.Errorf("%w: external UID alias hop limit", ErrPersonIdentityConflict)
 			}
 			return nil
 		}
@@ -206,7 +256,7 @@ func validateExternalAliasChainTx(ctx context.Context, tx *sql.Tx, system, archi
 		}
 		uid = next
 	}
-	return errors.New("external UID alias hop limit")
+	return fmt.Errorf("%w: external UID alias hop limit", ErrPersonIdentityConflict)
 }
 
 func resolvePersonUIDTx(ctx context.Context, tx *sql.Tx, system, archive, uid string) (ExternalUIDResolution, error) {

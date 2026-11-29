@@ -83,7 +83,8 @@ func checkPersonExternalIdentityForwardsAndHonorsUnlinkedTombstone(t *testing.T,
 
 	person, _, err = s.PersonByID(ctx, person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, s.UnlinkExternalIdentity(ctx, "msgvault", "synthetic", "new", person.Revision))
+	_, err = s.UnlinkExternalIdentity(ctx, person.PersonID, "msgvault", "synthetic", "new", person.Revision)
+	require.NoError(t, err)
 	_, err = s.ResolveExternalPersonUID(ctx, "msgvault", "synthetic", "old")
 	require.ErrorIs(t, err, ErrNotFound)
 }
@@ -308,4 +309,79 @@ func checkActorKeysForPersonForwardsMergedPersonID(t *testing.T, newStore func(*
 	page, err := s.ActorKeysForPerson(t.Context(), PersonActorKeysRequest{PersonID: absorbed.PersonID, Limit: 10})
 	require.NoError(t, err)
 	require.Equal(t, []string{"email:absorbed@example.test"}, page.Items)
+}
+
+func checkExternalIdentityRelink(t *testing.T, newStore func(*testing.T) *Store) {
+	t.Helper()
+	s := newStore(t)
+	ctx := t.Context()
+	old, err := s.CreatePerson(ctx, "Old", "operator")
+	require.NoError(t, err)
+	target, err := s.CreatePerson(ctx, "Target", "operator")
+	require.NoError(t, err)
+	identity := PersonExternalIdentity{PersonID: old.PersonID, System: "msgvault", ArchiveID: "archive", UID: "contact", UIDKind: "vcard_uid", UIDState: "current", DisplayNameSnapshot: "Ada\x00contact"}
+	linked, err := s.LinkExternalIdentity(ctx, identity, old.Revision)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), linked.PersonRevision)
+	_, err = s.UnlinkExternalIdentity(ctx, target.PersonID, identity.System, identity.ArchiveID, identity.UID, target.Revision)
+	require.ErrorIs(t, err, ErrNotFound)
+	unlinked, err := s.UnlinkExternalIdentity(ctx, old.PersonID, identity.System, identity.ArchiveID, identity.UID, linked.PersonRevision)
+	require.NoError(t, err)
+	require.Equal(t, int64(3), unlinked.PersonRevision)
+	identity.PersonID = target.PersonID
+	_, err = s.LinkExternalIdentity(ctx, identity, target.Revision+1)
+	require.ErrorIs(t, err, ErrStaleRevision)
+	moved, err := s.LinkExternalIdentity(ctx, identity, target.Revision)
+	require.NoError(t, err)
+	require.Equal(t, old.PersonID, moved.RelinkedFrom)
+	require.Equal(t, int64(2), moved.PersonRevision)
+	require.Equal(t, "Ada\x00contact", moved.DisplayNameSnapshot)
+	old, _, err = s.PersonByID(ctx, old.PersonID)
+	require.NoError(t, err)
+	require.Equal(t, int64(4), old.Revision)
+	resolved, err := s.ResolveExternalPersonUID(ctx, identity.System, identity.ArchiveID, identity.UID)
+	require.NoError(t, err)
+	require.Equal(t, target.PersonID, resolved.PersonID)
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "survivor", []string{"retired"}))
+	require.ErrorIs(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "retired", []string{"survivor"}), ErrPersonIdentityConflict)
+}
+
+func checkExternalRelinkLimit(t *testing.T, newStore func(*testing.T) *Store) {
+	t.Helper()
+	s := newStore(t)
+	ctx := t.Context()
+	old, err := s.CreatePerson(ctx, "Old", "operator")
+	require.NoError(t, err)
+	target, err := s.CreatePerson(ctx, "Target", "operator")
+	require.NoError(t, err)
+	source := PersonExternalIdentity{PersonID: old.PersonID, System: "msgvault", ArchiveID: "source", UID: "uid", UIDKind: "vcard_uid", UIDState: "current"}
+	linked, err := s.LinkExternalIdentity(ctx, source, old.Revision)
+	require.NoError(t, err)
+	_, err = s.UnlinkExternalIdentity(ctx, old.PersonID, source.System, source.ArchiveID, source.UID, linked.PersonRevision)
+	require.NoError(t, err)
+	for i := range 63 {
+		_, err = s.LinkExternalIdentity(ctx, PersonExternalIdentity{PersonID: target.PersonID, System: "msgvault", ArchiveID: fmt.Sprintf("archive-%d", i), UID: "uid", UIDKind: "vcard_uid", UIDState: "current"}, target.Revision)
+		require.NoError(t, err)
+		target.Revision++
+	}
+	source.PersonID = target.PersonID
+	moved, err := s.LinkExternalIdentity(ctx, source, target.Revision)
+	require.NoError(t, err)
+	require.Equal(t, old.PersonID, moved.RelinkedFrom)
+	second := source
+	second.PersonID = old.PersonID
+	second.ArchiveID = "second"
+	old, _, err = s.PersonByID(ctx, old.PersonID)
+	require.NoError(t, err)
+	linked, err = s.LinkExternalIdentity(ctx, second, old.Revision)
+	require.NoError(t, err)
+	_, err = s.UnlinkExternalIdentity(ctx, old.PersonID, second.System, second.ArchiveID, second.UID, linked.PersonRevision)
+	require.NoError(t, err)
+	second.PersonID = target.PersonID
+	_, err = s.LinkExternalIdentity(ctx, second, moved.PersonRevision)
+	require.ErrorIs(t, err, ErrPersonIdentityConflict)
+	identities, err := s.PersonExternalIdentities(ctx, old.PersonID)
+	require.NoError(t, err)
+	require.Len(t, identities, 1)
+	require.Equal(t, "unlinked", identities[0].UIDState)
 }

@@ -200,3 +200,30 @@ func TestPersonClientForwardsAssertionPage(t *testing.T) {
 	_, err := New(server.URL, "synthetic-key").PersonPage(t.Context(), personID, api.PersonAssertionPage{Cursor: cursor, Limit: 7, HiddenCookie: "hidden=synthetic"})
 	require.NoError(t, err)
 }
+
+func TestExternalContactClientRejectsBadResponses(t *testing.T) {
+	const personID = "00000000-0000-4000-8000-000000000001"
+	request := api.ExternalIdentityRequest{System: "msgvault", ArchiveID: "archive", UID: "uid", UIDState: "current"}
+	for _, tc := range []struct {
+		name, tag, uid string
+		valid          bool
+	}{{"valid", `"2"`, "uid", true}, {"stale", `"1"`, "uid", false}, {"unquoted", "2", "uid", false}, {"wrong tuple", `"2"`, "other", false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				assert.Equal(t, `"1"`, r.Header.Get("If-Match"))
+				w.Header().Set("Content-Type", "application/json")
+				w.Header().Set("ETag", tc.tag)
+				_ = json.MarshalWrite(w, api.ExternalIdentityResponse{System: "msgvault", ArchiveID: "archive", UID: tc.uid, UIDKind: "vcard_uid", UIDState: "current"})
+			}))
+			t.Cleanup(server.Close)
+			result, err := New(server.URL, "synthetic-key").PutPersonExternalIdentity(t.Context(), personID, 1, request)
+			if tc.valid {
+				require.NoError(t, err)
+				require.Equal(t, int64(2), result.PersonRevision)
+			} else {
+				require.Error(t, err)
+				require.True(t, IsResponseDecodeError(err))
+			}
+		})
+	}
+}

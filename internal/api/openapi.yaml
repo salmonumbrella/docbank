@@ -7234,6 +7234,177 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/document/bundle
         name: bundle
+    ExternalAliasRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExternalAliasRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        archive_id:
+          maxLength: 128
+          minLength: 1
+          type: string
+        retired_uids:
+          items:
+            type: string
+          maxItems: 64
+          minItems: 1
+          type: array
+        surviving_uid:
+          maxLength: 256
+          minLength: 1
+          type: string
+        system:
+          enum:
+            - msgvault
+          type: string
+      required:
+        - system
+        - archive_id
+        - surviving_uid
+        - retired_uids
+      type: object
+      x-go-type: api.ExternalAliasRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    ExternalIdentityRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExternalIdentityRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        archive_id:
+          maxLength: 128
+          minLength: 1
+          type: string
+        display_name_snapshot:
+          type: string
+        last_seen_revision:
+          format: int64
+          minimum: 0
+          type:
+            - integer
+            - "null"
+        system:
+          enum:
+            - msgvault
+          type: string
+        uid:
+          maxLength: 256
+          minLength: 1
+          type: string
+        uid_state:
+          enum:
+            - current
+            - unlinked
+          type: string
+      required:
+        - system
+        - archive_id
+        - uid
+        - uid_state
+      type: object
+      x-go-type: api.ExternalIdentityRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    ExternalIdentityResponse:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExternalIdentityResponse.json
+          format: uri
+          readOnly: true
+          type: string
+        archive_id:
+          type: string
+        display_name_snapshot:
+          type: string
+        last_seen_revision:
+          format: int64
+          type:
+            - integer
+            - "null"
+        linked_at:
+          format: date-time
+          type: string
+        relinked_from:
+          format: uuid
+          type: string
+        system:
+          type: string
+        uid:
+          type: string
+        uid_kind:
+          type: string
+        uid_state:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - system
+        - archive_id
+        - uid
+        - uid_kind
+        - uid_state
+        - display_name_snapshot
+        - linked_at
+        - updated_at
+      type: object
+      x-go-type: api.ExternalIdentityResponse
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    ExternalResolution:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExternalResolution.json
+          format: uri
+          readOnly: true
+          type: string
+        archive_id:
+          type: string
+        forwarded:
+          type: boolean
+        person_id:
+          format: uuid
+          type: string
+        requested_uid:
+          type: string
+        resolved_uid:
+          type: string
+        system:
+          type: string
+        uid_state:
+          type: string
+      required:
+        - person_id
+        - system
+        - archive_id
+        - requested_uid
+        - resolved_uid
+        - uid_state
+        - forwarded
+      type: object
+      x-go-type: api.ExternalResolution
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     FaceBox:
       additionalProperties: false
       properties:
@@ -29089,6 +29260,45 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: Rename one canonical person
+  /api/v1/people/by-id/{person_id}/external-identities:
+    put:
+      operationId: putPersonExternalIdentity
+      parameters:
+        - in: path
+          name: person_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: header
+          name: If-Match
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalIdentityRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalIdentityResponse"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Link or unlink a contact
   /api/v1/people/by-id/{person_id}/merge:
     post:
       operationId: mergePerson
@@ -29217,6 +29427,29 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: Read current-file person attribution coverage
+  /api/v1/people/external-aliases:
+    post:
+      operationId: recordExternalAliases
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalAliasRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAliasRequest"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Record merged contact identifiers
   /api/v1/people/face-candidates:
     get:
       operationId: listFaceCandidates
@@ -29338,6 +29571,39 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: Read person attribution rebuild progress
+  /api/v1/people/resolve-external:
+    get:
+      operationId: resolveExternalPerson
+      parameters:
+        - explode: false
+          in: query
+          name: system
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: archive_id
+          schema:
+            type: string
+        - explode: false
+          in: query
+          name: uid
+          schema:
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalResolution"
+          description: OK
+        default:
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Resolve a contact to a person
   /api/v1/photos/albums:
     get:
       operationId: listPhotoAlbums

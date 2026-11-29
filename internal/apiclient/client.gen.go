@@ -8824,6 +8824,53 @@ func (c *Client) RenamePerson(ctx context.Context, options *RenamePersonRequestO
 	return responseParser(ctx, resp)
 }
 
+// PutPersonExternalIdentity Link or unlink a contact
+func (c *Client) PutPersonExternalIdentity(ctx context.Context, options *PutPersonExternalIdentityRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PutPersonExternalIdentityResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/people/by-id/{person_id}/external-identities",
+		Method:      "PUT",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*PutPersonExternalIdentityResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(PutPersonExternalIdentityResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "PutPersonExternalIdentityResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[PutPersonExternalIdentityErrorResponse](resp, "PutPersonExternalIdentityErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/people/by-id/{person_id}/external-identities")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // MergePerson Merge one person into another
 func (c *Client) MergePerson(ctx context.Context, options *MergePersonRequestOptions, reqEditors ...runtime.RequestEditorFn) (*MergePersonResponse, error) {
 	var err error
@@ -9000,6 +9047,53 @@ func (c *Client) GetPeopleCoverage(ctx context.Context, reqEditors ...runtime.Re
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/people/coverage")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// RecordExternalAliases Record merged contact identifiers
+func (c *Client) RecordExternalAliases(ctx context.Context, options *RecordExternalAliasesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*RecordExternalAliasesResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/people/external-aliases",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*RecordExternalAliasesResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(RecordExternalAliasesResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "RecordExternalAliasesResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[RecordExternalAliasesErrorResponse](resp, "RecordExternalAliasesErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/people/external-aliases")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}
@@ -9192,6 +9286,59 @@ func (c *Client) GetPeopleRebuild(ctx context.Context, options *GetPeopleRebuild
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/people/rebuilds/{operation_id}")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ResolveExternalPerson Resolve a contact to a person
+func (c *Client) ResolveExternalPerson(ctx context.Context, options *ResolveExternalPersonRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ResolveExternalPersonResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"archive_id": {Style: "form", Explode: &[]bool{false}[0]},
+		"system":     {Style: "form", Explode: &[]bool{false}[0]},
+		"uid":        {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/people/resolve-external",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ResolveExternalPersonResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ResolveExternalPersonResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ResolveExternalPersonResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ResolveExternalPersonErrorResponse](resp, "ResolveExternalPersonErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/people/resolve-external")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}
@@ -22546,6 +22693,48 @@ func (o *RenamePersonRequestOptions) GetHeader() (map[string]string, error) {
 	return headers, err
 }
 
+// PutPersonExternalIdentityRequestOptions is the options needed to make a request to PutPersonExternalIdentity.
+type PutPersonExternalIdentityRequestOptions struct {
+	PathParams *PutPersonExternalIdentityPath
+	Body       *PutPersonExternalIdentityBody
+	Header     *PutPersonExternalIdentityHeaders
+}
+
+// GetPathParams returns the path params as a map.
+func (o *PutPersonExternalIdentityRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *PutPersonExternalIdentityRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *PutPersonExternalIdentityRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *PutPersonExternalIdentityRequestOptions) GetHeader() (map[string]string, error) {
+	encoded, err := json.Marshal(o.Header, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var headers map[string]string
+	err = json.Unmarshal(encoded, &headers)
+	return headers, err
+}
+
 // MergePersonRequestOptions is the options needed to make a request to MergePerson.
 type MergePersonRequestOptions struct {
 	PathParams *MergePersonPath
@@ -22666,6 +22855,34 @@ func (o *SplitPersonRequestOptions) GetHeader() (map[string]string, error) {
 	var headers map[string]string
 	err = json.Unmarshal(encoded, &headers)
 	return headers, err
+}
+
+// RecordExternalAliasesRequestOptions is the options needed to make a request to RecordExternalAliases.
+type RecordExternalAliasesRequestOptions struct {
+	Body *RecordExternalAliasesBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *RecordExternalAliasesRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *RecordExternalAliasesRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *RecordExternalAliasesRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *RecordExternalAliasesRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
 }
 
 // ListFaceCandidatesRequestOptions is the options needed to make a request to ListFaceCandidates.
@@ -22797,6 +23014,37 @@ func (o *GetPeopleRebuildRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *GetPeopleRebuildRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// ResolveExternalPersonRequestOptions is the options needed to make a request to ResolveExternalPerson.
+type ResolveExternalPersonRequestOptions struct {
+	Query *ResolveExternalPersonQuery
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ResolveExternalPersonRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *ResolveExternalPersonRequestOptions) GetQuery() (map[string]any, error) {
+	encoded, err := json.Marshal(o.Query, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ResolveExternalPersonRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ResolveExternalPersonRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
@@ -27841,6 +28089,10 @@ type RenamePersonHeaders struct {
 	IfMatch string `json:"If-Match"`
 }
 
+type PutPersonExternalIdentityHeaders struct {
+	IfMatch string `json:"If-Match"`
+}
+
 type MergePersonHeaders struct {
 	IfMatch string `json:"If-Match"`
 }
@@ -28327,6 +28579,10 @@ type GetPersonPath struct {
 }
 
 type RenamePersonPath struct {
+	PersonID uuid.UUID `json:"person_id"`
+}
+
+type PutPersonExternalIdentityPath struct {
 	PersonID uuid.UUID `json:"person_id"`
 }
 
@@ -28819,9 +29075,13 @@ type CreatePersonBody = CreatePersonRequest
 
 type RenamePersonBody = RenamePersonRequest
 
+type PutPersonExternalIdentityBody = ExternalIdentityRequest
+
 type MergePersonBody = MergePersonRequest
 
 type SplitPersonBody = SplitPersonRequest
+
+type RecordExternalAliasesBody = ExternalAliasRequest
 
 type DecideFaceCandidateBody = FaceCandidateDecisionRequest
 
@@ -29285,6 +29545,12 @@ type GetPersonQuery struct {
 type ListFaceCandidatesQuery struct {
 	Limit  *int64 `json:"limit,omitempty"`
 	Offset *int64 `json:"offset,omitempty"`
+}
+
+type ResolveExternalPersonQuery struct {
+	System    *string `json:"system,omitempty"`
+	ArchiveID *string `json:"archive_id,omitempty"`
+	UID       *string `json:"uid,omitempty"`
 }
 
 type DetachPhotoFileQuery struct {
@@ -30295,6 +30561,10 @@ type RenamePersonResponse = api.Person
 
 type RenamePersonErrorResponse = Error
 
+type PutPersonExternalIdentityResponse = api.ExternalIdentityResponse
+
+type PutPersonExternalIdentityErrorResponse = Error
+
 type MergePersonResponse = api.PersonMergeReceipt
 
 type MergePersonErrorResponse = Error
@@ -30311,6 +30581,10 @@ type GetPeopleCoverageResponse = api.PeopleCoverage
 
 type GetPeopleCoverageErrorResponse = Error
 
+type RecordExternalAliasesResponse = api.ExternalAliasRequest
+
+type RecordExternalAliasesErrorResponse = Error
+
 type ListFaceCandidatesResponse = api.FaceCandidatePage
 
 type ListFaceCandidatesErrorResponse = Error
@@ -30326,6 +30600,10 @@ type RebuildDocumentPeopleErrorResponse = Error
 type GetPeopleRebuildResponse = api.PeopleBuild
 
 type GetPeopleRebuildErrorResponse = Error
+
+type ResolveExternalPersonResponse = api.ExternalResolution
+
+type ResolveExternalPersonErrorResponse = Error
 
 type ListPhotoAlbumsResponse []PhotoAlbumSummary
 
@@ -31605,6 +31883,14 @@ type EvidenceWindow = api.EvidenceWindow
 type EvidenceWindowRequest = api.EvidenceWindowRequest
 
 type ExportJob = bundle.ExportJob
+
+type ExternalAliasRequest = api.ExternalAliasRequest
+
+type ExternalIdentityRequest = api.ExternalIdentityRequest
+
+type ExternalIdentityResponse = api.ExternalIdentityResponse
+
+type ExternalResolution = api.ExternalResolution
 
 type FaceBox = document.FaceBox
 
