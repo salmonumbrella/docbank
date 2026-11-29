@@ -541,7 +541,7 @@ func checkExternalAliasReceiptRecovery(t *testing.T, newStore func(*testing.T) *
 	require.Equal(t, []ExternalAliasRetiredLink{{UID: "old", PersonID: owner.PersonID, PersonRevision: linked.PersonRevision + 1}}, result.RetiredLinks)
 	replay, err := s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"})
 	require.NoError(t, err)
-	require.Empty(t, replay.RetiredLinks)
+	require.Equal(t, result.RetiredLinks, replay.RetiredLinks)
 	_, err = s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "old")
 	require.ErrorIs(t, err, ErrNotFound)
 	identity.UID = "new"
@@ -551,8 +551,43 @@ func checkExternalAliasReceiptRecovery(t *testing.T, newStore func(*testing.T) *
 	replay, err = s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"})
 	require.NoError(t, err)
 	require.Equal(t, owner.PersonID, replay.SurvivingPersonID)
-	require.Empty(t, replay.RetiredLinks)
+	require.Equal(t, []ExternalAliasRetiredLink{{UID: "old", PersonID: owner.PersonID, PersonRevision: moved.PersonRevision}}, replay.RetiredLinks)
 	resolved, err := s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "old")
 	require.NoError(t, err)
 	require.Equal(t, owner.PersonID, resolved.PersonID)
+
+	second, err := s.CreatePerson(ctx, "Second", "operator")
+	require.NoError(t, err)
+	secondIdentity := PersonExternalIdentity{PersonID: second.PersonID, System: "msgvault", ArchiveID: "archive", UID: "second", UIDKind: "vcard_uid", UIDState: "current"}
+	secondLink, err := s.LinkExternalIdentity(ctx, secondIdentity, second.Revision)
+	require.NoError(t, err)
+	unlinkedOwner, err := s.CreatePerson(ctx, "Unlinked", "operator")
+	require.NoError(t, err)
+	unlinkedIdentity := PersonExternalIdentity{PersonID: unlinkedOwner.PersonID, System: "msgvault", ArchiveID: "archive", UID: "unlinked", UIDKind: "vcard_uid", UIDState: "current"}
+	unlinkedLink, err := s.LinkExternalIdentity(ctx, unlinkedIdentity, unlinkedOwner.Revision)
+	require.NoError(t, err)
+	_, err = s.UnlinkExternalIdentity(ctx, unlinkedOwner.PersonID, "msgvault", "archive", "unlinked", unlinkedLink.PersonRevision)
+	require.NoError(t, err)
+	retarget, err := s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "newer", []string{"second", "unlinked", "old", "second", "missing"})
+	require.NoError(t, err)
+	require.Equal(t, []ExternalAliasRetiredLink{
+		{UID: "second", PersonID: second.PersonID, PersonRevision: secondLink.PersonRevision + 1},
+		{UID: "old", PersonID: owner.PersonID, PersonRevision: moved.PersonRevision},
+	}, retarget.RetiredLinks)
+
+	mergedOwner, err := s.CreatePerson(ctx, "Merged owner", "operator")
+	require.NoError(t, err)
+	operationID, err := newUUIDv4()
+	require.NoError(t, err)
+	merged, err := s.MergePersons(ctx, mergedOwner.PersonID, second.PersonID, operationID, mergedOwner.Revision, retarget.RetiredLinks[0].PersonRevision)
+	require.NoError(t, err)
+	replay, err = s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "newer", []string{"second", "old", "second", "missing"})
+	require.NoError(t, err)
+	require.Equal(t, mergedOwner.PersonID, replay.RetiredLinks[0].PersonID)
+	require.Equal(t, merged.SurvivorRevisionAfter, replay.RetiredLinks[0].PersonRevision)
+	_, err = s.RetirePerson(ctx, mergedOwner.PersonID, merged.SurvivorRevisionAfter)
+	require.NoError(t, err)
+	replay, err = s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "newer", []string{"second", "old", "missing"})
+	require.NoError(t, err)
+	require.Equal(t, []ExternalAliasRetiredLink{{UID: "old", PersonID: owner.PersonID, PersonRevision: moved.PersonRevision}}, replay.RetiredLinks)
 }

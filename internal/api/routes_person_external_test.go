@@ -138,7 +138,9 @@ func TestExternalAliasReceiptRecovery(t *testing.T) {
 	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", nil, aliases)
 	require.Equal(t, 200, res.StatusCode, body)
 	require.NoError(t, json.Unmarshal([]byte(body), &receipt))
-	require.Empty(t, receipt.RetiredLinks)
+	require.Len(t, receipt.RetiredLinks, 1)
+	require.Equal(t, old.PersonID, receipt.RetiredLinks[0].PersonID)
+	require.Equal(t, int64(3), receipt.RetiredLinks[0].PersonRevision)
 	req["uid_state"] = "current"
 	res, body = do(t, ts, http.MethodPut, path, map[string]string{"If-Match": `"3"`}, req)
 	require.Equal(t, 200, res.StatusCode, body)
@@ -152,5 +154,6 @@ func TestExternalAliasReceiptRecovery(t *testing.T) {
 	require.Equal(t, 200, res.StatusCode, body)
 	require.NoError(t, json.Unmarshal([]byte(body), &receipt))
 	require.Equal(t, old.PersonID, receipt.SurvivingPersonID)
-	require.Empty(t, receipt.RetiredLinks)
+	require.Len(t, receipt.RetiredLinks, 1)
+	require.Equal(t, int64(4), receipt.RetiredLinks[0].PersonRevision)
 }

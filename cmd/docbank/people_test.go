@@ -153,7 +153,7 @@ func TestExternalAliasCLIRecoveryHint(t *testing.T) {
 	diagnostic.Reset()
 	resetFlags(rootCmd)
 	require.Equal(t, 0, runProcess(args, &out, &diagnostic), diagnostic.String())
-	require.Empty(t, diagnostic.String())
+	require.Contains(t, diagnostic.String(), "Contact no longer resolves")
 	require.NoError(t, json.Unmarshal(out.Bytes(), &receipt))
-	require.Empty(t, receipt.RetiredLinks)
+	require.Len(t, receipt.RetiredLinks, 1)
 }

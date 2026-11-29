@@ -224,14 +224,6 @@ func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID,
 				return err
 			}
 			changed = changed || aliasCount != 0
-			var owner string
-			err = tx.QueryRowContext(ctx, `SELECT person_id FROM person_external_identities WHERE system=$1 AND archive_id=$2 AND uid=$3 AND uid_state='current'`, system, archiveID, retired).Scan(&owner)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
-			if err == nil {
-				result.RetiredLinks = append(result.RetiredLinks, ExternalAliasRetiredLink{UID: retired, PersonID: owner})
-			}
 			// An alias and its current identity must transition together so readers
 			// never see an active key whose resolution points somewhere else.
 			if _, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=(
@@ -253,10 +245,23 @@ func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID,
 				return err
 			}
 		}
-		for i := range result.RetiredLinks {
-			if err := tx.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, result.RetiredLinks[i].PersonID).Scan(&result.RetiredLinks[i].PersonRevision); err != nil {
+		seen := make(map[string]bool, len(retiredUIDs))
+		for _, uid := range retiredUIDs {
+			if seen[uid] {
+				continue
+			}
+			seen[uid] = true
+			link := ExternalAliasRetiredLink{UID: uid}
+			err := tx.QueryRowContext(ctx, `SELECT e.person_id,p.revision
+				FROM person_external_identities e JOIN persons p ON p.person_id=e.person_id
+				WHERE e.system=$1 AND e.archive_id=$2 AND e.uid=$3 AND e.uid_state='retired' AND p.state<>'retired'`, system, archiveID, uid).Scan(&link.PersonID, &link.PersonRevision)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue
+			}
+			if err != nil {
 				return err
 			}
+			result.RetiredLinks = append(result.RetiredLinks, link)
 		}
 		resolution, err := resolvePersonUIDTx(ctx, tx, system, archiveID, survivingUID)
 		if err != nil && !errors.Is(err, ErrNotFound) {
