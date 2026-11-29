@@ -125,8 +125,11 @@ If `build` returns `422` with `preview_missing`, that photo's grid preview is
 not ready yet. Wait until step 4 shows `ready`, then run `processing plan` again
 and build with the new fingerprint.
 
-After consent, the daemon's background workers send each eligible photo's
-stripped preview to the sidecar and store the returned vectors. If the sidecar
+The reviewed build starts processing only the photo you selected, and its
+receipt covers only that photo. Your consent applies to the `photos` profile
+across this vault, so the daemon's background discovery queues the other
+eligible photos on a later scan and sends their stripped previews to the
+sidecar. Leave the daemon running while it indexes the remaining photos. If the sidecar
 stops, the daemon keeps running. With the sample configuration, which has no
 floor, Photos search keeps reporting `similarity_floor_unset`. Only once you
 have set a floor does a stopped sidecar show `provider_unavailable` instead.
