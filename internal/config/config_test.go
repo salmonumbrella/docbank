@@ -1318,6 +1318,22 @@ func TestImageEmbeddingProfileUsesStandardBridge(t *testing.T) {
 	}
 }
 
+func TestImageEmbeddingProfileRejectsBroadLoopbackCIDR(t *testing.T) {
+	t.Parallel()
+	cfg := validProcessingConfig()
+	cfg.CredentialBindings = map[string]CredentialBindingConfig{"embedding-primary": {EnvironmentVariable: "DOCBANK_EMBEDDING_PRIMARY_KEY"}}
+	profile := cfg.EmbeddingProfiles["semantic"]
+	profile.InputKind = "image"
+	profile.MaxInputTokens = 0
+	profile.Chunk = EmbeddingChunkConfig{}
+	profile.ModelInput = EmbeddingModelInputConfig{Profile: string(document.ModelInputProfileNomic)}
+	profile.CompatibilityID = "nomic/search/v1"
+	profile.TrustBoundary = string(document.EmbeddingTrustLocalProcess)
+	profile.Runtime = &EmbeddingRuntimeConfig{AdapterContract: "docbank-standard-embedding-bridge/v2", Endpoint: "http://127.0.0.1:30006", ModelRevision: "v1", RequestTimeout: Duration(time.Second), MaxRequestBytes: 1 << 20, AllowedCIDRs: []string{"127.0.0.0/8"}, ProxyMode: "disabled", ConnectTimeout: Duration(time.Second), KeepAlive: Duration(time.Second), TLSHandshakeTimeout: Duration(time.Second)}
+	cfg.EmbeddingProfiles["semantic"] = profile
+	require.ErrorContains(t, cfg.Validate(), "local process requires exact loopback egress")
+}
+
 func TestMistralOCRRuntime(t *testing.T) {
 	valid := func() Config {
 		c := validRenditionRuntimeConfig(t)

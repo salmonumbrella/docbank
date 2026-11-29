@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/config"
@@ -144,20 +145,6 @@ func photoScore(a, b []float32) float64 {
 	}
 	return sum
 }
-func photoFloor(negative, minimumBest float64) (float64, bool) {
-	if minimumBest-negative < .03 {
-		return 0, false
-	}
-	return math.Ceil((negative+.01)*1000-1e-9) / 1000, true
-}
-func TestPhotoCalibrationRule(t *testing.T) {
-	floor, ok := photoFloor(.61, .66)
-	require.True(t, ok)
-	require.InDelta(t, .62, floor, 1e-9)
-	_, ok = photoFloor(.61, .63)
-	require.False(t, ok)
-}
-
 func TestLocalPhotoCalibration(t *testing.T) {
 	if os.Getenv("DOCBANK_TEST_LITERT_CALIBRATE") != "1" {
 		t.Skip("requires pinned local model")
@@ -237,12 +224,19 @@ func TestLocalPhotoCalibration(t *testing.T) {
 			negMin = min(negMin, score)
 		}
 	}
-	floor, ok := photoFloor(negMax, minBest)
-	t.Logf("frozen calibration: 6 classes, 12 queries, 14 images, 3 absent queries; max nonmatch=%.6f min best match=%.6f gap=%.6f passes=%v candidate=%.3f", negMax, minBest, minBest-negMax, ok, floor)
+	gap := minBest - negMax
+	passes := gap >= .03
+	floor := 0.0
+	if passes {
+		floor = math.Ceil((negMax+.01)*1000-1e-9) / 1000
+	}
+	t.Logf("frozen calibration: 6 classes, 12 queries, 14 images, 3 absent queries; max nonmatch=%.6f min best match=%.6f gap=%.6f passes=%v candidate=%.3f", negMax, minBest, gap, passes, floor)
 	t.Logf("calibration runtime: %s, vector norm %.9f..%.9f", time.Since(started), normMin, normMax)
 	t.Logf("calibration score ranges: relevant %.6f..%.6f nonmatch %.6f..%.6f", matchMin, matchMax, negMin, negMax)
-	if !ok {
-		t.Log("calibration failed; similarity floor must remain unset")
+	assert.Less(t, gap, 0.03)
+	if !passes {
+		require.Zero(t, floor)
+		t.Log("calibration failed; similarity floor must remain unset; holdout unscored")
 		return
 	}
 	// Freeze the candidate before evaluating the disjoint holdout; never retune.

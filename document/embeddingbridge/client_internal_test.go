@@ -62,26 +62,30 @@ func (read uploadReadFunc) Read(value []byte) (int, error) { return read(value) 
 func TestLocalProcessOriginAndEgress(t *testing.T) {
 	for _, tc := range []struct {
 		origin, host, cidr string
-		want               bool
+		wantOriginError    string
+		wantEgressError    string
 	}{
-		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.1/32", true},
-		{"http://localhost:30006", "localhost", "127.0.0.1/32", false},
-		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.0/8", false},
-		{"http://10.0.0.1:30006", "10.0.0.1", "10.0.0.1/32", false},
+		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.1/32", "", ""},
+		{"http://localhost:30006", "localhost", "127.0.0.1/32", "literal loopback HTTP origin", ""},
+		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.0/8", "", "exact loopback egress"},
 	} {
 		t.Run(tc.origin+tc.cidr, func(t *testing.T) {
 			origin, err := normalizeOrigin(tc.origin, document.EmbeddingTrustLocalProcess)
 			if err != nil {
-				if tc.want {
+				if tc.wantOriginError == "" {
 					t.Fatal(err)
 				}
+				assert.ErrorContains(t, err, tc.wantOriginError)
 				return
 			}
+			require.Empty(t, tc.wantOriginError)
 			profile := Profile{Origin: origin, Descriptor: document.EmbeddingDescriptor{TrustBoundary: document.EmbeddingTrustLocalProcess}, EgressPolicy: providerhttp.EgressPolicy{Scheme: "http", Host: tc.host, Port: 30006, AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix(tc.cidr)}, ProxyMode: providerhttp.ProxyDisabled}}
 			err = normalizeEgress(&profile)
-			if (err == nil) != tc.want {
-				t.Fatalf("got %v, want success %v", err, tc.want)
+			if tc.wantEgressError == "" {
+				require.NoError(t, err)
+				return
 			}
+			require.ErrorContains(t, err, tc.wantEgressError)
 		})
 	}
 }

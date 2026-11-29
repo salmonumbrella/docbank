@@ -47,7 +47,7 @@ func startLocalPhotoSidecar(t *testing.T) {
 	}
 }
 
-func TestLocalPhotoSyntheticDaemon(t *testing.T) {
+func TestLocalPhotoColdImport(t *testing.T) {
 	if os.Getenv("DOCBANK_TEST_LITERT_LIVE") != "1" {
 		t.Skip("requires pinned local sidecar")
 	}
@@ -62,11 +62,6 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 	startLocalPhotoSidecar(t)
 	stop := startServe(t)
 	rec := waitForDaemon(t, root)
-	source := filepath.Join(t.TempDir(), "synthetic-apple.jpg")
-	require.NoError(t, os.WriteFile(source, photoDrawing(0, 0), 0600))
-	output, err := runCLI(t, "photos", "import", filepath.Dir(source), "/", "--json")
-	require.NoError(t, err, output)
-	settleDaemon(t)
 	query := func(mode, text string) api.PhotoBrowsePage {
 		body := bytes.NewBufferString(fmt.Sprintf(`{"query":{"mode":%q,"text":%q},"page_size":10}`, mode, text))
 		req, e := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+rec.Address+"/api/v1/photos/assets/query", body)
@@ -83,80 +78,6 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &page))
 		return page
 	}
-	page := query("semantic", "red apple")
-	wakeDaemon(t)
-	settleDaemon(t)
-	require.Equal(t, "similarity_floor_unset", page.FallbackReason)
-	// Only the disposable copy sets a permissive floor, to reach consent logic.
-	testConfig := strings.Replace(string(data), "request_timeout = \"90s\"", "request_timeout = \"90s\"\nmin_query_similarity = -1.0", 1)
-	require.NotEqual(t, string(data), testConfig)
-	stop()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(testConfig), 0600))
-	stop = startServe(t)
-	rec = waitForDaemon(t, root)
-	page = query("semantic", "red apple")
-	require.Equal(t, "consent_required", page.FallbackReason)
-	stop()
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
-	stop = startServe(t)
-	rec = waitForDaemon(t, root)
-	wakeDaemon(t)
-	settleDaemon(t)
-	output, err = runCLI(t, "processing", "plan", "/synthetic-apple.jpg", "--profile", "photos", "--json")
-	require.NoError(t, err, output)
-	var plan api.ProcessingPlan
-	require.NoError(t, json.Unmarshal([]byte(output), &plan))
-	require.Empty(t, plan.RenditionIneligibleReason)
-	require.True(t, plan.ConsentRequired)
-	output, err = runCLI(t, "processing", "build", "/synthetic-apple.jpg", "--profile", "photos", "--plan-fingerprint", plan.Fingerprint, "--consent", "--json")
-	require.NoError(t, err, output)
-	settleDaemon(t)
-	page = query("semantic", "red apple")
-	require.Equal(t, "similarity_floor_unset", page.FallbackReason)
-	stop()
-	catalog, err := store.Open(t.Context(), (home.Layout{Root: root}).DBPath())
-	require.NoError(t, err)
-
-	spaces, err := catalog.ListVectorIndexSpaces(t.Context())
-	require.NoError(t, err)
-	require.NotEmpty(t, spaces)
-	count := 0
-	for _, space := range spaces {
-		src, e := catalog.CaptureVectorIndexSource(t.Context(), space)
-		require.NoError(t, e)
-		count += len(src.Members)
-	}
-	require.GreaterOrEqual(t, count, 1, "consented image vectors must be published")
-	require.NoError(t, catalog.Close())
-	// A deliberately permissive, disposable operator value checks route wiring;
-	// it is not a calibrated threshold and never enters the shipped config.
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(testConfig), 0600))
-	stop = startServe(t)
-	rec = waitForDaemon(t, root)
-	settleDaemon(t)
-	page = query("semantic", "red apple")
-	require.Equal(t, "semantic", page.ActualMode)
-	require.Empty(t, page.FallbackReason)
-	require.NotEmpty(t, page.Items)
-	require.Equal(t, "synthetic-apple.jpg", page.Items[0].Name)
-	stop()
-}
-
-func TestLocalPhotoColdImport(t *testing.T) {
-	if os.Getenv("DOCBANK_TEST_LITERT_LIVE") != "1" {
-		t.Skip("requires pinned local sidecar")
-	}
-	root := t.TempDir()
-	data, err := os.ReadFile("../../deploy/litert-embedding/docbank-photos.toml")
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
-	t.Setenv("DOCBANK_HOME", root)
-	t.Setenv("DOCBANK_API_KEY", "synthetic-daemon-key")
-	t.Setenv("DOCBANK_API_PORT", "0")
-	t.Setenv("DOCBANK_PHOTO_LOCAL_TOKEN", "synthetic-token")
-	startLocalPhotoSidecar(t)
-	stop := startServe(t)
-	rec := waitForDaemon(t, root)
 	dir := t.TempDir()
 	names := []string{"apple.jpg", "car.jpg", "tree.jpg"}
 	for i, name := range names {
@@ -200,6 +121,23 @@ func TestLocalPhotoColdImport(t *testing.T) {
 		settleDaemon(t)
 	}
 	require.True(t, ready, "grid previews must be ready before reviewed builds")
+	page := query("semantic", "red apple")
+	require.Equal(t, "similarity_floor_unset", page.FallbackReason)
+	// Only the disposable copy sets a permissive floor, to reach consent logic.
+	testConfig := strings.Replace(string(data), "request_timeout = \"90s\"", "request_timeout = \"90s\"\nmin_query_similarity = -1.0", 1)
+	require.NotEqual(t, string(data), testConfig)
+	stop()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(testConfig), 0600))
+	stop = startServe(t)
+	rec = waitForDaemon(t, root)
+	page = query("semantic", "red apple")
+	require.Equal(t, "consent_required", page.FallbackReason)
+	stop()
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
+	stop = startServe(t)
+	rec = waitForDaemon(t, root)
+	wakeDaemon(t)
+	settleDaemon(t)
 	build := func(name string) {
 		output, err = runCLI(t, "processing", "plan", "/"+name, "--profile", "photos", "--json")
 		require.NoError(t, err, output)
@@ -210,6 +148,9 @@ func TestLocalPhotoColdImport(t *testing.T) {
 		require.NoError(t, err, output)
 	}
 	build(names[0])
+	settleDaemon(t)
+	page = query("semantic", "red apple")
+	require.Equal(t, "similarity_floor_unset", page.FallbackReason)
 	// Stop before the normal reconciliation pass so the first reviewed build's
 	// immediate publication is measured separately from later startup work.
 	stop()
@@ -243,4 +184,16 @@ func TestLocalPhotoColdImport(t *testing.T) {
 	count, distinct := countVectors()
 	require.Equal(t, 3, count, "one reviewed consent must reconcile all three content versions")
 	require.Equal(t, 3, distinct, "reconciled vectors must be distinct embedding sets")
+	// A deliberately permissive, disposable operator value checks route wiring;
+	// it is not a calibrated threshold and never enters the shipped config.
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte(testConfig), 0600))
+	stop = startServe(t)
+	rec = waitForDaemon(t, root)
+	settleDaemon(t)
+	page = query("semantic", "red apple")
+	require.Equal(t, "semantic", page.ActualMode)
+	require.Empty(t, page.FallbackReason)
+	require.NotEmpty(t, page.Items)
+	require.Equal(t, "apple.jpg", page.Items[0].Name)
+	stop()
 }

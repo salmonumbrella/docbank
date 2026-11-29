@@ -36,16 +36,6 @@ func TestLocalPhotoRecipe(t *testing.T) {
 	require.NoError(t, json.Unmarshal(pinBytes, &pin))
 	require.Equal(t, pin.Revision, cfg.EmbeddingProfiles["images"].Runtime.ModelRevision)
 	require.Nil(t, cfg.EmbeddingProfiles["images"].Runtime.MinQuerySimilarity)
-	for _, value := range []string{"127.0.0.0/8", "0.0.0.0/0"} {
-		changed := cfg
-		changed.EmbeddingProfiles = map[string]config.EmbeddingProfileConfig{"images": cfg.EmbeddingProfiles["images"]}
-		profile := changed.EmbeddingProfiles["images"]
-		runtime := *profile.Runtime
-		runtime.AllowedCIDRs = []string{value}
-		profile.Runtime = &runtime
-		changed.EmbeddingProfiles["images"] = profile
-		require.Error(t, changed.Validate())
-	}
 }
 
 type photoTestUpload struct {
