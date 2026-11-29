@@ -22,18 +22,19 @@ function readPins(storage: StorageRead, vaultID: string): string[] | undefined {
   } catch {
     return;
   }
+  if (value === null) return [];
   try {
-    const raw: unknown = JSON.parse(value ?? "null");
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return [];
+    const raw: unknown = JSON.parse(value);
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
     const envelope = raw as Record<string, unknown>;
     if (
       envelope.version !== 1 ||
       Object.keys(envelope).some((key) => key !== "version" && key !== "ids")
     )
-      return [];
-    return normalized(envelope.ids) ?? [];
+      return;
+    return normalized(envelope.ids);
   } catch {
-    return [];
+    return;
   }
 }
 
@@ -78,15 +79,19 @@ export class SavedSearchPins {
     if (this.session !== session || this.vaultID !== vaultID) {
       ++this.lifecycle;
       this.items = [];
+      this.ids = [];
     }
     this.session = session;
     this.vaultID = vaultID;
     const storage = localPreferenceStorage();
     const ids = storage && readPins(storage, vaultID);
-    this.ids = ids ?? [];
+    if (!storage || !ids) {
+      this.error = this.ids.length ? "Shortcuts unavailable" : "";
+      return;
+    }
+    this.ids = ids;
     this.items = this.items.filter((item) => this.ids.includes(item.id));
     this.error = "";
-    if (!storage || !ids) return;
     await Promise.all(
       ids.map(async (id) => {
         let saved: SavedQuery | undefined;
@@ -102,7 +107,10 @@ export class SavedSearchPins {
           return;
         }
         const latest = readPins(storage, vaultID);
-        if (!latest) return;
+        if (!latest) {
+          if (this.ids.length) this.error = "Shortcuts unavailable";
+          return;
+        }
         if (saved?.kind === "query") {
           const byID = new Map(this.items.map((item) => [item.id, item]));
           if (latest.includes(id)) byID.set(id, saved);
@@ -154,14 +162,15 @@ export class SavedSearchPins {
     const vaultID = this.vaultID;
     const lifecycle = this.lifecycle;
     const storage = localPreferenceStorage();
-    const current = () =>
-      this.lifecycle === lifecycle &&
-      this.session === session &&
-      this.vaultID === vaultID &&
-      !!storage &&
-      !!readPins(storage, vaultID)?.includes(id);
+    const current = () => {
+      if (this.lifecycle !== lifecycle || this.session !== session || this.vaultID !== vaultID)
+        return false;
+      const ids = storage && readPins(storage, vaultID);
+      if (!ids && this.ids.length) this.error = "Shortcuts unavailable";
+      return !!ids?.includes(id);
+    };
     if (!current()) return null;
-    for (;;) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       const request = this.generation;
       let saved: SavedQuery | undefined;
       let cause: unknown;
@@ -189,6 +198,7 @@ export class SavedSearchPins {
       void this.load(session, vaultID);
       return undefined;
     }
+    throw new Error("The saved search changed while opening. Try again.");
   }
 
   clear(): void {

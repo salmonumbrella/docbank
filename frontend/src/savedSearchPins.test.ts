@@ -372,3 +372,112 @@ it("rechecks an opening definition after a refresh observes a newer revision", a
   expect(await opening).toMatchObject({ revision: 2, name: "Updated" });
   pins.dispose();
 });
+
+it.each(['{"version":2,"ids":["future"]}', '{"version":1,"ids":[],"extra":true}', "not-json"])(
+  "preserves unreadable preference data when pinning or pruning: %s",
+  async (raw) => {
+    savePins(localStorage, vault, [id]);
+    let finish!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const pins = new SavedSearchPins(vi.fn());
+    const loading = pins.load("session", vault);
+    localStorage.setItem(savedSearchPinsKey(vault), raw);
+    expect(pins.toggle({ id: id2, kind: "query" } as never, true)).toBe("blocked");
+    finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
+    await loading;
+    expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
+    pins.dispose();
+  },
+);
+
+it("keeps known pins and offers retry when a same-vault preference read fails, then recovers", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  savePins(localStorage, vault, [id]);
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () => new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } }),
+  );
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const read = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  await pins.load("session", vault);
+  expect(pins.ids).toEqual([id]);
+  expect(pins.items.map((item) => item.id)).toEqual([id]);
+  expect(pins.error).toBeTruthy();
+  read.mockRestore();
+  await pins.load("session", vault);
+  expect(pins.items.map((item) => item.id)).toEqual([id]);
+  expect(pins.error).toBe("");
+  pins.dispose();
+});
+
+it("bounds freshness retries and fails instead of opening an older definition", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const receipt = (revision: number) =>
+    new Response(JSON.stringify({ ...saved, revision }), { headers: { ETag: `"${revision}"` } });
+  savePins(localStorage, vault, [id]);
+  let reads = 0;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    if (++reads > 5) throw new Error("unbounded retries");
+    return receipt(reads === 1 ? 2 : 1);
+  });
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  await expect(pins.open(id)).rejects.not.toThrow("unbounded retries");
+  expect(reads).toBeLessThanOrEqual(5);
+  pins.dispose();
+});
+
+it("does not prune an unsupported envelope that appears while opening a pin", async () => {
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response("error", { status: 500 }))
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  const opening = pins.open(id);
+  const raw = JSON.stringify({ version: 2, ids: [id] });
+  localStorage.setItem(savedSearchPinsKey(vault), raw);
+  finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
+  expect(await opening).toBeNull();
+  expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
+  pins.dispose();
+});
