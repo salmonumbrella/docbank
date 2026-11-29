@@ -610,9 +610,18 @@ func TestVersionsPruneIsPreviewFirstAndKeepsCurrentContent(t *testing.T) {
 	var afterPreview api.ContentVersionPage
 	require.NoError(t, json.Unmarshal([]byte(out), &afterPreview))
 	assert.Equal(t, 3, afterPreview.Total, "preview must retain history")
+	for _, args := range [][]string{
+		{"document", "versions", "prune", "/inbox/document.txt", "--keep-newest", "1", "--apply=false"},
+		{"versions", "prune", "/inbox/document.txt", "--keep-newest", "1", "--run=false", "--apply=false"},
+	} {
+		out, err = runCLI(t, args...)
+		require.NoError(t, err, out)
+		assert.Contains(t, out, "2 version(s) selected")
+		assert.Contains(t, out, "dry run — pass --run to prune")
+	}
 
-	out, err = runCLI(t, "versions", "prune", documentSelector,
-		"--keep-newest", "1", "--run")
+	out, err = runCLI(t, "document", "versions", "prune", documentSelector,
+		"--keep-newest", "1", "--apply")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "pruned 2 version(s)")
 	out, err = runCLI(t, "versions", "list", "/inbox/document.txt", "--json")
@@ -621,7 +630,7 @@ func TestVersionsPruneIsPreviewFirstAndKeepsCurrentContent(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &afterRun))
 	require.Len(t, afterRun.Items, 1)
 	assert.Equal(t, before.Items[0].ID, afterRun.Items[0].ID)
-	out, err = runCLI(t, "versions", "prune", "/inbox/document.txt", "--all-prior", "--run")
+	out, err = runCLI(t, "versions", "prune", "/inbox/document.txt", "--all-prior", "--run", "--apply")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "pruned 0 version(s); nothing to do")
 	out, err = runCLI(t, "cat", "/inbox/document.txt")
@@ -1415,7 +1424,7 @@ func TestTrashEmpty(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, out, "a.txt")
 
-	out, err = runCLI(t, "trash", "empty", "--run")
+	out, err = runCLI(t, "trash", "empty", "--apply")
 	require.NoError(t, err)
 	assert.Contains(t, out, "deleted 1")
 
@@ -1477,8 +1486,8 @@ func TestGcReclaimsUnreachableBlobs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, blobFiles, 1)
 
-	// --run deletes file and rows.
-	out, err = runCLI(t, "gc", "--run")
+	// --apply deletes file and rows.
+	out, err = runCLI(t, "gc", "--apply")
 	require.NoError(t, err)
 	assert.Contains(t, out, "reclaimed")
 	blobFiles, err = filepath.Glob(filepath.Join(home, "blobs", "??", "*"))

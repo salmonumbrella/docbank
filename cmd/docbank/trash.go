@@ -64,7 +64,7 @@ var trashListCmd = &cobra.Command{
 
 var (
 	trashOlderThan string
-	trashRun       bool
+	trashApply     applyFlags
 	trashEmptyJSON bool
 )
 
@@ -78,6 +78,10 @@ they are unreachable and an explicit gc run removes their authority; packed
 space then requires repack.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		run, err := trashApply.enabled(cmd)
+		if err != nil {
+			return err
+		}
 		if _, err := api.ParseAge(trashOlderThan); err != nil {
 			return usageError(err)
 		}
@@ -85,7 +89,7 @@ space then requires repack.`,
 		if err != nil {
 			return err
 		}
-		rep, err := c.API().EmptyTrash(cmd.Context(), &apiclient.EmptyTrashRequestOptions{Body: &apiclient.EmptyTrashBody{OlderThan: new(trashOlderThan), Run: new(trashRun)}})
+		rep, err := c.API().EmptyTrash(cmd.Context(), &apiclient.EmptyTrashRequestOptions{Body: &apiclient.EmptyTrashBody{OlderThan: new(trashOlderThan), Run: new(run)}})
 
 		if err != nil {
 			return err
@@ -118,8 +122,7 @@ func init() {
 		"print JSON to stdout")
 	trashEmptyCmd.Flags().StringVar(&trashOlderThan, "older-than", "",
 		"select only items trashed at least this long ago (e.g. 30d)")
-	trashEmptyCmd.Flags().BoolVar(&trashRun, "run", false,
-		"apply the change (default is a dry run)")
+	trashApply.register(trashEmptyCmd)
 	trashEmptyCmd.Flags().BoolVar(&trashEmptyJSON, "json", false,
 		"print JSON to stdout")
 	trashCmd.AddCommand(trashListCmd, trashEmptyCmd)

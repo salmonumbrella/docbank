@@ -9,7 +9,7 @@ import (
 	"go.kenn.io/docbank/internal/daemonconn"
 )
 
-var gcRun bool
+var gcApply applyFlags
 
 var gcCmd = &cobra.Command{
 	Example: `  docbank vault gc
@@ -22,11 +22,15 @@ are reclaimed immediately; packed payload becomes logically dead and requires a
 separate storage repack to reclaim physical pack space.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		run, err := gcApply.enabled(cmd)
+		if err != nil {
+			return err
+		}
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err
 		}
-		rep, err := c.API().Gc(cmd.Context(), &apiclient.GcRequestOptions{Body: &apiclient.GcBody{Run: gcRun}})
+		rep, err := c.API().Gc(cmd.Context(), &apiclient.GcRequestOptions{Body: &apiclient.GcBody{Run: run}})
 
 		if err != nil {
 			return err
@@ -38,11 +42,11 @@ separate storage repack to reclaim physical pack space.`,
 			_, _ = fmt.Fprintf(cmd.OutOrStdout(),
 				"%d packed blob(s), %d stored byte(s) pending repack\n",
 				rep.PendingPackedBlobs, rep.PendingPackedBytes)
-			if gcRun {
+			if run {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "Run docbank storage repack to reclaim space. Default thresholds can skip recent or small sparse packs; see docbank storage repack --help.")
 			}
 		}
-		if !gcRun {
+		if !run {
 			if rep.CandidateBlobs+rep.UntrackedFiles > 0 {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), "dry run — pass --run to delete")
 			}
@@ -58,6 +62,6 @@ separate storage repack to reclaim physical pack space.`,
 }
 
 func init() {
-	gcCmd.Flags().BoolVar(&gcRun, "run", false, "apply the change (default is a dry run)")
+	gcApply.register(gcCmd)
 	registerGroupedCommand(vaultCmd, gcCmd, "gc")
 }

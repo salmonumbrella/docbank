@@ -26,7 +26,7 @@ var (
 	pruneKeepNewest int
 	pruneOlderThan  string
 	pruneAllPrior   bool
-	pruneRun        bool
+	pruneApply      applyFlags
 	pruneJSON       bool
 )
 
@@ -178,9 +178,13 @@ changes logical reachability only: run vault gc for loose bytes and
 storage repack for dead packed space. The default is a dry run.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		run, err := pruneApply.enabled(cmd)
+		if err != nil {
+			return err
+		}
 		request := api.VersionPruneRequest{
 			VersionIDs: pruneVersionIDs, KeepNewest: pruneKeepNewest,
-			OlderThan: pruneOlderThan, AllPrior: pruneAllPrior, Run: pruneRun,
+			OlderThan: pruneOlderThan, AllPrior: pruneAllPrior, Run: run,
 		}
 		if cmd.Flags().Changed("keep-newest") && pruneKeepNewest < 1 {
 			return usageError(errors.New("--keep-newest must be at least 1"))
@@ -290,8 +294,7 @@ func init() {
 		"select versions at least this old (e.g. 90d or 12h)")
 	versionsPruneCmd.Flags().BoolVar(&pruneAllPrior, "all-prior", false,
 		"remove the complete prior history while retaining current content")
-	versionsPruneCmd.Flags().BoolVar(&pruneRun, "run", false,
-		"apply the change (default is a dry run)")
+	pruneApply.register(versionsPruneCmd)
 	versionsPruneCmd.Flags().BoolVar(&pruneJSON, "json", false, "print JSON to stdout")
 	versionsCmd.AddCommand(versionsListCmd, versionsShowCmd, versionsCatCmd, versionsPruneCmd)
 	registerGroupedCommand(documentCmd, versionsCmd, "versions")
