@@ -123,7 +123,8 @@ var watchWaitCmd = &cobra.Command{
 <source-ref> is the file's path relative to the watch's source folder.
 
 Outcomes: accepted (exit 0), source_missing (exit 3), source_changed (exit 4:
-the watch accepted other bytes during the wait), or timeout (exit 5).
+a later check saw other accepted bytes, and the accepted bytes still differ
+from the expected ones at the deadline), or timeout (exit 5).
 An accepted receipt names the document and a retained version holding those
 bytes, not a particular save; merged or skipped saves get no receipt.
 Lexical indexing is separate: accepted may report lexical=pending. To wait for

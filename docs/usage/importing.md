@@ -661,7 +661,7 @@ them, so it does not have to poll search or version lists.
 |---------|------|---------|-----------|
 | `accepted` | `0` | The watch's latest accepted bytes for this file match the hash | Cite `node_id` and `content_version_id` |
 | `source_missing` | `3` | The watcher recorded the file as gone after the call started, or its archived document is in trash | Check the file or restore the document |
-| `source_changed` | `4` | During the wait, the watch accepted different bytes for this file, shown in `accepted_sha256` | Hash the file again and wait for the new hash |
+| `source_changed` | `4` | A later check during the wait saw the watch accept different bytes, and the accepted bytes, shown in `accepted_sha256`, still differ at the deadline | Hash the file again and wait for the new hash |
 | `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path, and `absent_since` shows an absence recorded before the call | Check the file, `docbank watch list`, and the `watch:<name>` job, then retry |
 
 `recorded: false` means the watch has never accepted this path. Docbank records
@@ -675,10 +675,14 @@ accepted the bytes before you called, `accepted` returns immediately.
 Other outcomes wait for the deadline so that short-lived content cannot end the
 wait early. For example, an editor that first truncates the file and then
 writes it still produces `accepted` when the final bytes match.
-`source_changed` means the accepted hash moved during this call and does not
-match at the deadline. If the watch had already accepted other bytes before
-you called and nothing changes, the result is `timeout`, with those bytes in
-`accepted_sha256`.
+The wait checks the watch about every 250 ms. `source_changed` needs two
+things: a check after the first one saw an accepted hash different from the
+first check's, and the accepted hash still differs from the expected one at the
+deadline. A change that happens and reverts entirely between two checks is not
+seen. If the watch had already accepted other bytes before you called and no
+later check sees a change, the result is `timeout`, with those bytes in
+`accepted_sha256`. With `--timeout 0s` there is only one check, so the result
+is never `source_changed`.
 
 When the watcher sees an accepted file missing, it records an absence with
 `absent_since`, a UTC RFC 3339 time with nanoseconds; records from older

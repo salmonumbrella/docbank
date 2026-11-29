@@ -2178,7 +2178,7 @@ number of seconds from `0s` to `50s` (default `30s`; `0s` checks once):
 |---------|------|---------|
 | `accepted` | `0` | The watch's latest accepted bytes match; the receipt names the document and a retained version with those bytes |
 | `source_missing` | `3` | The watcher recorded the file as gone after the call started, or its document is in trash |
-| `source_changed` | `4` | The watch accepted different bytes during the wait |
+| `source_changed` | `4` | A later check saw different accepted bytes, and they still differ from the expected hash at the deadline |
 | `timeout` | `5` | Nothing matched before the deadline, including for a path the watch never accepted or while an absence recorded before the call stands |
 
 Human output prints the outcome, and for `accepted` also

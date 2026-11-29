@@ -1694,8 +1694,10 @@ with one of four values in `outcome`:
   the request.
 - An unchanged absence recorded before the request may be stale. It does not
   end the wait, but it blocks `accepted` until the watcher clears it.
-- `source_changed` is reported at the deadline when the accepted hash changed
-  during the request and differs from `sha256`.
+- `source_changed` is reported at the deadline when a check after the first
+  read an accepted hash different from the first check's, and the accepted hash
+  at the deadline still differs from `sha256`. A change that reverts entirely
+  between two checks is not seen, and `timeout_seconds=0` never reports it.
 - `timeout` is reported at the deadline otherwise, including while an earlier
   absence stands, for a source the watch never accepted, or when no retained
   version holds the accepted bytes any more.
