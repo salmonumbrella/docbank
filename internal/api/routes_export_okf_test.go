@@ -41,6 +41,9 @@ func TestOKFOriginRequired(t *testing.T) {
 	response, body = do(t, ts, http.MethodPost, "/api/v1/exports/plans", nil, request)
 	require.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, body)
 	require.Contains(t, body, "okf_origin_unavailable")
+	response, body = do(t, ts, http.MethodPost, "/api/v1/exports/plans", nil, map[string]any{"operation_id": uuid.New().String(), "source_id": source.ID, "member_hash": source.MemberHash, "roles": []map[string]string{{"role": "original"}}, "okf": nil})
+	require.NotEqual(t, http.StatusOK, response.StatusCode, body)
+	require.Contains(t, body, "okf must not be null")
 }
 
 //nolint:paralleltest // PDFium uses process-wide resources.

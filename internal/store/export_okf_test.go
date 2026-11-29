@@ -88,10 +88,20 @@ func checkExportOKFPlanSealAndReplay(t *testing.T, open func(*testing.T) *Store)
 	a.Input.Name = "changed"
 	_, _, err = s.SealOKFExportPlan(t.Context(), "owner", request, a)
 	require.ErrorIs(t, err, bundle.ErrConflict)
+	a.Input = input
+	for _, tamper := range []func(*bundle.OKFReceipt){
+		func(r *bundle.OKFReceipt) { r.Source.Size++ },
+		func(r *bundle.OKFReceipt) { r.Option.IncludeSourceSHA256 = true },
+		func(r *bundle.OKFReceipt) { r.NodeRevision++ },
+	} {
+		tampered := a
+		tamper(&tampered.Receipt)
+		_, _, err = s.SealOKFExportPlan(t.Context(), "owner", request, tampered)
+		require.ErrorIs(t, err, bundle.ErrConflict)
+	}
 	var roots int
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM export_role_roots`).Scan(&roots))
 	require.Zero(t, roots)
-	a.Input = input
 	plan, _, err := s.SealOKFExportPlan(t.Context(), "owner", request, a)
 	require.NoError(t, err)
 	replay, found, err := s.ExportPlanReplay(t.Context(), "owner", request)

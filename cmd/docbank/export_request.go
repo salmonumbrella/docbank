@@ -67,9 +67,8 @@ func validateExportRequest(request exportPreviewRequest) error {
 		return err
 	}
 	if request.OKF != nil {
-		o := request.OKF
-		if request.PhotoRender != nil || request.Photos != nil || len(request.Members) != 1 || request.Members[0].Revision < 1 || !canonical.IsSHA256Hex(o.ProfileFingerprint) || !canonical.IsSHA256Hex(o.AttachmentID) || !canonical.IsSHA256Hex(o.BuildID) {
-			return usageError(errors.New("okf requires one revision-pinned member and an exact rendition selector; photos are excluded"))
+		if request.PhotoRender != nil || request.Photos != nil || len(request.Members) != 1 || request.Members[0].Revision < 1 {
+			return usageError(errors.New("okf requires one revision-pinned member; photos are excluded"))
 		}
 	}
 	if request.PhotoRender != nil {

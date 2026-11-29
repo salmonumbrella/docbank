@@ -301,4 +301,9 @@ func TestOKFNullPreviewDoesNotSelectOriginal(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
 	_, err := readExportRequest(path)
 	require.ErrorContains(t, err, "okf must not be null")
+	hash := strings.Repeat("a", 64)
+	raw = strings.Replace(raw, `"okf":null`, `"okf":{"profile_fingerprint":"`+strings.ToUpper(hash)+`","attachment_id":"`+hash+`","build_id":"`+hash+`"}`, 1)
+	require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
+	_, err = readExportRequest(path)
+	require.ErrorContains(t, err, "invalid OKF rendition selector")
 }

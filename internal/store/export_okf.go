@@ -204,7 +204,7 @@ func (s *Store) SealOKFExportPlan(ctx context.Context, owner string, r bundle.Pl
 			return bundle.Document{}, e
 		}
 		actual, e := canonical.Marshal(current)
-		if e != nil || !bytes.Equal(frozen, actual) || a.Receipt.Source != m || a.Receipt.Option != *r.OKF || a.Receipt.ArtifactSHA256 != current.ArtifactSHA256 || a.Receipt.ArtifactSize != current.ArtifactSize || a.Receipt.NodeRevision != m.Revision || !generatedEqual(a.Receipt.Generated, current.Generated) {
+		if e != nil || !bytes.Equal(frozen, actual) || a.Receipt.ArtifactSHA256 != current.ArtifactSHA256 || a.Receipt.ArtifactSize != current.ArtifactSize || !generatedEqual(a.Receipt.Generated, current.Generated) {
 			return bundle.Document{}, fmt.Errorf("%w: member %d changed during preparation", bundle.ErrConflict, m.NodeID)
 		}
 		return bundle.Document{Member: m, Name: current.Name, MediaType: current.MediaType}, nil
