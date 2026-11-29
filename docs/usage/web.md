@@ -591,8 +591,11 @@ that filters on that tag as "Signed contracts", and pin it to reach those
 documents in one click. Choose the pin button again to unpin. Highlight lists
 cannot be pinned, and you can pin up to 10 searches.
 
-- Renaming a search renames its shortcut. Editing it changes what the shortcut
-  runs.
+- Renaming or editing a search in this tab updates its shortcut with the
+  same refresh that updates **Searches**. If the search is renamed in another
+  tab or by another client, the shortcut shows the new name once you choose
+  it or reload the page. Choosing a shortcut always runs the current
+  definition.
 - Deleting a search removes its shortcut. If the search was deleted elsewhere,
   choosing the shortcut removes it and tells you why. A new search with the
   same name is not pinned.
