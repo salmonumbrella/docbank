@@ -246,9 +246,23 @@ revision. Send that revision with the next edit to the source person. Replaying
 the same split request returns the original revision, even after a later source
 edit.
 
-After each successful person edit, the daemon rebuilds the links between
-documents and people in the background. Person records are already current,
-while document views can show the earlier links until that rebuild finishes.
+Each successful person edit, including linking or unlinking a contact and
+recording an alias that changes a mapping, invalidates the derived links
+between documents and people across the whole vault. Person records are
+current at once, and the daemon rebuilds the derived links in the background.
+Until it reaches a document, people matches derived from that document can be
+missing, so [people and role searches](searching.md) can be incomplete. The
+documents themselves and direct operator assertions stay available. Repeating
+an alias that is already recorded invalidates nothing.
+
+The rebuild has no fixed duration. To follow it, read
+`GET /api/v1/people/coverage`, which counts current files:
+
+- `pending`: not yet rebuilt since the latest person edit.
+- `failed`: the rebuild failed for the file.
+- `unavailable`: the rebuild is blocked by missing or bounded evidence.
+
+See [Coverage and rebuild APIs](../architecture/document-timeline.md#coverage-and-rebuild-apis).
 
 MCP can read people but cannot edit them. Make edits through the CLI or HTTP
 API. The CLI and MCP go through the daemon and do not open the vault directly.

@@ -308,9 +308,11 @@ full evidence. `person:` keeps matching any role.
 
 While people evidence is incomplete, a version matches neither a role search
 nor its `NOT` unless an operator assertion establishes the role, though an
-independent `OR` branch can still match it. To inspect pending and failed work,
-use the document event coverage report. The People facet is unavailable while
-any document in its population has incomplete people evidence, including
+independent `OR` branch can still match it. Any person edit, including a
+contact link or unlink, can make this evidence incomplete until the daemon
+rebuilds it. To inspect pending, failed, and unavailable people work, read
+`GET /api/v1/people/coverage`; see [People](people.md#edit-people). The People
+facet is unavailable while any document in its population has incomplete people evidence, including
 pending, failed, or unavailable processing.
 
 In structured queries, you can use
