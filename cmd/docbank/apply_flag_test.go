@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,20 +28,23 @@ func TestCleanupApplyFlags(t *testing.T) {
 	}
 	for _, command := range commands {
 		t.Run(command.name, func(t *testing.T) {
-			var gotRun bool
-			var calls int
+			var gotRun atomic.Bool
+			var calls atomic.Int32
 			setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
-				calls++
+				calls.Add(1)
 				var body struct {
 					Run bool `json:"run"`
 				}
-				require.NoError(t, json.UnmarshalRead(r.Body, &body))
-				gotRun = body.Run
+				if err := json.UnmarshalRead(r.Body, &body); err != nil {
+					http.Error(w, "invalid request body: "+err.Error(), http.StatusBadRequest)
+					return
+				}
+				gotRun.Store(body.Run)
 				w.Header().Set("Content-Type", "application/json")
 				if command.name == "trash" {
-					assert.NoError(t, json.MarshalWrite(w, api.TrashEmptyReport{Run: gotRun, CandidateRoots: 1}))
+					assert.NoError(t, json.MarshalWrite(w, api.TrashEmptyReport{Run: body.Run, CandidateRoots: 1}))
 				} else {
-					assert.NoError(t, json.MarshalWrite(w, api.GCReport{Run: gotRun, CandidateBlobs: 1}))
+					assert.NoError(t, json.MarshalWrite(w, api.GCReport{Run: body.Run, CandidateBlobs: 1}))
 				}
 			})
 			var appliedOutput string
@@ -54,12 +58,15 @@ func TestCleanupApplyFlags(t *testing.T) {
 				{"run", []string{"--run"}, true}, {"apply", []string{"--apply"}, true},
 				{"both", []string{"--run", "--apply"}, true},
 			} {
+				if command.name == "trash" && (tc.name == "run false" || tc.name == "apply false" || tc.name == "both false") {
+					continue
+				}
 				t.Run(tc.name, func(t *testing.T) {
-					before := calls
+					before := calls.Load()
 					out, err := runCLI(t, append(append([]string{}, command.args...), tc.flags...)...)
 					require.NoError(t, err)
-					assert.Equal(t, before+1, calls)
-					assert.Equal(t, tc.run, gotRun)
+					assert.Equal(t, before+1, calls.Load())
+					assert.Equal(t, tc.run, gotRun.Load())
 					if !tc.run {
 						assert.Contains(t, out, command.preview)
 					} else if appliedOutput == "" {

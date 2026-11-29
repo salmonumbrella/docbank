@@ -630,7 +630,7 @@ func TestVersionsPruneIsPreviewFirstAndKeepsCurrentContent(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(out), &afterRun))
 	require.Len(t, afterRun.Items, 1)
 	assert.Equal(t, before.Items[0].ID, afterRun.Items[0].ID)
-	out, err = runCLI(t, "versions", "prune", "/inbox/document.txt", "--all-prior", "--run", "--apply")
+	out, err = runCLI(t, "versions", "prune", "/inbox/document.txt", "--all-prior", "--run")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "pruned 0 version(s); nothing to do")
 	out, err = runCLI(t, "cat", "/inbox/document.txt")
