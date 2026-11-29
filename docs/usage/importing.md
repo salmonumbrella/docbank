@@ -660,9 +660,13 @@ them, so it does not have to poll search or version lists.
 | Outcome | Exit | Meaning | Next step |
 |---------|------|---------|-----------|
 | `accepted` | `0` | The watch's latest accepted bytes for this file match the hash | Cite `node_id` and `content_version_id` |
-| `source_missing` | `3` | The watcher recorded the file as gone during the wait, or its archived document is in trash | Check the file or restore the document |
+| `source_missing` | `3` | The watcher recorded the file as gone after the call started, or its archived document is in trash | Check the file or restore the document |
 | `source_changed` | `4` | During the wait, the watch accepted different bytes for this file, shown in `accepted_sha256` | Hash the file again and wait for the new hash |
 | `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path, and `absent_since` shows an absence recorded before the call | Check the file, `docbank watch list`, and the `watch:<name>` job, then retry |
+
+`recorded: false` means the watch has never accepted this path. Docbank records
+absence only for paths a watch has accepted, so such a path ends in `timeout`,
+never `source_missing`, even if the file does not exist.
 
 The wait lasts at most `--timeout`, a whole number of seconds from `0s` to
 `50s`, and defaults to `30s`. `0s` checks once without waiting. If the watch
@@ -676,19 +680,26 @@ match at the deadline. If the watch had already accepted other bytes before
 you called and nothing changes, the result is `timeout`, with those bytes in
 `accepted_sha256`.
 
-A disappearance the watcher records during the wait, or a document moved to
-trash, ends the wait at once with `source_missing`. An absence the watcher
-recorded before your call may be stale, because the file may have been
-re-created since. It does not end the wait, but it does block `accepted`: even
-matching bytes are not accepted while the absence stands. If the watcher sees
-the file again and clears the record, the wait can still end in `accepted`.
-Otherwise it ends at the deadline in `timeout`, or `source_changed` if the
-accepted hash moved, with the old record in `absent_since`.
+When the watcher sees an accepted file missing, it records an absence with
+`absent_since`, a UTC RFC 3339 time with nanoseconds; records from older
+daemons have whole seconds. The wait treats an absence as fresh when its time
+is at or after the start of the call, or when it differs from the absence seen
+on the first check, as when the watcher clears a record and writes a new one.
+A fresh absence, or a document moved to trash, ends the wait at once with
+`source_missing`.
+
+An unchanged absence recorded before your call may be stale, because the file
+may have been re-created since. It does not end the wait, but it does block
+`accepted`: even matching bytes are not accepted while the absence stands. If
+the watcher sees the file again and clears the record, the wait can still end
+in `accepted`. Otherwise it ends at the deadline in `timeout`, or
+`source_changed` if the accepted hash moved, with the old record in
+`absent_since`.
 
 #### What an accepted receipt identifies
 
-- `watch`, `source_ref`, and `expected_sha256` repeat the request. The CLI
-  rejects a reply that does not match them.
+- `watch`, `source_ref`, and `expected_sha256` repeat the request on every
+  outcome.
 - `sha256` and `size` describe the accepted bytes, and `node_id` is the
   document the watch keeps for this file.
 - `content_version_id` is a retained version of that document holding those
@@ -697,6 +708,15 @@ accepted hash moved, with the old record in `absent_since`.
 - `is_current` says whether that version is still the selected one. A later
   edit or revert inside Docbank leaves the receipt `accepted` with
   `is_current: false`.
+
+An `accepted` receipt always includes `size` and `is_current`, even for an
+empty file or a version that is no longer selected. Other outcomes omit
+`node_id`, `content_version_id`, `sha256`, `size`, `is_current`, and
+`indexing`; omitted fields are absent rather than `null`. The CLI checks a
+reply before printing it. It fails with exit `1` if the echoed fields differ
+from the request, the outcome is unknown, or an `accepted` receipt lacks a
+recorded matching hash, a positive `node_id`, a UUID version ID, `size`,
+`is_current`, or a known lexical state.
 
 The receipt identifies bytes, not a write event. Saving the same content twice
 returns the same version, and so does a save whose bytes were already the
@@ -716,17 +736,21 @@ file after your last write and wait for those bytes.
 
 `accepted` means Docbank stored the bytes, not that search can find them yet.
 The `indexing.lexical` field reports keyword-search readiness for the receipt's
-exact version, and human output shows it as `lexical=`. Docbank reports `ready`
-only from evidence recorded for that version:
+exact version, and human output shows it as `lexical=`. Docbank reports
+coverage only from evidence recorded for that version:
 
-- `ready`: lexical search serves searchable text for this version. When a
-  processing profile's lexical index is active, that means a published
-  rendition in the serving index; otherwise, nonempty extracted text.
-- `pending`: no such evidence yet, and text extraction is still queued for
-  this version's bytes.
-- `no_text`: no such evidence and no queued extraction, for example when the
-  format has no searchable text, extraction found none, or the serving index
-  has no rendition for this version.
+- `ready`: lexical search covers this version completely. When a lexical
+  search index is being served, that means a complete published rendition with
+  searchable text in it; otherwise, nonempty extracted text for a searchable
+  version.
+- `partial`: the served rendition has searchable text but is truncated or only
+  partly processed.
+- `pending`: no coverage yet, and work is queued: text extraction of these
+  bytes for a searchable version, or a rendition job that is queued, running,
+  or waiting to retry.
+- `not_indexed`: no coverage and no queued work, for example when the format
+  has no searchable text, extraction failed or found none, or the version has
+  not been processed. This is not final; processing later can change it.
 - `not_current`: the version is not the document's selected version, so its
   readiness is not reported.
 

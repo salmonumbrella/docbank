@@ -84,7 +84,9 @@ Branch on `outcome` or the exit code: `accepted` (0), `source_missing` (3),
 `source_changed` (4), or `timeout` (5). An `accepted` receipt gives `node_id`
 and `content_version_id` for a retained version with those bytes; it does not
 prove which save produced them. Acceptance does not mean search can find the
-file: read `indexing.lexical`, and call again while it is `pending`. See
+file: read `indexing.lexical` (`ready`, `partial`, `pending`, `not_indexed`, or
+`not_current`) and call again while it is `pending`; `not_indexed` can also
+change after processing. See
 [Confirm a saved file before citing it](../usage/importing.md#confirm-a-saved-file-before-citing-it)
 for the outcomes, receipt fields, and readiness states. HTTP clients use the
 [watch wait route](../architecture/http-api.md#background-job-status); there is
