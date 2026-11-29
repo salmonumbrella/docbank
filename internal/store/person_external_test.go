@@ -395,3 +395,56 @@ func checkExternalRelinkLimit(t *testing.T, newStore func(*testing.T) *Store) {
 	require.Len(t, identities, 1)
 	require.Equal(t, "unlinked", identities[0].UIDState)
 }
+
+func checkRetirePersonReleasesExternalIdentity(t *testing.T, newStore func(*testing.T) *Store) {
+	t.Helper()
+	s := newStore(t)
+	ctx := t.Context()
+	old, err := s.CreatePerson(ctx, "Old", "operator")
+	require.NoError(t, err)
+	target, err := s.CreatePerson(ctx, "Target", "operator")
+	require.NoError(t, err)
+	other, err := s.CreatePerson(ctx, "Other", "operator")
+	require.NoError(t, err)
+	identity := PersonExternalIdentity{PersonID: old.PersonID, System: "msgvault", ArchiveID: "archive", UID: "former", UIDKind: "vcard_uid", UIDState: "current"}
+	linked, err := s.LinkExternalIdentity(ctx, identity, old.Revision)
+	require.NoError(t, err)
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "current", []string{"former"}))
+	old, _, err = s.PersonByID(ctx, old.PersonID)
+	require.NoError(t, err)
+	require.Equal(t, linked.PersonRevision+1, old.Revision)
+	identity.UID = "current"
+	linked, err = s.LinkExternalIdentity(ctx, identity, old.Revision)
+	require.NoError(t, err)
+	_, err = s.LinkExternalIdentity(ctx, PersonExternalIdentity{PersonID: other.PersonID, System: "msgvault", ArchiveID: "archive", UID: "other", UIDKind: "vcard_uid", UIDState: "current"}, other.Revision)
+	require.NoError(t, err)
+	retired, err := s.RetirePerson(ctx, old.PersonID, linked.PersonRevision)
+	require.NoError(t, err)
+	require.Equal(t, linked.PersonRevision+1, retired.Revision)
+	for _, uid := range []string{"former", "current"} {
+		_, err = s.ResolveExternalPersonUID(ctx, "msgvault", "archive", uid)
+		require.ErrorIs(t, err, ErrNotFound)
+	}
+	var state, updated string
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT uid_state,updated_at FROM person_external_identities WHERE person_id=$1 AND uid=$2`, old.PersonID, "current").Scan(&state, &updated))
+	require.Equal(t, "unlinked", state)
+	require.Equal(t, retired.UpdatedAt, updated)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT uid_state FROM person_external_identities WHERE person_id=$1 AND uid=$2`, old.PersonID, "former").Scan(&state))
+	require.Equal(t, "retired", state)
+	identity.PersonID = target.PersonID
+	moved, err := s.LinkExternalIdentity(ctx, identity, target.Revision)
+	require.NoError(t, err)
+	require.Equal(t, old.PersonID, moved.RelinkedFrom)
+	require.Equal(t, target.Revision+1, moved.PersonRevision)
+	var oldRevision int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, old.PersonID).Scan(&oldRevision))
+	require.Equal(t, retired.Revision+1, oldRevision)
+	resolved, err := s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "former")
+	require.NoError(t, err)
+	require.Equal(t, target.PersonID, resolved.PersonID)
+	require.Equal(t, "current", resolved.ResolvedUID)
+	require.True(t, resolved.Forwarded)
+	resolved, err = s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "other")
+	require.NoError(t, err)
+	require.Equal(t, other.PersonID, resolved.PersonID)
+}

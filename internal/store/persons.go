@@ -180,6 +180,9 @@ func retirePersonTx(ctx context.Context, tx *sql.Tx, id string, revision int64) 
 	if count != 1 {
 		return Person{}, ErrStaleRevision
 	}
+	if _, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='unlinked',updated_at=$1 WHERE person_id=$2 AND uid_state='current'`, now, id); err != nil {
+		return Person{}, err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE person_aliases SET surviving_person_id=NULL,reason='deleted',retired_at=$1 WHERE surviving_person_id=$2`, now, id); err != nil {
 		return Person{}, err
 	}
