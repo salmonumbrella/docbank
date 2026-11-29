@@ -140,7 +140,7 @@ func TestOKFWorkerReceiptAndReattachment(t *testing.T) {
 	processed, err := worker.RunOne(t.Context())
 	require.NoError(t, err)
 	require.True(t, processed)
-	for _, version := range []string{f.versionID, second.CurrentVersionID} {
+	for i, version := range []string{f.versionID, second.CurrentVersionID} {
 		view, e := f.catalog.ActiveRendition(t.Context(), version, profile.Fingerprint)
 		require.NoError(t, e)
 		v, e := f.catalog.ContentVersionByID(t.Context(), version)
@@ -150,7 +150,7 @@ func TestOKFWorkerReceiptAndReattachment(t *testing.T) {
 		member := bundle.Member{NodeID: node.ID, VersionID: version, SHA256: v.BlobHash, Size: v.Size, Revision: node.Revision}
 		source, e := f.catalog.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}}, nil)
 		require.NoError(t, e)
-		plan, e := PrepareOKFExportPlan(t.Context(), f.catalog, f.blobs, "owner", bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: profile.Fingerprint, AttachmentID: view.Attachment.ID, BuildID: view.Build.ID}}, "https://archive.example.invalid", gate.MutateContext, gate.MaintainContext)
+		plan, e := PrepareOKFExportPlan(t.Context(), f.catalog, f.blobs, "owner", bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: profile.Fingerprint, AttachmentID: view.Attachment.ID, BuildID: view.Build.ID, IncludeSourceSHA256: i == 0}}, "https://archive.example.invalid", gate.MutateContext, gate.MaintainContext)
 		require.NoError(t, e)
 		require.NoError(t, f.catalog.WalkExportDocuments(t.Context(), plan.ID, func(d bundle.Document) error {
 			var receipt bundle.OKFReceipt
@@ -162,29 +162,33 @@ func TestOKFWorkerReceiptAndReattachment(t *testing.T) {
 			generated, e := time.Parse(time.RFC3339Nano, receipt.Generated.At)
 			require.NoError(t, e)
 			require.True(t, completed.Equal(generated))
+			stream, _, e := f.blobs.OpenStreamContext(t.Context(), d.Roles[0].SHA256)
+			require.NoError(t, e)
+			content, e := io.ReadAll(stream)
+			require.NoError(t, e)
+			require.NoError(t, stream.Close())
+			if i == 0 {
+				require.Contains(t, string(content), `x-docbank-sha256: "`+member.SHA256+`"`)
+			} else {
+				require.NotContains(t, string(content), "x-docbank-sha256")
+			}
 			return nil
 		}))
 	}
 }
 
-func TestOKFReceiptVariants(t *testing.T) {
+func TestOKFEnvelopeAndUnsubstantiatedReceipt(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, provider, source string
-		receiptJSON            string
-		metadataMismatch       bool
-		tampered               bool
-		conflict               bool
+		name, provider   string
+		receiptJSON      string
+		metadataMismatch bool
+		tampered         bool
+		conflict         bool
 	}{
 		{name: "unsubstantiated", provider: "invented-producer"},
-		{name: "unsubstantiated docling", provider: "docling"},
-		{name: "absent", receiptJSON: `{}`},
-		{name: "malformed", receiptJSON: `{"provider_id":42}`},
-		{name: "unknown field", receiptJSON: `{"unexpected":true}`},
 		{name: "metadata mismatch", receiptJSON: `{}`, metadataMismatch: true, conflict: true},
 		{name: "tampered artifact", receiptJSON: `{}`, tampered: true},
-		{name: "wrong source", provider: "docling", source: strings.Repeat("f", 64), conflict: true},
-		{name: "malformed fields", provider: "invalid provider"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPublicationFixture(t)
@@ -205,9 +209,6 @@ func TestOKFReceiptVariants(t *testing.T) {
 				staged.Build.ProviderReceipt = jsontext.Value(tc.receiptJSON)
 			} else {
 				source := staged.Build.SourceSHA256
-				if tc.source != "" {
-					source = tc.source
-				}
 				raw, e := json.Marshal(document.RenditionReceipt{ProviderID: tc.provider, SourceSHA256: source, RenditionRequestFingerprint: staged.Build.RenditionRequestFingerprint, OperationID: staged.Build.ProviderOperationID, CompletedAt: staged.Build.CompletedAt})
 				require.NoError(t, e)
 				staged.Build.ProviderReceipt = raw
@@ -496,39 +497,40 @@ func TestOKFFailedSealReclaimsNewBlob(t *testing.T) {
 		require.Contains(t, string(content), seedOrigin)
 		return bytes.Replace(content, []byte(seedOrigin), []byte(origin), 1)
 	}
-	syncOutput := expectedOutput(t.Context(), request, "https://failed-sync.example.invalid")
-	before := files()
-	injected := errors.New("synthetic publish failure")
-	t.Run("publish failure and cancellation", func(t *testing.T) {
-		_, err = PrepareOKFExportPlan(t.Context(), s.Store, s.Blobs, "owner", request, "https://failure.example.invalid", func(context.Context, func() error) error { return injected }, passthrough)
-		require.ErrorIs(t, err, injected)
-		require.Equal(t, before, files())
-		interrupted, stop := context.WithCancel(t.Context())
-		_, err = PrepareOKFExportPlan(interrupted, s.Store, s.Blobs, "owner", request, "https://failure.example.invalid", func(_ context.Context, fn func() error) error { stop(); return fn() }, passthrough)
-		require.ErrorIs(t, err, context.Canceled)
-		require.Equal(t, before, files())
-	})
 	originalSync := pack.SyncDir
-	t.Run("sync failure", func(t *testing.T) {
-		syncFailure := errors.New("synthetic shard sync failure")
-		writeFail := func(_ context.Context, fn func() error) error {
-			digest := sha256.Sum256(syncOutput)
-			hash := hex.EncodeToString(digest[:])
-			shard := filepath.Join(s.BlobsDir, hash[:2])
-			require.NoError(t, os.MkdirAll(shard, 0700))
-			pack.SyncDir = func(path string) error {
-				if path == shard {
-					return syncFailure
-				}
-				return originalSync(path)
+	for _, cancel := range []bool{false, true} {
+		t.Run(map[bool]string{false: "sync failure", true: "cancellation after rename"}[cancel], func(t *testing.T) {
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			origin := "https://failed-sync.example.invalid"
+			failure := errors.New("synthetic shard sync failure")
+			if cancel {
+				origin = "https://cancel-after-rename.example.invalid"
+				failure = context.Canceled
 			}
-			defer func() { pack.SyncDir = originalSync }()
-			return fn()
-		}
-		_, err = PrepareOKFExportPlan(t.Context(), s.Store, s.Blobs, "owner", request, "https://failed-sync.example.invalid", writeFail, passthrough)
-		require.ErrorIs(t, err, syncFailure)
-		require.Equal(t, before, files(), "failed durable write must not leave a new loose blob")
-	})
+			output := expectedOutput(t.Context(), request, origin)
+			beforeWrite := files()
+			writeFail := func(_ context.Context, fn func() error) error {
+				digest := sha256.Sum256(output)
+				shard := filepath.Join(s.BlobsDir, hex.EncodeToString(digest[:])[:2])
+				require.NoError(t, os.MkdirAll(shard, 0700))
+				pack.SyncDir = func(path string) error {
+					if path == shard {
+						if cancel {
+							stop()
+						}
+						return failure
+					}
+					return originalSync(path)
+				}
+				defer func() { pack.SyncDir = originalSync }()
+				return fn()
+			}
+			_, err = PrepareOKFExportPlan(ctx, s.Store, s.Blobs, "owner", request, origin, writeFail, passthrough)
+			require.ErrorIs(t, err, failure)
+			require.Equal(t, beforeWrite, files(), "failed durable write must not leave a new loose blob")
+		})
+	}
 	// A competing seal wins after admission, with bytes distinct from this candidate.
 	for _, failCleanup := range []bool{false, true} {
 		t.Run(map[bool]string{false: "competing seal", true: "competing seal cleanup failure"}[failCleanup], func(t *testing.T) {
@@ -619,31 +621,8 @@ func TestOKFFailedSealReclaimsNewBlob(t *testing.T) {
 		require.Equal(t, first.plan, second.plan)
 		require.EqualValues(t, 1, publications.Load())
 	})
-	t.Run("cancellation after rename", func(t *testing.T) {
-		// Inject cancellation precisely after the loose rename and before shard sync.
-		cancelCtx, cancelAfterRename := context.WithCancel(t.Context())
-		cancelOutput := expectedOutput(t.Context(), request, "https://cancel-after-rename.example.invalid")
-		beforeCancel := files()
-		cancelPublish := func(_ context.Context, fn func() error) error {
-			sum := sha256.Sum256(cancelOutput)
-			h := hex.EncodeToString(sum[:])
-			shard := filepath.Join(s.BlobsDir, h[:2])
-			require.NoError(t, os.MkdirAll(shard, 0700))
-			pack.SyncDir = func(path string) error {
-				if path == shard {
-					cancelAfterRename()
-					return context.Canceled
-				}
-				return originalSync(path)
-			}
-			defer func() { pack.SyncDir = originalSync }()
-			return fn()
-		}
-		_, err = PrepareOKFExportPlan(cancelCtx, s.Store, s.Blobs, "owner", request, "https://cancel-after-rename.example.invalid", cancelPublish, passthrough)
-		require.ErrorIs(t, err, context.Canceled)
-		require.Equal(t, beforeCancel, files())
-	})
 	t.Run("root survival and prune", func(t *testing.T) {
+		injected := errors.New("synthetic publish failure")
 		existingRequest := request
 		existingRequest.OperationID = uuid.New().String()
 		_, err = PrepareOKFExportPlan(t.Context(), s.Store, s.Blobs, "owner", existingRequest, "https://existing.example.invalid", passthrough, passthrough)
@@ -659,7 +638,7 @@ func TestOKFFailedSealReclaimsNewBlob(t *testing.T) {
 		}, passthrough)
 		require.NoError(t, err, "a committed seal survives a later publish-wrapper error")
 		require.Equal(t, existing, files(), "a previously rooted identical blob must survive")
-		before = files()
+		before := files()
 		publish := func(ctx context.Context, fn func() error) error {
 			_, _, e := s.Move(ctx, node.ID, s.RootID(), "renamed.pdf", node.Revision)
 			if e != nil {

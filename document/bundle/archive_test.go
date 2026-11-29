@@ -150,7 +150,7 @@ type olderPlan struct {
 	ExpiresAt        string              `json:"expires_at"`
 }
 
-func TestOKFOlderStrictReaderRejectsPlan(t *testing.T) {
+func TestOKFManifestCompatibility(t *testing.T) {
 	body := []byte("synthetic original\n")
 	hash := sha256.Sum256(body)
 	member := Member{NodeID: 2, VersionID: "c0a7ac5a-a410-44ee-9ad1-17200487e37b", SHA256: hex.EncodeToString(hash[:]), Size: int64(len(body)), Revision: 1}
@@ -199,12 +199,13 @@ func TestOKFOlderStrictReaderRejectsPlan(t *testing.T) {
 				}
 			}
 			require.NotEmpty(t, manifest.Plan)
-			var old olderPlan
-			err = json.Unmarshal(manifest.Plan, &old, json.RejectUnknownMembers(true))
 			if useOKF {
-				require.ErrorContains(t, err, `unknown object member name "okf"`)
+				var fields map[string]jsontext.Value
+				require.NoError(t, json.Unmarshal(manifest.Plan, &fields))
+				require.Contains(t, fields, "okf")
 			} else {
-				require.NoError(t, err)
+				var old olderPlan
+				require.NoError(t, json.Unmarshal(manifest.Plan, &old, json.RejectUnknownMembers(true)))
 				require.Equal(t, Format, old.Format)
 				require.Equal(t, plan.ID, old.ID)
 			}

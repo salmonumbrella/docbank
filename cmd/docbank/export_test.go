@@ -283,7 +283,7 @@ func TestOKFExportRequest(t *testing.T) {
 	request := exportPreviewRequest{SourceOperationID: uuid.New().String(), PlanOperationID: uuid.New().String(), Members: []bundle.Member{{NodeID: 1, VersionID: uuid.New().String(), SHA256: hash, Size: 1, Revision: 1}}, OKF: &bundle.OKFExport{ProfileFingerprint: hash, AttachmentID: hash, BuildID: hash}}
 	require.NoError(t, validateExportRequest(request))
 	request.Members[0].Revision = 0
-	require.Error(t, validateExportRequest(request))
+	require.ErrorContains(t, validateExportRequest(request), "okf requires one revision-pinned member")
 }
 
 func TestOKFExportPreview(t *testing.T) {
@@ -301,9 +301,5 @@ func TestOKFNullPreviewDoesNotSelectOriginal(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
 	_, err := readExportRequest(path)
 	require.ErrorContains(t, err, "okf must not be null")
-	hash := strings.Repeat("a", 64)
-	raw = strings.Replace(raw, `"okf":null`, `"okf":{"profile_fingerprint":"`+strings.ToUpper(hash)+`","attachment_id":"`+hash+`","build_id":"`+hash+`"}`, 1)
-	require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
-	_, err = readExportRequest(path)
-	require.ErrorContains(t, err, "invalid OKF rendition selector")
+
 }

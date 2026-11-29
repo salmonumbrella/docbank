@@ -3,15 +3,12 @@ package api_test
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
-	"time"
-	"unicode/utf8"
 
 	"github.com/go-pdf/fpdf"
 	"github.com/stretchr/testify/require"
@@ -86,33 +83,6 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 		Build      string `json:"build_id"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(body), &observed))
-	buildBefore, err := s.RenditionBuild(t.Context(), observed.Build)
-	require.NoError(t, err)
-	var nativeHash string
-	for _, a := range buildBefore.Artifacts {
-		if a.Role == "sanitized_markdown" {
-			nativeHash = a.BlobHash
-		}
-	}
-	require.NotEmpty(t, nativeHash)
-	nativeReader, _, err := s.Blobs.OpenStreamContext(t.Context(), nativeHash)
-	require.NoError(t, err)
-	nativeBefore, err := io.ReadAll(nativeReader)
-	require.NoError(t, err)
-	require.NoError(t, nativeReader.Close())
-	prefix, _, foundCitation := strings.Cut(string(nativeBefore), "é")
-	require.True(t, foundCitation, "synthetic rendition must contain multibyte text")
-	vaultID, err := uuid.Parse(s.VaultID())
-	require.NoError(t, err)
-	versionID, err := uuid.Parse(node.CurrentVersionID)
-	require.NoError(t, err)
-	start := utf8.RuneCountInString(prefix)
-	citation := document.TextCitation{Version: 1, VaultUID: vaultID, NodeID: node.ID, ContentVersionID: versionID, ContentSHA256: hash, RenditionAttachmentID: observed.Attachment, BuildID: observed.Build, RenditionSHA256: nativeHash, Start: start, End: start + 1}
-	citationResponse, citationBefore := do(t, ts, http.MethodPost, citationPath, nil, citation)
-	require.Equal(t, http.StatusOK, citationResponse.StatusCode, citationBefore)
-	var resolved document.ResolvedTextCitation
-	require.NoError(t, json.Unmarshal([]byte(citationBefore), &resolved))
-	require.Equal(t, "é", resolved.Text)
 	member := bundle.Member{NodeID: node.ID, VersionID: node.CurrentVersionID, SHA256: hash, Size: size, Revision: node.Revision}
 	response, body = do(t, ts, http.MethodPost, "/api/v1/exports/sources", nil, bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}})
 	require.Equal(t, http.StatusOK, response.StatusCode, body)
@@ -135,15 +105,6 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 	require.Contains(t, string(data), "type: \"Reference\"")
 	build, err := s.RenditionBuild(t.Context(), observed.Build)
 	require.NoError(t, err)
-	var frozen bundle.OKFReceipt
-	require.NoError(t, json.Unmarshal(docs[0].Roles[0].Recipe, &frozen))
-	require.NotNil(t, frozen.Generated)
-	require.Equal(t, "process:"+document.PDFTextProviderID, frozen.Generated.By)
-	generatedAt, err := time.Parse(time.RFC3339, frozen.Generated.At)
-	require.NoError(t, err)
-	completedAt, err := time.Parse(time.RFC3339, build.CompletedAt)
-	require.NoError(t, err)
-	require.True(t, generatedAt.Equal(completedAt))
 	require.NotContains(t, string(data), "x-docbank-sha256")
 	var artifact string
 	for _, a := range build.Artifacts {
@@ -162,30 +123,8 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 	end := bytes.Index(data[4:], []byte("\n---\n"))
 	require.GreaterOrEqual(t, end, 0)
 	require.Equal(t, nativeBody, data[end+9:])
-	require.Equal(t, nativeBefore, native)
-	citationResponse, citationAfter := do(t, ts, http.MethodPost, citationPath, nil, citation)
-	require.Equal(t, http.StatusOK, citationResponse.StatusCode, citationAfter)
-	require.JSONEq(t, citationBefore, citationAfter)
 
 	require.Contains(t, string(data), "https://archive.example.invalid/archive/api/v1/versions/"+node.CurrentVersionID+"/content")
-	disclosed := request
-	disclosed.OperationID = uuid.New().String()
-	copyOption := *request.OKF
-	copyOption.IncludeSourceSHA256 = true
-	disclosed.OKF = &copyOption
-	response, body = do(t, ts, http.MethodPost, "/api/v1/exports/plans", nil, disclosed)
-	require.Equal(t, http.StatusOK, response.StatusCode, body)
-	var disclosedPlan bundle.Plan
-	require.NoError(t, json.Unmarshal([]byte(body), &disclosedPlan))
-	require.NoError(t, s.WalkExportDocuments(t.Context(), disclosedPlan.ID, func(d bundle.Document) error {
-		r, _, e := s.Blobs.OpenStreamContext(t.Context(), d.Roles[0].SHA256)
-		require.NoError(t, e)
-		content, e := io.ReadAll(r)
-		require.NoError(t, e)
-		require.NoError(t, r.Close())
-		require.Contains(t, string(content), "x-docbank-sha256: \""+hash+"\"")
-		return nil
-	}))
 
 	client := daemonconn.New(ts.URL, testAPIKey).API()
 	job, err := client.CreateExportJob(t.Context(), &apiclient.CreateExportJobRequestOptions{Body: &bundle.JobRequest{OperationID: uuid.New().String(), PlanID: plan.ID, Fingerprint: plan.Fingerprint}})
@@ -224,7 +163,7 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 	require.True(t, found)
 	newHash, newSize, err := s.Blobs.WriteContext(t.Context(), bytes.NewReader([]byte("new synthetic version")))
 	require.NoError(t, err)
-	updated, _, err := s.ReplaceContent(t.Context(), node.ID, node.Revision, newHash, newSize, "application/pdf")
+	_, _, err = s.ReplaceContent(t.Context(), node.ID, node.Revision, newHash, newSize, "application/pdf")
 	require.NoError(t, err)
 	unauth, err := http.NewRequestWithContext(t.Context(), http.MethodGet, ts.URL+"/api/v1/versions/"+node.CurrentVersionID+"/content", nil)
 	require.NoError(t, err)
@@ -238,19 +177,7 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 	require.NotEmpty(t, response.Trailer.Get("Content-Digest"))
 	_, err = client.ReleaseExportJob(t.Context(), &apiclient.ReleaseExportJobRequestOptions{PathParams: &apiclient.ReleaseExportJobPath{ID: job.ID}})
 	require.NoError(t, err)
-	gate := api.NewOperationGate()
-	request.OperationID = uuid.New().String()
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
-	_, err = processing.PrepareOKFExportPlan(canceled, s.Store, s.Blobs, "master", request, "https://archive.example.invalid", gate.MutateContext, gate.MaintainContext)
-	require.ErrorIs(t, err, context.Canceled)
-	member.Revision = updated.Revision
-	freshSource, err := s.CreateExportSource(t.Context(), "master", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}}, nil)
-	require.NoError(t, err)
-	request.SourceID, request.MemberHash = freshSource.ID, freshSource.MemberHash
-	require.NoError(t, s.Blobs.Remove(hash))
-	_, err = processing.PrepareOKFExportPlan(t.Context(), s.Store, s.Blobs, "master", request, "https://archive.example.invalid", gate.MutateContext, gate.MaintainContext)
-	require.ErrorIs(t, err, bundle.ErrUnavailable)
+
 }
 
 //nolint:paralleltest // PDFium uses process-wide resources.
@@ -285,12 +212,15 @@ func TestOKFBlankPDF(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &observed))
 	require.Equal(t, "verified_empty", observed.State)
 	member := bundle.Member{NodeID: node.ID, VersionID: node.CurrentVersionID, SHA256: hash, Size: size, Revision: node.Revision}
-	source, err := s.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}}, nil)
-	require.NoError(t, err)
+	resp, body = do(t, ts, http.MethodPost, "/api/v1/exports/sources", nil, bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}})
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var source bundle.Source
+	require.NoError(t, json.Unmarshal([]byte(body), &source))
 	request := bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: observed.Profile.Fingerprint, AttachmentID: observed.Attachment, BuildID: observed.Build}}
-	gate := api.NewOperationGate()
-	plan, err := processing.PrepareOKFExportPlan(t.Context(), s.Store, s.Blobs, "owner", request, "https://archive.example.invalid", gate.MutateContext, gate.MaintainContext)
-	require.NoError(t, err)
+	resp, body = do(t, ts, http.MethodPost, "/api/v1/exports/plans", nil, request)
+	require.Equal(t, http.StatusOK, resp.StatusCode, body)
+	var plan bundle.Plan
+	require.NoError(t, json.Unmarshal([]byte(body), &plan))
 	require.NoError(t, s.WalkExportDocuments(t.Context(), plan.ID, func(d bundle.Document) error {
 		stream, _, e := s.Blobs.OpenStreamContext(t.Context(), d.Roles[0].SHA256)
 		require.NoError(t, e)

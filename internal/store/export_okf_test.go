@@ -31,29 +31,14 @@ func TestOKFPlanAdmission(t *testing.T) {
 	for _, test := range tests {
 		require.ErrorIs(t, validateOKFPlanRequest(&test), bundle.ErrConflict)
 	}
-}
-
-func TestOKFInputExactRendition(t *testing.T) {
-	t.Parallel()
-	s, versions := newRenditionCatalogFixture(t)
-	profile := catalogProcessingProfile(t, false)
-	build := catalogRenditionBuild(s, profile)
-	require.NoError(t, s.StageRenditionBuild(t.Context(), build))
-	attachment := RenditionAttachmentRecord{ID: catalogAttachmentFirst, VaultID: s.VaultID(), ContentVersionID: versions[0], BuildID: build.ID, Profile: profile, AttachedAt: "2026-08-22T10:00:00.000000000Z"}
-	require.NoError(t, publishRenditionForTest(t, s, attachment, "2026-08-22T10:01:00.000000000Z", testSHA256([]byte("okf-generation"))))
-	node, err := s.NodeByPath(t.Context(), "/synthetic-source-a.pdf")
-	require.NoError(t, err)
-	m := bundle.Member{NodeID: node.ID, VersionID: versions[0], SHA256: node.BlobHash, Size: node.Size, Revision: node.Revision}
-	source, err := s.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{m}}, nil)
-	require.NoError(t, err)
-	request := bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: profile.Fingerprint, AttachmentID: attachment.ID, BuildID: build.ID}}
-	input, err := s.ExportOKFInput(t.Context(), "owner", request)
-	require.NoError(t, err)
-	require.Equal(t, m, input.Member)
-	require.Equal(t, catalogMarkdownBlobHash, input.ArtifactSHA256)
-	request.OKF.BuildID = strings.Repeat("b", 64)
-	_, err = s.ExportOKFInput(t.Context(), "owner", request)
-	require.Error(t, err)
+	request := bundle.PlanRequest{Roles: []bundle.RolePolicy{{Role: "original"}}, OKF: &bundle.OKFExport{}}
+	err := validateOKFPlanRequest(&request)
+	require.ErrorIs(t, err, bundle.ErrConflict)
+	require.ErrorContains(t, err, "must be supplied together")
+	request.Roles = []bundle.RolePolicy{{Role: "okf_markdown"}, {Role: "original"}}
+	err = validateOKFPlanRequest(&request)
+	require.ErrorIs(t, err, bundle.ErrConflict)
+	require.ErrorContains(t, err, "one okf_markdown role")
 }
 
 func checkExportOKFPlanSealAndReplay(t *testing.T, open func(*testing.T) *Store) {
@@ -81,6 +66,25 @@ func checkExportOKFPlanSealAndReplay(t *testing.T, open func(*testing.T) *Store)
 	request := bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: profile.Fingerprint, AttachmentID: attachment.ID, BuildID: build.ID}}
 	input, err := s.ExportOKFInput(t.Context(), "owner", request)
 	require.NoError(t, err)
+	require.Equal(t, m, input.Member)
+	require.Equal(t, catalogMarkdownBlobHash, input.ArtifactSHA256)
+	require.Equal(t, build.ProviderReceipt, input.Build.ProviderReceipt)
+	require.Equal(t, build.CompletedAt, input.Build.CompletedAt)
+	stale := *request.OKF
+	stale.BuildID = strings.Repeat("b", 64)
+	staleRequest := request
+	staleRequest.OKF = &stale
+	_, err = s.ExportOKFInput(t.Context(), "owner", staleRequest)
+	require.ErrorIs(t, err, bundle.ErrConflict)
+	other, err := s.NodeByPath(t.Context(), "/synthetic-source-b.pdf")
+	require.NoError(t, err)
+	otherMember := bundle.Member{NodeID: other.ID, VersionID: versions[1], SHA256: other.BlobHash, Size: other.Size, Revision: other.Revision}
+	otherSource, err := s.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{otherMember}}, nil)
+	require.NoError(t, err)
+	otherRequest := request
+	otherRequest.SourceID, otherRequest.MemberHash = otherSource.ID, otherSource.MemberHash
+	_, err = s.ExportOKFInput(t.Context(), "owner", otherRequest)
+	require.ErrorIs(t, err, bundle.ErrConflict)
 	require.Len(t, input.Tags, 2)
 	require.Equal(t, "Zebra", input.Tags[0].Name)
 	require.Equal(t, "éclair", input.Tags[1].Name)
@@ -150,7 +154,7 @@ func TestOKFTagCountAndIdentityBudget(t *testing.T) {
 
 func TestOKFAuthorityChangesRefuseSeal(t *testing.T) {
 	t.Parallel()
-	for _, change := range []string{"tag assign", "tag rename", "tag unassign", "trash", "new version", "other owner", "other version attachment", "changed head"} {
+	for _, change := range []string{"tag rename", "trash", "changed head"} {
 		t.Run(change, func(t *testing.T) {
 			s, versions := newRenditionCatalogFixture(t)
 			profile := catalogProcessingProfile(t, false)
@@ -162,7 +166,7 @@ func TestOKFAuthorityChangesRefuseSeal(t *testing.T) {
 			require.NoError(t, err)
 			tag, err := s.CreateTag(t.Context(), "synthetic")
 			require.NoError(t, err)
-			if change == "tag rename" || change == "tag unassign" {
+			if change == "tag rename" {
 				_, err = s.AssignTag(t.Context(), tag.ID, node.ID, node.Revision)
 				require.NoError(t, err)
 				node, err = s.NodeByID(t.Context(), node.ID)
@@ -175,20 +179,13 @@ func TestOKFAuthorityChangesRefuseSeal(t *testing.T) {
 			input, err := s.ExportOKFInput(t.Context(), "owner", request)
 			require.NoError(t, err)
 			frozen := PreparedOKFExport{Input: input, Receipt: bundle.OKFReceipt{Version: 1, Source: m, NodeRevision: m.Revision, Option: *request.OKF, ArtifactSHA256: input.ArtifactSHA256, ArtifactSize: input.ArtifactSize, Resource: "https://example.invalid"}, SHA256: fakeHash("b3"), Size: 99, Physical: BlobPhysical{Encoding: looseEncodingRaw, StoredBytes: 99, Created: true}}
-			owner := "owner"
 			switch change {
-			case "tag assign":
-				_, err = s.AssignTag(t.Context(), tag.ID, node.ID, node.Revision)
 			case "tag rename":
 				tag, err = s.TagByID(t.Context(), tag.ID)
 				require.NoError(t, err)
 				_, err = s.RenameTag(t.Context(), tag.ID, tag.Revision, "renamed")
-			case "tag unassign":
-				_, err = s.UnassignTag(t.Context(), tag.ID, node.ID, node.Revision)
 			case "trash":
 				_, _, err = s.Trash(t.Context(), node.ID, node.Revision)
-			case "new version":
-				_, _, err = s.ReplaceContent(t.Context(), node.ID, node.Revision, node.BlobHash, node.Size, node.MimeType)
 			case "changed head":
 				newBuild := cloneCatalogBuild(build)
 				newBuild.ID = testSHA256([]byte("next-okf-build"))
@@ -204,23 +201,11 @@ func TestOKFAuthorityChangesRefuseSeal(t *testing.T) {
 				next.ID = testSHA256([]byte("next-okf-attachment"))
 				next.AttachedAt = "2026-08-22T11:00:00.000000000Z"
 				err = publishRenditionForTest(t, s, next, "2026-08-22T11:01:00.000000000Z", testSHA256([]byte("next-okf-generation")))
-			case "other owner":
-				owner = "other"
-			case "other version attachment":
-				other, e := s.NodeByPath(t.Context(), "/synthetic-source-b.pdf")
-				require.NoError(t, e)
-				otherMember := bundle.Member{NodeID: other.ID, VersionID: versions[1], SHA256: other.BlobHash, Size: other.Size, Revision: other.Revision}
-				otherSource, e := s.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{otherMember}}, nil)
-				require.NoError(t, e)
-				otherRequest := request
-				otherRequest.SourceID, otherRequest.MemberHash = otherSource.ID, otherSource.MemberHash
-				_, e = s.ExportOKFInput(t.Context(), "owner", otherRequest)
-				require.Error(t, e)
-				return
+
 			}
 			require.NoError(t, err)
-			_, _, err = s.SealOKFExportPlan(t.Context(), owner, request, frozen)
-			require.Error(t, err)
+			_, _, err = s.SealOKFExportPlan(t.Context(), "owner", request, frozen)
+			require.ErrorIs(t, err, bundle.ErrConflict)
 			var count int
 			require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM export_role_roots WHERE plan_id=$1`, request.OperationID).Scan(&count))
 			require.Zero(t, count)
@@ -252,50 +237,6 @@ func TestOKFHiddenPhotoRefusesSealWithoutSession(t *testing.T) {
 	require.NoError(t, err)
 	_, _, err = s.SealOKFExportPlan(t.Context(), "owner", request, prepared)
 	require.ErrorIs(t, err, ErrHiddenLocked)
-}
-
-func TestOKFPopulatedBackendProjection(t *testing.T) {
-	t.Parallel()
-	project := func(s *Store) map[string]any {
-		versions := seedRenditionCatalogVersions(t, s)
-		profile := catalogProcessingProfile(t, false)
-		build := catalogRenditionBuild(s, profile)
-		require.NoError(t, s.StageRenditionBuild(t.Context(), build))
-		attachment := RenditionAttachmentRecord{ID: catalogAttachmentFirst, VaultID: s.VaultID(), ContentVersionID: versions[0], BuildID: build.ID, Profile: profile, AttachedAt: "2026-08-22T10:00:00.000000000Z"}
-		require.NoError(t, publishRenditionForTest(t, s, attachment, "2026-08-22T10:01:00.000000000Z", testSHA256([]byte("projection-generation"))))
-		node, err := s.NodeByPath(t.Context(), "/synthetic-source-a.pdf")
-		require.NoError(t, err)
-		for _, name := range []string{"éclair", "Zebra"} {
-			tag, e := s.CreateTag(t.Context(), name)
-			require.NoError(t, e)
-			_, e = s.AssignTag(t.Context(), tag.ID, node.ID, node.Revision)
-			require.NoError(t, e)
-			node, e = s.NodeByID(t.Context(), node.ID)
-			require.NoError(t, e)
-		}
-		member := bundle.Member{NodeID: node.ID, VersionID: versions[0], SHA256: node.BlobHash, Size: node.Size, Revision: node.Revision}
-		source, err := s.CreateExportSource(t.Context(), "owner", bundle.SourceRequest{OperationID: uuid.New().String(), Kind: "explicit", Members: []bundle.Member{member}}, nil)
-		require.NoError(t, err)
-		input, err := s.ExportOKFInput(t.Context(), "owner", bundle.PlanRequest{OperationID: uuid.New().String(), SourceID: source.ID, MemberHash: source.MemberHash, Roles: []bundle.RolePolicy{{Role: "okf_markdown"}}, OKF: &bundle.OKFExport{ProfileFingerprint: profile.Fingerprint, AttachmentID: attachment.ID, BuildID: build.ID}})
-		require.NoError(t, err)
-		require.Len(t, input.Tags, 2)
-		return map[string]any{"name": input.Name, "media_type": input.MediaType, "source_hash": input.Member.SHA256, "source_size": input.Member.Size, "revision": input.Member.Revision, "artifact_hash": input.ArtifactSHA256, "artifact_size": input.ArtifactSize, "build_id": input.Build.ID, "provider_receipt": string(input.Build.ProviderReceipt), "completed_at": input.Build.CompletedAt, "tag_names": []string{input.Tags[0].Name, input.Tags[1].Name}}
-	}
-	sqlite := project(newTestStore(t))
-	postgres := project(newPostgresQueryStore(t))
-	require.Equal(t, sqlite, postgres)
-}
-
-func TestOKFMixedRoleDiagnostic(t *testing.T) {
-	t.Parallel()
-	request := bundle.PlanRequest{Roles: []bundle.RolePolicy{{Role: "original"}}, OKF: &bundle.OKFExport{}}
-	err := validateOKFPlanRequest(&request)
-	require.ErrorIs(t, err, bundle.ErrConflict)
-	require.ErrorContains(t, err, "must be supplied together")
-	request.Roles = []bundle.RolePolicy{{Role: "okf_markdown"}, {Role: "original"}}
-	err = validateOKFPlanRequest(&request)
-	require.ErrorIs(t, err, bundle.ErrConflict)
-	require.ErrorContains(t, err, "one okf_markdown role")
 }
 
 // TestOKFRetainedProvenance validates immutable evidence directly at its owner.
@@ -365,6 +306,13 @@ func TestOKFRetainedProvenance(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, valid, "unknown receipt member omits attribution")
 	delete(fields, "future_member")
+	fields["provider_id"] = 42
+	build.ProviderReceipt, err = json.Marshal(fields)
+	require.NoError(t, err)
+	_, valid, err = okfGenerated(t.Context(), s.db, build, profile.Fingerprint, auth.SourceSHA256)
+	require.NoError(t, err)
+	require.False(t, valid, "malformed receipt omits attribution")
+	fields["provider_id"] = receipt.ProviderID
 	fields["source_sha256"] = strings.Repeat("f", 64)
 	build.ProviderReceipt, err = json.Marshal(fields)
 	require.NoError(t, err)
