@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/require"
@@ -292,7 +293,16 @@ func TestOKFRetainedProvenance(t *testing.T) {
 	t.Parallel()
 	s, versions := newRenditionCatalogFixture(t)
 	profile := catalogProcessingProfile(t, false)
-	snapshot := renditionJobTestSnapshot(renditionJobTestRequest(versions[0], profile))
+	request := renditionJobTestRequest(versions[0], profile)
+	snapshot := renditionJobTestSnapshot(request)
+	grantRenditionJobConsent(t, s, request)
+	job, waiter, err := s.EnqueueRenditionJob(t.Context(), request)
+	require.NoError(t, err)
+	at := time.Now().UTC().Add(time.Second)
+	claim, err := s.ClaimRenditionJob(t.Context(), job.ID, "synthetic-worker", at, time.Minute)
+	require.NoError(t, err)
+	_, err = s.BeginRenditionProvider(t.Context(), claim, waiter.ID, at, snapshot)
+	require.NoError(t, err)
 	auth := snapshot.Authorization
 	fingerprint, err := auth.Fingerprint()
 	require.NoError(t, err)
@@ -300,7 +310,7 @@ func TestOKFRetainedProvenance(t *testing.T) {
 	require.NoError(t, err)
 	sum := sha256.Sum256(raw)
 	receipt := document.RenditionReceipt{ProviderID: auth.ProviderID, DescriptorFingerprint: auth.DescriptorFingerprint, PolicyFingerprint: auth.PolicyFingerprint, RenditionRequestFingerprint: auth.RenditionRequestFingerprint, SourceSHA256: auth.SourceSHA256, AuthorizationFingerprint: fingerprint, OperationID: "synthetic-operation", StartedAt: "2026-08-25T00:01:00.000000000Z", CompletedAt: "2026-08-25T00:02:00.000000000Z"}
-	build := RenditionBuildRecord{RenditionRequestFingerprint: profile.RenditionRequestFingerprint, AuthorizationChecksum: hex.EncodeToString(sum[:]), ProviderOperationID: receipt.OperationID, CompletedAt: receipt.CompletedAt}
+	build := RenditionBuildRecord{ID: job.ID, RenditionRequestFingerprint: profile.RenditionRequestFingerprint, AuthorizationChecksum: hex.EncodeToString(sum[:]), ProviderOperationID: receipt.OperationID, CompletedAt: receipt.CompletedAt}
 	_, valid := okfGeneratedProof(receipt, snapshot, profile, build)
 	require.True(t, valid)
 	for _, tc := range []struct {
@@ -331,20 +341,20 @@ func TestOKFRetainedProvenance(t *testing.T) {
 	}
 	raw, err = json.Marshal(receipt)
 	require.NoError(t, err)
+	build.ProviderReceipt = raw
+	generated, valid, err := okfGenerated(t.Context(), s.db, build, profile.Fingerprint, auth.SourceSHA256)
+	require.NoError(t, err)
+	require.True(t, valid, "known receipt and snapshot substantiate attribution")
+	require.Equal(t, "process:"+receipt.ProviderID, generated.By)
 	var fields map[string]any
 	require.NoError(t, json.Unmarshal(raw, &fields))
 	fields["future_member"] = "retained"
-	raw, err = json.Marshal(fields)
+	build.ProviderReceipt, err = json.Marshal(fields)
 	require.NoError(t, err)
-	var decoded document.RenditionReceipt
-	require.NoError(t, json.Unmarshal(raw, &decoded))
-	require.Equal(t, receipt, decoded)
-	_, valid = okfGeneratedProof(decoded, snapshot, profile, build)
-	require.True(t, valid)
-	build.ProviderReceipt = raw
 	_, valid, err = okfGenerated(t.Context(), s.db, build, profile.Fingerprint, auth.SourceSHA256)
 	require.NoError(t, err)
-	require.False(t, valid, "missing snapshot omits attribution")
+	require.False(t, valid, "unknown receipt member omits attribution")
+	delete(fields, "future_member")
 	fields["source_sha256"] = strings.Repeat("f", 64)
 	build.ProviderReceipt, err = json.Marshal(fields)
 	require.NoError(t, err)
