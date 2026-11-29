@@ -314,7 +314,8 @@ file = "/etc/docbank/search-rerank.key"
 Binding names must start with a lowercase letter, contain only lowercase
 letters, digits, `_`, or `-`, and be at most 63 characters long.
 `environment_variable` must use ordinary shell-variable syntax. `file` must be
-an absolute path; Docbank refuses a relative path or `~/` when it loads the
+an absolute path with no `..` component; Docbank refuses a relative path, `~/`,
+or a path such as `/etc/docbank/old/../mistral.key` when it loads the
 configuration, and never rewrites the path. Setting both fields, or neither,
 also fails loading.
 
@@ -322,16 +323,19 @@ A `file` binding needs no wrapper script to export the key. On Unix, the key
 file must be a regular file owned by the user running Docbank, with mode `0400`
 or `0600`. Docbank refuses a key file owned by root unless Docbank itself runs
 as root, and refuses a file whose ACL grants anyone else access. Every directory
-on the path must be owned by root or the daemon user and must not be writable by
-group or others, so another local user cannot rename a different file into
-place. Symbolic links are followed only through trusted hops: each link and
-every directory it passes through must meet the same ownership rule, and the
-final target must still be the private key file. On Windows, the file must be
-owned by the current user and have a protected ACL that grants access only to
-that user and trusted administrators, and the final path entry cannot be a
-symbolic link or other reparse point. Windows checks the file but not its parent
-directories, so keep the key in a directory that only the daemon user and
-administrators can change.
+on the path must be on a local file system, be owned by root or the daemon user,
+and not be writable by group or others, so another local user cannot rename a
+different file into place. The one exception is a sticky directory such as
+`/tmp`: it may be writable by others when the entry the path takes through it
+is owned by the daemon user or root. Symbolic links are followed only through
+trusted hops: each link must be owned by root or the daemon user, every
+directory it passes through must meet the same rules, and the final target must
+still be the private key file. On Windows, the file must be owned by the
+current token user or token owner, and its protected ACL may contain only allow
+entries for that user, the token owner, LocalSystem, or built-in
+Administrators. The final path entry cannot be a symbolic link or other reparse
+point. Windows checks the file but not its parent directories, so keep the key
+in a directory that only the daemon user and administrators can change.
 
 These rules differ from `DOCBANK_API_KEY_FILE`, `DOCBANK_MCP_HTTP_TOKEN_FILE`,
 and other `_FILE` variables, which refuse every symbolic link but do not check
@@ -340,8 +344,9 @@ parent directories.
 The file must hold 1 to 4,096 bytes with no whitespace or control bytes.
 Docbank strips one trailing LF or CRLF before checking it. A missing,
 unreadable, unprotected, or malformed file fails the request or MCP startup
-that needed it, with the reason. A `file` binding never falls back to an
-environment variable.
+that needed it. MCP startup reports the reason; some provider clients report
+only that the credential could not be resolved. A `file` binding never falls
+back to an environment variable.
 
 Provider requests for document processing, embeddings, search reranking, and
 media origins read the binding each time they run. A changed key file takes
