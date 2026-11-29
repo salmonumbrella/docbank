@@ -41,7 +41,7 @@ func TestMetadataRoundTripsPersonAuthority(t *testing.T) {
 			case "person":
 				_, err = s.CreatePerson(ctx, "Example Person", "operator")
 			case "external_alias":
-				err = s.RecordExternalUIDAliases(ctx, "msgvault", "example-archive", "current", []string{"retired"})
+				err = recordExternalUIDAliases(ctx, s, "example-archive", "current", []string{"retired"})
 			case "unresolved_custodian":
 				_, err = s.SetCustodian(ctx, CustodianRequest{
 					Scope:    CustodianScope{Kind: "document", NodeID: file.ID, ContentVersionID: file.CurrentVersionID},

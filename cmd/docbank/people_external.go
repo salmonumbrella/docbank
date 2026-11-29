@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"github.com/spf13/cobra"
 	"go.kenn.io/docbank/internal/api"
 	"go.kenn.io/docbank/internal/daemonconn"
@@ -91,6 +92,11 @@ only changes what resolve-external follows. Output: JSON.`, Example: `  docbank 
 		result, err := c.RecordExternalAliases(cmd.Context(), api.ExternalAliasRequest{System: "msgvault", ArchiveID: contactArchive, SurvivingUID: contactSurviving, RetiredUIDs: contactRetired})
 		if err != nil {
 			return err
+		}
+		if result.SurvivingPersonID == "" && len(result.RetiredLinks) > 0 {
+			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "Contact no longer resolves. Link the surviving UID to the person you choose using the revision in retired_links."); err != nil {
+				return fmt.Errorf("writing contact recovery hint: %w", err)
+			}
 		}
 		return writeCLIJSON(cmd.OutOrStdout(), result)
 	}}

@@ -3370,6 +3370,44 @@ export interface ExternalAliasRequest {
   system: ExternalAliasRequestSystem;
 }
 
+export type ExternalAliasResponseSystem = typeof ExternalAliasResponseSystem[keyof typeof ExternalAliasResponseSystem];
+
+
+export const ExternalAliasResponseSystem = {
+  msgvault: 'msgvault',
+} as const;
+
+export interface ExternalAliasRetiredLink {
+  person_id: string;
+  /** @minimum 1 */
+  person_revision: number;
+  uid: string;
+}
+
+export interface ExternalAliasResponse {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     */
+  archive_id: string;
+  /** @maxItems 64 */
+  retired_links: ExternalAliasRetiredLink[];
+  /**
+     * @minItems 1
+     * @maxItems 64
+     */
+  retired_uids: string[];
+  surviving_person_id?: string;
+  /**
+     * @minLength 1
+     * @maxLength 256
+     */
+  surviving_uid: string;
+  system: ExternalAliasResponseSystem;
+}
+
 export type ExternalIdentityRequestSystem = typeof ExternalIdentityRequestSystem[keyof typeof ExternalIdentityRequestSystem];
 
 
@@ -3416,6 +3454,8 @@ export interface ExternalIdentityResponse {
   /** @nullable */
   last_seen_revision?: number | null;
   linked_at: string;
+  /** @minimum 1 */
+  person_revision: number;
   relinked_from?: string;
   system: string;
   uid: string;
@@ -17321,7 +17361,7 @@ export const getRecordExternalAliasesUrl = () => {
 /**
  * @summary Record merged contact identifiers
  */
-export const recordExternalAliases = async (externalAliasRequest: NonReadonly<ExternalAliasRequest>, options?: Parameters<typeof sessionJSON>[1]): Promise<ExternalAliasRequest> => {
+export const recordExternalAliases = async (externalAliasRequest: NonReadonly<ExternalAliasRequest>, options?: Parameters<typeof sessionJSON>[1]): Promise<ExternalAliasResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -17337,7 +17377,7 @@ export const recordExternalAliases = async (externalAliasRequest: NonReadonly<Ex
     }
     return headers;
   };
-return sessionJSON<ExternalAliasRequest>(getRecordExternalAliasesUrl(),
+return sessionJSON<ExternalAliasResponse>(getRecordExternalAliasesUrl(),
   {
     ...options,
     method: 'POST',

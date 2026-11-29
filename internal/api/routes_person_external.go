@@ -19,13 +19,25 @@ type ExternalIdentityRequest struct {
 type ExternalIdentityResponse struct {
 	PersonExternalIdentity
 
-	RelinkedFrom string `json:"relinked_from,omitzero" format:"uuid"`
+	RelinkedFrom   string `json:"relinked_from,omitzero" format:"uuid"`
+	PersonRevision int64  `json:"person_revision" minimum:"1"`
 }
 type ExternalAliasRequest struct {
 	System       string   `json:"system" enum:"msgvault"`
 	ArchiveID    string   `json:"archive_id" minLength:"1" maxLength:"128"`
 	SurvivingUID string   `json:"surviving_uid" minLength:"1" maxLength:"256"`
 	RetiredUIDs  []string `json:"retired_uids" minItems:"1" maxItems:"64"`
+}
+type ExternalAliasRetiredLink struct {
+	UID            string `json:"uid"`
+	PersonID       string `json:"person_id" format:"uuid"`
+	PersonRevision int64  `json:"person_revision" minimum:"1"`
+}
+type ExternalAliasResponse struct {
+	ExternalAliasRequest
+
+	SurvivingPersonID string                     `json:"surviving_person_id,omitzero" format:"uuid"`
+	RetiredLinks      []ExternalAliasRetiredLink `json:"retired_links" maxItems:"64"`
 }
 type ExternalResolution struct {
 	PersonID     string `json:"person_id" format:"uuid"`
@@ -66,7 +78,7 @@ func registerPersonExternalRoutes(api huma.API, d Deps, g *gate) {
 		return &struct {
 			ETag string `header:"ETag"`
 			Body ExternalIdentityResponse
-		}{revisionETag(result.PersonRevision), ExternalIdentityResponse{PersonExternalIdentity: fromStorePersonExternalIdentity(result.PersonExternalIdentity), RelinkedFrom: result.RelinkedFrom}}, nil
+		}{revisionETag(result.PersonRevision), ExternalIdentityResponse{PersonExternalIdentity: fromStorePersonExternalIdentity(result.PersonExternalIdentity), RelinkedFrom: result.RelinkedFrom, PersonRevision: result.PersonRevision}}, nil
 	})
 	huma.Register(api, huma.Operation{OperationID: "resolveExternalPerson", Method: http.MethodGet, Path: "/api/v1/people/resolve-external", Summary: "Resolve a contact to a person", Middlewares: huma.Middlewares{noStoreMediaReceipt}}, func(ctx context.Context, in *struct {
 		System    string `query:"system"`
@@ -79,13 +91,20 @@ func registerPersonExternalRoutes(api huma.API, d Deps, g *gate) {
 		}
 		return &struct{ Body ExternalResolution }{ExternalResolution{PersonID: result.PersonID, System: result.System, ArchiveID: result.ArchiveID, RequestedUID: result.RequestedUID, ResolvedUID: result.ResolvedUID, UIDState: result.UIDState, Forwarded: result.Forwarded}}, nil
 	})
-	huma.Register(api, huma.Operation{OperationID: "recordExternalAliases", Method: http.MethodPost, Path: "/api/v1/people/external-aliases", Summary: "Record merged contact identifiers"}, func(ctx context.Context, in *struct{ Body ExternalAliasRequest }) (*struct{ Body ExternalAliasRequest }, error) {
+	huma.Register(api, huma.Operation{OperationID: "recordExternalAliases", Method: http.MethodPost, Path: "/api/v1/people/external-aliases", Summary: "Record merged contact identifiers"}, func(ctx context.Context, in *struct{ Body ExternalAliasRequest }) (*struct{ Body ExternalAliasResponse }, error) {
+		var result store.ExternalAliasResult
 		err := g.mutate(ctx, func() error {
-			return FromStoreError(d.Store.RecordExternalUIDAliases(ctx, in.Body.System, in.Body.ArchiveID, in.Body.SurvivingUID, in.Body.RetiredUIDs))
+			var callErr error
+			result, callErr = d.Store.RecordExternalUIDAliases(ctx, in.Body.System, in.Body.ArchiveID, in.Body.SurvivingUID, in.Body.RetiredUIDs)
+			return FromStoreError(callErr)
 		})
 		if err != nil {
 			return nil, err
 		}
-		return &struct{ Body ExternalAliasRequest }{in.Body}, nil
+		body := ExternalAliasResponse{ExternalAliasRequest: in.Body, SurvivingPersonID: result.SurvivingPersonID, RetiredLinks: make([]ExternalAliasRetiredLink, 0, len(result.RetiredLinks))}
+		for _, link := range result.RetiredLinks {
+			body.RetiredLinks = append(body.RetiredLinks, ExternalAliasRetiredLink{UID: link.UID, PersonID: link.PersonID, PersonRevision: link.PersonRevision})
+		}
+		return &struct{ Body ExternalAliasResponse }{body}, nil
 	})
 }

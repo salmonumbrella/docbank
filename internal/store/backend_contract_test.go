@@ -1194,6 +1194,7 @@ var backendSuites = []backendSuite{
 		{"PersonDetailResolvesAlias", func(t *testing.T) { t.Helper(); checkPersonDetailResolvesAlias(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkPersonDetailResolvesAlias(t, newPostgresQueryStore) }},
 		{"RetirePersonTombstonesResolution", func(t *testing.T) { t.Helper(); checkRetirePersonTombstonesResolution(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkRetirePersonTombstonesResolution(t, newPostgresQueryStore) }},
 		{"RetirePersonCutsOffInboundMergeAliases", func(t *testing.T) { t.Helper(); checkRetirePersonCutsOffInboundMergeAliases(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkRetirePersonCutsOffInboundMergeAliases(t, newPostgresQueryStore) }},
+		{"ExternalAliasReceiptRecovery", func(t *testing.T) { t.Helper(); checkExternalAliasReceiptRecovery(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkExternalAliasReceiptRecovery(t, newPostgresQueryStore) }},
 		{"ExternalAliasReplayPreservesPublishedHead", func(t *testing.T) { t.Helper(); checkExternalAliasReplayPreservesPublishedHead(t, newTestStore) }, func(t *testing.T) {
 			t.Helper()
 			checkExternalAliasReplayPreservesPublishedHead(t, newPostgresQueryStore)

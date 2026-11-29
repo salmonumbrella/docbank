@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"strconv"
 	"testing"
@@ -126,4 +127,33 @@ func TestExternalContactCLI(t *testing.T) {
 	require.NoError(t, err, output)
 	output, err = runCLI(t, "people", "unlink", person.PersonID, "--archive", "archive", "--uid", "uid", "--revision", "2")
 	require.NoError(t, err, output)
+}
+
+func TestExternalAliasCLIRecoveryHint(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("DOCBANK_HOME", dir)
+	catalog, err := store.Open(t.Context(), (home.Layout{Root: dir}).DBPath())
+	require.NoError(t, err)
+	person, err := catalog.CreatePerson(t.Context(), "Synthetic", "operator")
+	require.NoError(t, err)
+	_, err = catalog.LinkExternalIdentity(t.Context(), store.PersonExternalIdentity{PersonID: person.PersonID, System: "msgvault", ArchiveID: "archive", UID: "old", UIDKind: "vcard_uid", UIDState: "current"}, person.Revision)
+	require.NoError(t, err)
+	require.NoError(t, catalog.Close())
+	startTestDaemon(t, dir)
+	args := []string{"people", "record-aliases", "--archive", "archive", "--surviving", "new", "--retired", "old"}
+	var out, diagnostic bytes.Buffer
+	resetFlags(rootCmd)
+	require.Equal(t, 0, runProcess(args, &out, &diagnostic), diagnostic.String())
+	require.Contains(t, diagnostic.String(), "Contact no longer resolves")
+	var receipt api.ExternalAliasResponse
+	require.NoError(t, json.Unmarshal(out.Bytes(), &receipt))
+	require.Len(t, receipt.RetiredLinks, 1)
+	require.Equal(t, person.PersonID, receipt.RetiredLinks[0].PersonID)
+	out.Reset()
+	diagnostic.Reset()
+	resetFlags(rootCmd)
+	require.Equal(t, 0, runProcess(args, &out, &diagnostic), diagnostic.String())
+	require.Empty(t, diagnostic.String())
+	require.NoError(t, json.Unmarshal(out.Bytes(), &receipt))
+	require.Empty(t, receipt.RetiredLinks)
 }

@@ -27,7 +27,7 @@ func TestPersonAuthorityLifecycleRoundTripsJSONL(t *testing.T) {
 	require.NoError(t, err)
 	person, _, err = source.PersonByID(ctx, person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, source.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "current", []string{"retired"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, source, "synthetic", "current", []string{"retired"}))
 	_, err = source.LinkExternalIdentity(ctx, PersonExternalIdentity{PersonID: person.PersonID, System: "msgvault", ArchiveID: "synthetic",
 		UID: "current", UIDKind: "vcard_uid", UIDState: "current", DisplayNameSnapshot: person.DisplayName}, person.Revision)
 	require.NoError(t, err)
@@ -140,7 +140,7 @@ func TestPersonMetadataRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	person, _, err = source.PersonByID(t.Context(), person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, source.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "person-current", []string{"person-retired"}))
+	require.NoError(t, recordExternalUIDAliases(t.Context(), source, "synthetic", "person-current", []string{"person-retired"}))
 	_, err = source.LinkExternalIdentity(t.Context(), PersonExternalIdentity{
 		PersonID: person.PersonID, System: "msgvault", ArchiveID: "synthetic", UID: "person-current",
 		UIDKind: "vcard_uid", UIDState: "current", DisplayNameSnapshot: person.DisplayName,

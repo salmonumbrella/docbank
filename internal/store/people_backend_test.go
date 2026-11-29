@@ -88,7 +88,7 @@ func checkPeopleSnapshotsPostgres(t *testing.T) {
 		require.NoError(t, err)
 		var writeErr error
 		reader := postgresSnapshotReader(t, s, func() {
-			writeErr = s.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "new", []string{"old"})
+			writeErr = recordExternalUIDAliases(ctx, s, "synthetic", "new", []string{"old"})
 		})
 		during, err := reader.ResolveExternalPersonUID(ctx, "msgvault", "synthetic", "old")
 		require.NoError(t, writeErr)

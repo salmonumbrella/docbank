@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"fmt"
 	"testing"
 
@@ -19,12 +20,12 @@ func checkRecordExternalUIDAliasesPreservesExistingHopBound(t *testing.T, newSto
 		System: "msgvault", ArchiveID: "example-archive", UID: "uid-32", UIDKind: "vcard_uid", UIDState: "current"}, person.Revision)
 	require.NoError(t, err)
 	for index := range 32 {
-		require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "example-archive",
+		require.NoError(t, recordExternalUIDAliases(ctx, s, "example-archive",
 			fmt.Sprintf("uid-%d", index+1), []string{fmt.Sprintf("uid-%d", index)}))
 	}
 	_, err = s.ResolveExternalPersonUID(ctx, "msgvault", "example-archive", "uid-0")
 	require.NoError(t, err)
-	err = s.RecordExternalUIDAliases(ctx, "msgvault", "example-archive", "uid-33", []string{"uid-32"})
+	err = recordExternalUIDAliases(ctx, s, "example-archive", "uid-33", []string{"uid-32"})
 	require.ErrorContains(t, err, "hop limit")
 	resolved, err := s.ResolveExternalPersonUID(ctx, "msgvault", "example-archive", "uid-0")
 	require.NoError(t, err)
@@ -67,8 +68,8 @@ func checkPersonExternalIdentityForwardsAndHonorsUnlinkedTombstone(t *testing.T,
 	require.NoError(t, err)
 	person, _, err = s.PersonByID(ctx, person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "middle", []string{"old"}))
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "new", []string{"middle"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "synthetic", "middle", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "synthetic", "new", []string{"middle"}))
 	person, _, err = s.PersonByID(ctx, person.PersonID)
 	require.NoError(t, err)
 	newIdentity := oldIdentity
@@ -112,7 +113,7 @@ func checkRecordExternalUIDAliasesRetiresCurrentIdentity(t *testing.T, newStore 
 					UID: "new", UIDKind: "vcard_uid", UIDState: "current"}, target.Revision)
 				require.NoError(t, err)
 			}
-			require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "new", []string{"old"}))
+			require.NoError(t, recordExternalUIDAliases(ctx, s, "synthetic", "new", []string{"old"}))
 			identities, err := s.PersonExternalIdentities(ctx, owner.PersonID)
 			require.NoError(t, err)
 			require.Len(t, identities, 1)
@@ -155,7 +156,7 @@ func checkLinkExternalIdentityRejectsCurrentAlias(t *testing.T, newStore func(*t
 	ctx := t.Context()
 	person, err := s.CreatePerson(ctx, "Example Person", "operator")
 	require.NoError(t, err)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "synthetic", "new", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "synthetic", "new", []string{"old"}))
 	_, err = s.LinkExternalIdentity(ctx, PersonExternalIdentity{PersonID: person.PersonID, System: "msgvault", ArchiveID: "synthetic",
 		UID: "old", UIDKind: "vcard_uid", UIDState: "current"}, person.Revision)
 	require.ErrorIs(t, err, ErrPersonIdentityConflict)
@@ -224,12 +225,12 @@ func checkRecordExternalUIDAliasesRetargetsAfterSplit(t *testing.T, newStore fun
 		require.NoError(t, err)
 		people = append(people, person)
 	}
-	require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "survivor", []string{"retired"}))
+	require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "survivor", []string{"retired"}))
 	resolved, err := s.ResolveExternalPersonUID(t.Context(), "msgvault", "synthetic", "retired")
 	require.NoError(t, err)
 	require.Equal(t, people[0].PersonID, resolved.PersonID)
 
-	require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "split", []string{"retired"}))
+	require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "split", []string{"retired"}))
 	resolved, err = s.ResolveExternalPersonUID(t.Context(), "msgvault", "synthetic", "retired")
 	require.NoError(t, err)
 	require.Equal(t, people[1].PersonID, resolved.PersonID)
@@ -279,11 +280,11 @@ func checkRecordExternalUIDAliasesRejectsCycleAtomically(t *testing.T, newStore 
 	require.NoError(t, err)
 	person, _, err = s.PersonByID(t.Context(), person.PersonID)
 	require.NoError(t, err)
-	require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "b", []string{"a"}))
-	require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "a", []string{"c"}))
+	require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "b", []string{"a"}))
+	require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "a", []string{"c"}))
 	var epoch int64
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&epoch))
-	err = s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "c", []string{"extra", "a"})
+	err = recordExternalUIDAliases(t.Context(), s, "synthetic", "c", []string{"extra", "a"})
 	require.ErrorContains(t, err, "cycle")
 	var count int
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM person_external_uid_aliases WHERE retired_uid='extra'`).Scan(&count))
@@ -352,8 +353,8 @@ func checkExternalIdentityRelink(t *testing.T, newStore func(*testing.T) *Store)
 	resolved, err := s.ResolveExternalPersonUID(ctx, identity.System, identity.ArchiveID, identity.UID)
 	require.NoError(t, err)
 	require.Equal(t, target.PersonID, resolved.PersonID)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "survivor", []string{"retired"}))
-	require.ErrorIs(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "retired", []string{"survivor"}), ErrPersonIdentityConflict)
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "survivor", []string{"retired"}))
+	require.ErrorIs(t, recordExternalUIDAliases(ctx, s, "archive", "retired", []string{"survivor"}), ErrPersonIdentityConflict)
 }
 
 func checkExternalRelinkLimit(t *testing.T, newStore func(*testing.T) *Store) {
@@ -409,7 +410,7 @@ func checkRetirePersonReleasesExternalIdentity(t *testing.T, newStore func(*test
 	identity := PersonExternalIdentity{PersonID: old.PersonID, System: "msgvault", ArchiveID: "archive", UID: "former", UIDKind: "vcard_uid", UIDState: "current"}
 	linked, err := s.LinkExternalIdentity(ctx, identity, old.Revision)
 	require.NoError(t, err)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "current", []string{"former"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "current", []string{"former"}))
 	old, _, err = s.PersonByID(ctx, old.PersonID)
 	require.NoError(t, err)
 	require.Equal(t, linked.PersonRevision+1, old.Revision)
@@ -459,7 +460,7 @@ func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(
 	require.NoError(t, err)
 	var initialEpoch, insertedEpoch int64
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&initialEpoch))
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "new", []string{"old"}))
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&insertedEpoch))
 	require.Equal(t, initialEpoch+1, insertedEpoch)
 	owner, _, err = s.PersonByID(ctx, owner.PersonID)
@@ -474,7 +475,7 @@ func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(
 	require.NoError(t, err)
 	var epoch int64
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&epoch))
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "new", []string{"old"}))
 	var afterEpoch, afterRevision int64
 	var afterObserved string
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
@@ -486,7 +487,7 @@ func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(
 	_, afterHead, err := s.DocumentPeopleForVersion(ctx, version.ID)
 	require.NoError(t, err)
 	require.Equal(t, head, afterHead)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "other", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "other", []string{"old"}))
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
 	require.Equal(t, epoch+1, afterEpoch)
 	var destination string
@@ -499,7 +500,7 @@ func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(
 	// Imported legacy state may contain a current identity alongside an existing alias.
 	_, err = s.db.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='current' WHERE person_id=$1 AND uid=$2`, owner.PersonID, "old")
 	require.NoError(t, err)
-	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "other", []string{"old"}))
+	require.NoError(t, recordExternalUIDAliases(ctx, s, "archive", "other", []string{"old"}))
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
 	require.Equal(t, epoch+2, afterEpoch)
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, owner.PersonID).Scan(&afterRevision))
@@ -509,4 +510,49 @@ func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(
 	var state string
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT uid_state FROM person_external_identities WHERE person_id=$1 AND uid=$2`, owner.PersonID, "old").Scan(&state))
 	require.Equal(t, "retired", state)
+}
+
+func recordExternalUIDAliases(ctx context.Context, s *Store, archiveID, survivingUID string, retiredUIDs []string) error {
+	_, err := s.RecordExternalUIDAliases(ctx, "msgvault", archiveID, survivingUID, retiredUIDs)
+	return err
+}
+
+func checkExternalAliasReceiptRecovery(t *testing.T, newStore func(*testing.T) *Store) {
+	t.Helper()
+	s := newStore(t)
+	ctx := t.Context()
+	owner, err := s.CreatePerson(ctx, "Owner", "operator")
+	require.NoError(t, err)
+	survivorOwner, err := s.CreatePerson(ctx, "Other", "operator")
+	require.NoError(t, err)
+	identity := PersonExternalIdentity{PersonID: owner.PersonID, System: "msgvault", ArchiveID: "archive", UID: "old", UIDKind: "vcard_uid", UIDState: "current"}
+	linked, err := s.LinkExternalIdentity(ctx, identity, owner.Revision)
+	require.NoError(t, err)
+	survivor := identity
+	survivor.PersonID = survivorOwner.PersonID
+	survivor.UID = "new"
+	otherLink, err := s.LinkExternalIdentity(ctx, survivor, survivorOwner.Revision)
+	require.NoError(t, err)
+	_, err = s.UnlinkExternalIdentity(ctx, survivorOwner.PersonID, "msgvault", "archive", "new", otherLink.PersonRevision)
+	require.NoError(t, err)
+	result, err := s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old", "old"})
+	require.NoError(t, err)
+	require.Empty(t, result.SurvivingPersonID)
+	require.Equal(t, []ExternalAliasRetiredLink{{UID: "old", PersonID: owner.PersonID, PersonRevision: linked.PersonRevision + 1}}, result.RetiredLinks)
+	replay, err := s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"})
+	require.NoError(t, err)
+	require.Empty(t, replay.RetiredLinks)
+	_, err = s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "old")
+	require.ErrorIs(t, err, ErrNotFound)
+	identity.UID = "new"
+	moved, err := s.LinkExternalIdentity(ctx, identity, result.RetiredLinks[0].PersonRevision)
+	require.NoError(t, err)
+	require.Equal(t, survivorOwner.PersonID, moved.RelinkedFrom)
+	replay, err = s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"})
+	require.NoError(t, err)
+	require.Equal(t, owner.PersonID, replay.SurvivingPersonID)
+	require.Empty(t, replay.RetiredLinks)
+	resolved, err := s.ResolveExternalPersonUID(ctx, "msgvault", "archive", "old")
+	require.NoError(t, err)
+	require.Equal(t, owner.PersonID, resolved.PersonID)
 }

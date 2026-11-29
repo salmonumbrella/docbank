@@ -30581,7 +30581,7 @@ type GetPeopleCoverageResponse = api.PeopleCoverage
 
 type GetPeopleCoverageErrorResponse = Error
 
-type RecordExternalAliasesResponse = api.ExternalAliasRequest
+type RecordExternalAliasesResponse = api.ExternalAliasResponse
 
 type RecordExternalAliasesErrorResponse = Error
 
@@ -31885,6 +31885,10 @@ type EvidenceWindowRequest = api.EvidenceWindowRequest
 type ExportJob = bundle.ExportJob
 
 type ExternalAliasRequest = api.ExternalAliasRequest
+
+type ExternalAliasResponse = api.ExternalAliasResponse
+
+type ExternalAliasRetiredLink = api.ExternalAliasRetiredLink
 
 type ExternalIdentityRequest = api.ExternalIdentityRequest
 

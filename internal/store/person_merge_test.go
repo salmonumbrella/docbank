@@ -212,10 +212,10 @@ func checkMergePersonsPreservesExternalUIDTransitions(t *testing.T, newStore fun
 				require.NoError(t, err)
 			}
 			if test.multihop {
-				require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "middle", []string{"retired"}))
-				require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "current", []string{"middle"}))
+				require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "middle", []string{"retired"}))
+				require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "current", []string{"middle"}))
 			} else {
-				require.NoError(t, s.RecordExternalUIDAliases(t.Context(), "msgvault", "synthetic", "current", []string{"retired"}))
+				require.NoError(t, recordExternalUIDAliases(t.Context(), s, "synthetic", "current", []string{"retired"}))
 			}
 			survivor, _, err = s.PersonByID(t.Context(), survivor.PersonID)
 			require.NoError(t, err)

@@ -7272,6 +7272,74 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/api
         name: api
+    ExternalAliasResponse:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ExternalAliasResponse.json
+          format: uri
+          readOnly: true
+          type: string
+        archive_id:
+          maxLength: 128
+          minLength: 1
+          type: string
+        retired_links:
+          items:
+            $ref: "#/components/schemas/ExternalAliasRetiredLink"
+          maxItems: 64
+          type: array
+        retired_uids:
+          items:
+            type: string
+          maxItems: 64
+          minItems: 1
+          type: array
+        surviving_person_id:
+          format: uuid
+          type: string
+        surviving_uid:
+          maxLength: 256
+          minLength: 1
+          type: string
+        system:
+          enum:
+            - msgvault
+          type: string
+      required:
+        - retired_links
+        - system
+        - archive_id
+        - surviving_uid
+        - retired_uids
+      type: object
+      x-go-type: api.ExternalAliasResponse
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    ExternalAliasRetiredLink:
+      additionalProperties: false
+      properties:
+        person_id:
+          format: uuid
+          type: string
+        person_revision:
+          format: int64
+          minimum: 1
+          type: integer
+        uid:
+          type: string
+      required:
+        - uid
+        - person_id
+        - person_revision
+      type: object
+      x-go-type: api.ExternalAliasRetiredLink
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     ExternalIdentityRequest:
       additionalProperties: false
       properties:
@@ -7339,6 +7407,10 @@ components:
         linked_at:
           format: date-time
           type: string
+        person_revision:
+          format: int64
+          minimum: 1
+          type: integer
         relinked_from:
           format: uuid
           type: string
@@ -7354,6 +7426,7 @@ components:
           format: date-time
           type: string
       required:
+        - person_revision
         - system
         - archive_id
         - uid
@@ -29441,7 +29514,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ExternalAliasRequest"
+                $ref: "#/components/schemas/ExternalAliasResponse"
           description: OK
         default:
           content:

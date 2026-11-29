@@ -206,20 +206,59 @@ func TestExternalContactClientRejectsBadResponses(t *testing.T) {
 	request := api.ExternalIdentityRequest{System: "msgvault", ArchiveID: "archive", UID: "uid", UIDState: "current"}
 	for _, tc := range []struct {
 		name, tag, uid string
+		revision       int64
 		valid          bool
-	}{{"valid", `"2"`, "uid", true}, {"stale", `"1"`, "uid", false}, {"unquoted", "2", "uid", false}, {"wrong tuple", `"2"`, "other", false}} {
+	}{{"valid", `"2"`, "uid", 2, true}, {"stale", `"1"`, "uid", 1, false}, {"unquoted", "2", "uid", 2, false}, {"wrong tuple", `"2"`, "other", 2, false}, {"mismatched revision", `"2"`, "uid", 3, false}, {"missing revision", `"2"`, "uid", 0, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, `"1"`, r.Header.Get("If-Match"))
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("ETag", tc.tag)
-				_ = json.MarshalWrite(w, api.ExternalIdentityResponse{System: "msgvault", ArchiveID: "archive", UID: tc.uid, UIDKind: "vcard_uid", UIDState: "current"})
+				_ = json.MarshalWrite(w, api.ExternalIdentityResponse{System: "msgvault", ArchiveID: "archive", UID: tc.uid, UIDKind: "vcard_uid", UIDState: "current", PersonRevision: tc.revision})
 			}))
 			t.Cleanup(server.Close)
 			result, err := New(server.URL, "synthetic-key").PutPersonExternalIdentity(t.Context(), personID, 1, request)
 			if tc.valid {
 				require.NoError(t, err)
 				require.Equal(t, int64(2), result.PersonRevision)
+			} else {
+				require.Error(t, err)
+				require.True(t, IsResponseDecodeError(err))
+			}
+		})
+	}
+}
+
+func TestExternalAliasClientValidatesReceipt(t *testing.T) {
+	const personID = "00000000-0000-4000-8000-000000000001"
+	request := api.ExternalAliasRequest{System: "msgvault", ArchiveID: "archive", SurvivingUID: "new", RetiredUIDs: []string{"old"}}
+	for _, tc := range []struct {
+		name     string
+		links    []api.ExternalAliasRetiredLink
+		survivor string
+		valid    bool
+	}{
+		{"valid", []api.ExternalAliasRetiredLink{{UID: "old", PersonID: personID, PersonRevision: 3}}, "", true},
+		{"empty", []api.ExternalAliasRetiredLink{}, personID, true},
+		{"unknown uid", []api.ExternalAliasRetiredLink{{UID: "other", PersonID: personID, PersonRevision: 3}}, "", false},
+		{"invalid owner", []api.ExternalAliasRetiredLink{{UID: "old", PersonID: "bad", PersonRevision: 3}}, "", false},
+		{"invalid revision", []api.ExternalAliasRetiredLink{{UID: "old", PersonID: personID, PersonRevision: 0}}, "", false},
+		{"invalid survivor", []api.ExternalAliasRetiredLink{}, "bad", false},
+		{"missing links", nil, "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if tc.name == "missing links" {
+					_ = json.MarshalWrite(w, request)
+					return
+				}
+				_ = json.MarshalWrite(w, api.ExternalAliasResponse{ExternalAliasRequest: request, SurvivingPersonID: tc.survivor, RetiredLinks: tc.links})
+			}))
+			t.Cleanup(server.Close)
+			_, err := New(server.URL, "synthetic-key").RecordExternalAliases(t.Context(), request)
+			if tc.valid {
+				require.NoError(t, err)
 			} else {
 				require.Error(t, err)
 				require.True(t, IsResponseDecodeError(err))

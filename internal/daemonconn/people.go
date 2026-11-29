@@ -6,8 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
-	"strings"
 
 	"uuid"
 
@@ -226,31 +224,23 @@ func personMutationResponse(response *http.Response, person *api.Person, err err
 	return *person, nil
 }
 
-type ExternalIdentityResult struct {
-	api.ExternalIdentityResponse
-
-	PersonRevision int64 `json:"person_revision"`
-}
-
-func (c *Connection) PutPersonExternalIdentity(ctx context.Context, id string, revision int64, request api.ExternalIdentityRequest) (ExternalIdentityResult, error) {
+func (c *Connection) PutPersonExternalIdentity(ctx context.Context, id string, revision int64, request api.ExternalIdentityRequest) (api.ExternalIdentityResponse, error) {
 	pathID, err := parsePersonID(id)
 	if err != nil || revision < 1 {
-		return ExternalIdentityResult{}, fmt.Errorf("%w: invalid person identity or revision", store.ErrInvalidPerson)
+		return api.ExternalIdentityResponse{}, fmt.Errorf("%w: invalid person identity or revision", store.ErrInvalidPerson)
 	}
 	var response *http.Response
 	identity, err := c.apiWithResponse(&response).PutPersonExternalIdentity(ctx, &apiclient.PutPersonExternalIdentityRequestOptions{PathParams: &apiclient.PutPersonExternalIdentityPath{PersonID: pathID}, Header: &apiclient.PutPersonExternalIdentityHeaders{IfMatch: revisionIfMatch(revision)}, Body: &request})
 	if err != nil {
-		return ExternalIdentityResult{}, mutationRequestError(response, err)
+		return api.ExternalIdentityResponse{}, mutationRequestError(response, err)
 	}
 	if identity == nil || response == nil {
-		return ExternalIdentityResult{}, &responseDecodeError{err: errors.New("external identity response is incomplete")}
+		return api.ExternalIdentityResponse{}, &responseDecodeError{err: errors.New("external identity response is incomplete")}
 	}
-	tag := response.Header.Get("ETag")
-	value, err := strconv.ParseInt(strings.Trim(tag, `"`), 10, 64)
-	if err != nil || value <= revision || validatePersonETag(tag, value) != nil || identity.System != request.System || identity.ArchiveID != request.ArchiveID || identity.UID != request.UID || identity.UIDState != request.UIDState || identity.UIDKind != "vcard_uid" || identity.RelinkedFrom != "" && !validUUIDv4(identity.RelinkedFrom) {
-		return ExternalIdentityResult{}, &responseDecodeError{err: errors.New("invalid external identity response")}
+	if identity.PersonRevision <= revision || validatePersonETag(response.Header.Get("ETag"), identity.PersonRevision) != nil || identity.System != request.System || identity.ArchiveID != request.ArchiveID || identity.UID != request.UID || identity.UIDState != request.UIDState || identity.UIDKind != "vcard_uid" || identity.RelinkedFrom != "" && !validUUIDv4(identity.RelinkedFrom) {
+		return api.ExternalIdentityResponse{}, &responseDecodeError{err: errors.New("invalid external identity response")}
 	}
-	return ExternalIdentityResult{ExternalIdentityResponse: *identity, PersonRevision: value}, nil
+	return *identity, nil
 }
 
 func (c *Connection) ResolveExternalPerson(ctx context.Context, system, archiveID, uid string) (api.ExternalResolution, error) {
@@ -264,14 +254,21 @@ func (c *Connection) ResolveExternalPerson(ctx context.Context, system, archiveI
 	return *result, nil
 }
 
-func (c *Connection) RecordExternalAliases(ctx context.Context, request api.ExternalAliasRequest) (api.ExternalAliasRequest, error) {
+func (c *Connection) RecordExternalAliases(ctx context.Context, request api.ExternalAliasRequest) (api.ExternalAliasResponse, error) {
 	var response *http.Response
 	result, err := c.apiWithResponse(&response).RecordExternalAliases(ctx, &apiclient.RecordExternalAliasesRequestOptions{Body: &request})
 	if err != nil {
-		return api.ExternalAliasRequest{}, mutationRequestError(response, err)
+		return api.ExternalAliasResponse{}, mutationRequestError(response, err)
 	}
-	if result == nil || result.System != request.System || result.ArchiveID != request.ArchiveID || result.SurvivingUID != request.SurvivingUID || !slices.Equal(result.RetiredUIDs, request.RetiredUIDs) {
-		return api.ExternalAliasRequest{}, &responseDecodeError{err: errors.New("invalid external aliases response")}
+	if result == nil || result.System != request.System || result.ArchiveID != request.ArchiveID || result.SurvivingUID != request.SurvivingUID || !slices.Equal(result.RetiredUIDs, request.RetiredUIDs) || result.RetiredLinks == nil || result.SurvivingPersonID != "" && !validUUIDv4(result.SurvivingPersonID) {
+		return api.ExternalAliasResponse{}, &responseDecodeError{err: errors.New("invalid external aliases response")}
+	}
+	seen := map[string]bool{}
+	for _, link := range result.RetiredLinks {
+		if !slices.Contains(request.RetiredUIDs, link.UID) || seen[link.UID] || !validUUIDv4(link.PersonID) || link.PersonRevision < 1 {
+			return api.ExternalAliasResponse{}, &responseDecodeError{err: errors.New("invalid retired contact receipt")}
+		}
+		seen[link.UID] = true
 	}
 	return *result, nil
 }

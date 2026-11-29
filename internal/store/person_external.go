@@ -191,13 +191,24 @@ func (s *Store) UnlinkExternalIdentity(ctx context.Context, personID, system, ar
 	return result, err
 }
 
+type ExternalAliasRetiredLink struct {
+	UID, PersonID  string
+	PersonRevision int64
+}
+
+type ExternalAliasResult struct {
+	SurvivingPersonID string
+	RetiredLinks      []ExternalAliasRetiredLink
+}
+
 // RecordExternalUIDAliases retires any current identities for retiredUIDs and
 // advances their owners' revisions in the same transaction as recording aliases.
-func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID, survivingUID string, retiredUIDs []string) error {
+func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID, survivingUID string, retiredUIDs []string) (ExternalAliasResult, error) {
 	if !validExternalTuple(system, archiveID, survivingUID) || len(retiredUIDs) > document.MaxPersonExternalIdentities {
-		return ErrInvalidPerson
+		return ExternalAliasResult{}, ErrInvalidPerson
 	}
-	return s.withLogicalTx(ctx, func(tx *sql.Tx) error {
+	result := ExternalAliasResult{RetiredLinks: []ExternalAliasRetiredLink{}}
+	err := s.withLogicalTx(ctx, func(tx *sql.Tx) error {
 		now := nowRFC3339()
 		changed := false
 		for _, retired := range retiredUIDs {
@@ -213,6 +224,14 @@ func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID,
 				return err
 			}
 			changed = changed || aliasCount != 0
+			var owner string
+			err = tx.QueryRowContext(ctx, `SELECT person_id FROM person_external_identities WHERE system=$1 AND archive_id=$2 AND uid=$3 AND uid_state='current'`, system, archiveID, retired).Scan(&owner)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil {
+				result.RetiredLinks = append(result.RetiredLinks, ExternalAliasRetiredLink{UID: retired, PersonID: owner})
+			}
 			// An alias and its current identity must transition together so readers
 			// never see an active key whose resolution points somewhere else.
 			if _, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=(
@@ -234,11 +253,27 @@ func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID,
 				return err
 			}
 		}
+		for i := range result.RetiredLinks {
+			if err := tx.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, result.RetiredLinks[i].PersonID).Scan(&result.RetiredLinks[i].PersonRevision); err != nil {
+				return err
+			}
+		}
+		resolution, err := resolvePersonUIDTx(ctx, tx, system, archiveID, survivingUID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			return err
+		}
+		if err == nil {
+			result.SurvivingPersonID = resolution.PersonID
+		}
 		if changed {
 			return advancePersonBindingEpochTx(ctx, tx)
 		}
 		return nil
 	})
+	if err != nil {
+		return ExternalAliasResult{}, err
+	}
+	return result, nil
 }
 
 func validateExternalAliasChainTx(ctx context.Context, tx *sql.Tx, system, archiveID, uid string) error {

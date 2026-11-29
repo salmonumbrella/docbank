@@ -92,3 +92,65 @@ func TestExternalContactRetiredAliasCannotBeUnlinked(t *testing.T) {
 	require.Equal(t, http.StatusOK, res.StatusCode, body)
 	require.Equal(t, `"3"`, res.Header.Get("ETag"))
 }
+
+func TestExternalAliasReceiptRecovery(t *testing.T) {
+	t.Parallel()
+	ts, s := newTestServer(t, nil)
+	ctx := t.Context()
+	old, err := s.CreatePerson(ctx, "Old", "operator")
+	require.NoError(t, err)
+	other, err := s.CreatePerson(ctx, "Other", "operator")
+	require.NoError(t, err)
+	path := "/api/v1/people/by-id/" + old.PersonID + "/external-identities"
+	req := map[string]any{"system": "msgvault", "archive_id": "archive", "uid": "old", "uid_state": "current", "last_seen_revision": int64(7)}
+	res, body := do(t, ts, http.MethodPut, path, map[string]string{"If-Match": `"1"`}, req)
+	require.Equal(t, 200, res.StatusCode, body)
+	var flat struct {
+		PersonRevision int64 `json:"person_revision"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &flat))
+	require.Equal(t, int64(2), flat.PersonRevision)
+	require.Equal(t, `"2"`, res.Header.Get("ETag"))
+	otherPath := "/api/v1/people/by-id/" + other.PersonID + "/external-identities"
+	req["uid"] = "new"
+	res, body = do(t, ts, http.MethodPut, otherPath, map[string]string{"If-Match": `"1"`}, req)
+	require.Equal(t, 200, res.StatusCode, body)
+	req["uid_state"] = "unlinked"
+	res, body = do(t, ts, http.MethodPut, otherPath, map[string]string{"If-Match": `"2"`}, req)
+	require.Equal(t, 200, res.StatusCode, body)
+	aliases := map[string]any{"system": "msgvault", "archive_id": "archive", "surviving_uid": "new", "retired_uids": []string{"old"}}
+	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", nil, aliases)
+	require.Equal(t, 200, res.StatusCode, body)
+	var receipt struct {
+		SurvivingPersonID string `json:"surviving_person_id"`
+		RetiredLinks      []struct {
+			UID            string `json:"uid"`
+			PersonID       string `json:"person_id"`
+			PersonRevision int64  `json:"person_revision"`
+		} `json:"retired_links"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(body), &receipt))
+	require.Empty(t, receipt.SurvivingPersonID)
+	require.Len(t, receipt.RetiredLinks, 1)
+	require.Equal(t, "old", receipt.RetiredLinks[0].UID)
+	require.Equal(t, old.PersonID, receipt.RetiredLinks[0].PersonID)
+	require.Equal(t, int64(3), receipt.RetiredLinks[0].PersonRevision)
+	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", nil, aliases)
+	require.Equal(t, 200, res.StatusCode, body)
+	require.NoError(t, json.Unmarshal([]byte(body), &receipt))
+	require.Empty(t, receipt.RetiredLinks)
+	req["uid_state"] = "current"
+	res, body = do(t, ts, http.MethodPut, path, map[string]string{"If-Match": `"3"`}, req)
+	require.Equal(t, 200, res.StatusCode, body)
+	res, body = do(t, ts, http.MethodGet, "/api/v1/people/resolve-external?system=msgvault&archive_id=archive&uid=old", nil, nil)
+	require.Equal(t, 200, res.StatusCode, body)
+	var resolved api.ExternalResolution
+	require.NoError(t, json.Unmarshal([]byte(body), &resolved))
+	require.Equal(t, old.PersonID, resolved.PersonID)
+	require.Equal(t, "new", resolved.ResolvedUID)
+	res, body = do(t, ts, http.MethodPost, "/api/v1/people/external-aliases", nil, aliases)
+	require.Equal(t, 200, res.StatusCode, body)
+	require.NoError(t, json.Unmarshal([]byte(body), &receipt))
+	require.Equal(t, old.PersonID, receipt.SurvivingPersonID)
+	require.Empty(t, receipt.RetiredLinks)
+}
