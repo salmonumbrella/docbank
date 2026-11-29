@@ -156,7 +156,7 @@ func writeWatchWait(w io.Writer, result api.WatchedSourceWait, asJSON bool) erro
 	if asJSON {
 		err = writeCLIJSON(w, result)
 	} else if result.Outcome == "accepted" {
-		_, err = fmt.Fprintf(w, "%s node=%d version=%s lexical=%s\n", result.Outcome, result.NodeID, result.ContentVersionID, result.Indexing.Lexical)
+		_, err = fmt.Fprintf(w, "%s node=%d version=%s sha256=%s size=%d lexical=%s\n", result.Outcome, result.NodeID, result.ContentVersionID, result.SHA256, *result.Size, result.Indexing.Lexical)
 	} else {
 		_, err = fmt.Fprintln(w, result.Outcome)
 	}

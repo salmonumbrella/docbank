@@ -73,7 +73,11 @@ func TestWatchWaitOutputAndExitCodes(t *testing.T) {
 		t.Run(tc.outcome, func(t *testing.T) {
 			result := api.WatchedSourceWait{Outcome: tc.outcome}
 			if tc.outcome == "accepted" {
-				result.NodeID, result.ContentVersionID = 4, "synthetic-version"
+				result.NodeID, result.ContentVersionID = 4, "11111111-1111-4111-8111-111111111111"
+				result.SHA256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+				result.AcceptedSHA256, result.ExpectedSHA256 = result.SHA256, result.SHA256
+				result.Watch, result.SourceRef, result.Recorded = "notes", "empty.txt", true
+				result.Size, result.IsCurrent = new(int64(0)), new(true)
 				result.Indexing = &api.WatchedSourceIndexing{Lexical: "pending"}
 			}
 			for _, asJSON := range []bool{false, true} {
@@ -84,7 +88,7 @@ func TestWatchWaitOutputAndExitCodes(t *testing.T) {
 				if tc.outcome == "accepted" {
 					assert.Contains(t, out.String(), "pending")
 					if !asJSON {
-						assert.Equal(t, "accepted node=4 version=synthetic-version lexical=pending\n", out.String())
+						assert.Equal(t, "accepted node=4 version=11111111-1111-4111-8111-111111111111 sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 size=0 lexical=pending\n", out.String())
 					}
 				}
 			}
