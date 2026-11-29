@@ -236,10 +236,11 @@ exclude_patterns = ["*.swp"]
   `DOCBANK_MCP_HTTP_PORT` overrides TOML. Standalone
   `docbank mcp --transport http` uses only its own `--listen` flag.
 - **`[mcp.http] credential_binding`.** Names the separate inbound credential
-  used by both daemon-hosted MCP HTTP and `docbank mcp --transport http`. An
-  empty value leaves stdio available, while HTTP startup fails unless an
-  environment binding is selected. See
-  [MCP HTTP credential](#mcp-http-credential).
+  used by both daemon-hosted MCP HTTP and `docbank mcp --transport http`. The
+  binding can name an environment variable or a private key file. An empty
+  value leaves stdio available; HTTP then needs `DOCBANK_MCP_HTTP_TOKEN` or
+  `DOCBANK_MCP_HTTP_TOKEN_FILE`. See
+  [MCP HTTP credential](#mcp-http-credential) for startup outcomes.
 - **`[mcp.http] allowed_hosts`.** Additional accepted MCP HTTP authorities. See
   [MCP network access](usage/mcp.md#connect-over-a-trusted-network).
 - **`[mcp.http] public_origin`.** The client-facing HTTP or HTTPS origin for
