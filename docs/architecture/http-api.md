@@ -1865,9 +1865,11 @@ revision in a required `If-Match` and a body such as:
 {"system": "msgvault", "archive_id": "archive-a1", "uid": "urn:uuid:contact-1", "uid_state": "current", "display_name_snapshot": "Ada Example", "last_seen_revision": 7}
 ```
 
-- `uid_state: "current"` links the contact. `"unlinked"` unlinks it and ignores
+- `uid_state: "current"` links the contact. `"unlinked"` unlinks a current
+  link held by that person, otherwise `404 not_found`, and ignores
   `display_name_snapshot` and `last_seen_revision`. A caller cannot store any
-  other state.
+  other state. Retiring a person unlinks their current contacts in the same
+  transaction.
 - `display_name_snapshot` is optional, at most 200 bytes, and never used for
   matching. `last_seen_revision` optionally records the Msgvault contact
   revision the caller saw.
@@ -1882,9 +1884,10 @@ returns `person_id`, `system`, `archive_id`, `requested_uid`, `resolved_uid`,
 Unknown and unlinked UIDs return `404 not_found`.
 
 `POST /api/v1/people/external-aliases` takes `system`, `archive_id`,
-`surviving_uid`, and 1–64 `retired_uids`, and echoes the request on success. It records Msgvault's merge as stated;
-Docbank has no Msgvault connection to confirm it, so any API-key holder is
-trusted, as with other operator writes.
+`surviving_uid`, and 1–64 `retired_uids`, and echoes the request on success.
+The route records Msgvault's merge as stated; Docbank has no Msgvault
+connection to confirm it, so any API-key holder is trusted, as with other
+operator writes. No route removes an alias or restores a retired UID.
 
 ## Photo faces
 

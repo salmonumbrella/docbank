@@ -17,8 +17,9 @@ names that person in relinked_from. A UID current on another person, or
 retired by an alias, returns person_identity_conflict. --display-name is an
 optional label for reviewers; Docbank never matches on it. Output: JSON.`,
 		`  docbank people link <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 3`},
-	"unlink": {"Unlink a Msgvault contact from a person", `Withdraw the person's link. The UID stays on the person as unlinked, so
-resolve-external no longer finds it and another person can link it. Pass the
+	"unlink": {"Unlink a Msgvault contact from a person", `Withdraw the person's current link. The UID stays on the person as unlinked,
+so resolve-external no longer finds it and another person can link it. A UID
+that is not current returns not_found; retired UIDs keep forwarding. Pass the
 revision from people show. Output: JSON.`,
 		`  docbank people unlink <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 4`},
 }
@@ -80,8 +81,9 @@ Output: JSON.`, Example: `  docbank people resolve-external --archive archive-a1
 	aliases := &cobra.Command{Use: "record-aliases", Args: cobra.NoArgs, Short: "Record a Msgvault contact merge", Long: `Record that Msgvault merged contacts: each --retired UID now resolves to
 --surviving. A retired UID that was current on a person becomes retired, so
 two people linked to the merged contacts can then be combined with people
-merge. Recording links and merges no person; it only changes what
-resolve-external follows. Output: JSON.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
+merge. Record only merges Msgvault already made: aliases cannot be removed
+and retired UIDs cannot be restored. Recording links and merges no person; it
+only changes what resolve-external follows. Output: JSON.`, Example: `  docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2`, RunE: func(cmd *cobra.Command, _ []string) error {
 		c, err := daemonconn.Ensure(cmd.Context())
 		if err != nil {
 			return err

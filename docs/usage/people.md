@@ -210,7 +210,8 @@ merged person's ID returns the survivor, but editing through that ID returns
 Rename and retire commands require `--revision`, and HTTP clients send the same
 value in `If-Match`. A stale value returns `412 stale_revision`. Retirement
 removes the person from active list and search results while keeping historical
-assertions.
+assertions, and
+[unlinks their current Msgvault contacts](#unlink-and-move-a-contact).
 
 For a merge, send the survivor revision in `If-Match` and the absorbed revision
 in the request body. Both merge and split require an operation UUID. Retrying
@@ -292,16 +293,22 @@ you can pass the `ETag` straight to the next `If-Match`.
 ### Unlink and move a contact
 
 `docbank people unlink <person-id> --archive archive-a1 --uid urn:uuid:contact-1 --revision 4`
-marks the contact `unlinked` on that person. Resolving it then returns
-`404 not_found`. Unlinking through a person who does not hold the contact also
-returns `404 not_found`.
+marks a current contact `unlinked` on that person. Resolving it then returns
+`404 not_found`. Unlink accepts only a current link: a UID that is already
+unlinked, retired by an alias, or held by another person returns
+`404 not_found` and changes nothing, so a retired UID keeps resolving through
+its alias.
+
+Retiring a person unlinks all of their current contacts in the same write, and
+their retired UIDs stay retired.
 
 A contact moves to another person only after it is unlinked. Linking an
 unlinked contact to a different person moves it, advances both people's
 revisions, and names the previous person in `relinked_from`. Read that person
 again before editing it. Linking a contact that is still current on someone
 else returns `409 person_identity_conflict`, so unlink it from the wrong person
-first.
+first. Contacts released by retiring a person move the same way when you link
+them again.
 
 Linking also returns `409 person_identity_conflict` when:
 
@@ -312,8 +319,10 @@ Linking also returns `409 person_identity_conflict` when:
 ### Record Msgvault merges
 
 When Msgvault merges contacts, it keeps one vCard UID and retires the others.
-Recording an alias tells Docbank about that merge; it links no person by
-itself.
+Record only merges Msgvault has already made. Recording an alias tells Docbank
+about that merge; it links no person by itself. Docbank cannot remove an alias
+or restore a retired UID, and reconciling a later Msgvault split is separate
+work that is not available yet.
 
 ```text
 docbank people record-aliases --archive archive-a1 --surviving urn:uuid:contact-1 --retired urn:uuid:contact-2
