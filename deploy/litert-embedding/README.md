@@ -6,9 +6,12 @@ on the same machine, with no hosted provider. It runs the pinned EmbeddingGemma
 (`/docbank-embedding/v2/embeddings`) on a loopback port. It has been qualified
 on macOS arm64 only.
 
-The sample configuration leaves `min_query_similarity` unset, so Meaning search
-falls back to metadata until you set a floor you have evaluated yourself. See
-[Set a similarity floor](#set-a-similarity-floor).
+What this pinned example delivers is offline indexing: photo previews are
+embedded and stored without leaving the machine. Meaning search does not rank
+by those vectors yet. It stays on metadata fallback (`similarity_floor_unset`)
+until maintainers qualify a `min_query_similarity` floor for this model and
+runtime. The procedure ships no default floor and no score viewer, so it does
+not give you a way to calibrate a floor on your own photos.
 
 ## Pinned artifacts
 
@@ -68,9 +71,18 @@ sandbox-exec -f offline.sb .venv/bin/python server.py --config /path/to/config.t
 ```
 
 The server prints `ready` once it is listening. `offline.sb` allows inbound
-connections on `localhost:30006` and denies all other network access. If you
-change the endpoint port, change the profile too. `--state-dir` must be private
-to your user, and the server creates it with mode `0700`.
+connections on `localhost:30006` and denies all other network access.
+`--state-dir` must be private to your user, and the server creates it with mode
+`0700`.
+
+Keep the sample endpoint `http://127.0.0.1:30006` unless that port is taken. To
+use another port, change it in three places:
+
+1. The inbound rule in `offline.sb`.
+2. The profile's `endpoint`. If you also change the host, change
+   `allowed_cidrs` to match it.
+3. The profile's `descriptor_fingerprint`, set to the value the daemon prints
+   at startup.
 
 The sidecar handles one image or query per request. Queries arrive already
 formatted by Docbank (`task: search result | query: …`, from the profile's
@@ -87,18 +99,20 @@ formatted by Docbank (`task: search result | query: …`, from the profile's
 
 After consent, the daemon's background workers send each eligible photo's
 stripped preview to the sidecar and store the returned vectors. If the sidecar
-stops, Photos search falls back to metadata with `provider_unavailable`, and the
-daemon keeps running.
+stops, the daemon keeps running. With the sample configuration, which has no
+floor, Photos search keeps reporting `similarity_floor_unset`. Only once you
+have set a floor does a stopped sidecar show `provider_unavailable` instead.
 
 ## Set a similarity floor
 
 Meaning and Hybrid photo search rank by vector similarity only when the image
-profile has a floor. To enable it, add a value under the runtime table and
-restart the daemon:
+profile has a floor. If you already have a floor that was evaluated for this
+pinned model and runtime, add it under the runtime table and restart the
+daemon:
 
 ```toml
 [embedding_profiles.images.runtime]
-# Choose from your own evaluation; this file ships no value.
+# Use only an already evaluated value; this file ships none.
 min_query_similarity = <your evaluated value>
 ```
 
@@ -109,19 +123,43 @@ See [Image/text retrieval](../../docs/configuration.md#imagetext-retrieval).
 This deployment recommends no floor. The frozen synthetic calibration in
 `calibration.json` failed its separation rule on this model and runtime:
 
-- The gap between the best matching score and the highest non-matching score
-  was 0.009850, against a required 0.03.
+- For each answerable query, the run took its best-matching image's score.
+  The lowest of those scores (0.697637) was only 0.009850 above the highest
+  score of any non-matching image (0.687787). The rule requires a gap of 0.03.
 - The held-out queries were not scored, and no floor was selected.
+- The run embedded 14 drawings in 6 classes and 15 queries: 12 with a matching
+  drawing and 3 with none. It took 12.94 s on macOS arm64 CPU. This one small
+  run is not a throughput measurement.
 
 The calibration used drawings, not photographs. Unrelated photos may score
 higher than these drawings did.
 
-To re-run the calibration with this sidecar running, for example after a model
-or runtime change, run from the repository root:
+The calibration can be re-run to reproduce this pinned run. It cannot
+evaluate a different model or runtime, because the server refuses anything
+other than the pinned files.
+
+The test reads the unmodified `docbank-photos.toml` and uses the bearer token
+`synthetic-token`, so it needs its own throwaway sidecar on port 30006. Stop
+any other sidecar on that port first. From the repository root, after
+[installing](#install) into this directory:
+
+```sh
+state="$(mktemp -d)"
+DOCBANK_PHOTO_LOCAL_TOKEN=synthetic-token sandbox-exec -f deploy/litert-embedding/offline.sb \
+  deploy/litert-embedding/.venv/bin/python deploy/litert-embedding/server.py \
+  --config deploy/litert-embedding/docbank-photos.toml --profile images \
+  --model deploy/litert-embedding/model.litertlm --state-dir "$state/sidecar" &
+sidecar=$!
+```
+
+Wait until the sidecar prints `ready`, then run the test and clean up:
 
 ```sh
 DOCBANK_TEST_LITERT_CALIBRATE=1 go test -tags fts5 ./cmd/docbank -run '^TestLocalPhotoCalibration$' -v -count=1
+kill -INT "$sidecar"; wait "$sidecar"; rm -rf "$state"
 ```
+
+Never use `synthetic-token` for a real deployment.
 
 ## What has been verified
 
