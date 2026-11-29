@@ -1,0 +1,21 @@
+{
+  "platform": "macOS arm64 CPU",
+  "model_revision": "538e6574db281b4fe17993a3212f10c73bd678c6-92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0-litert020-cpu-vt70",
+  "calibration": {
+    "classes": 6,
+    "images": 14,
+    "answerable_queries": 12,
+    "absent_queries": 3,
+    "max_nonmatch": 0.687787,
+    "min_best_match": 0.697637,
+    "gap": 0.009850,
+    "required_gap": 0.03,
+    "relevant_score_range": [0.677642, 0.811044],
+    "nonmatch_score_range": [0.544848, 0.687787],
+    "vector_norm_range": [0.999999507, 1.000000577],
+    "elapsed_seconds": 12.94,
+    "passed": false
+  },
+  "holdout": "not scored: calibration did not pass",
+  "min_query_similarity": null
+}

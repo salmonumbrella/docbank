@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net/netip"
+	"os/exec"
 
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/document/providerhttp"
@@ -82,5 +83,21 @@ func TestLocalProcessOriginAndEgress(t *testing.T) {
 				t.Fatalf("got %v, want success %v", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestLocalPhotoSidecarProtocol(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("python3 unavailable")
+	}
+	version := exec.CommandContext(t.Context(), python, "-c", "import sys; sys.exit(sys.version_info < (3, 11))")
+	if err := version.Run(); err != nil {
+		t.Skip("python3 3.11 or newer unavailable")
+	}
+	command := exec.CommandContext(t.Context(), python, "-m", "unittest", "discover", "-s", "../../deploy/litert-embedding", "-p", "test_server.py")
+	output, err := command.CombinedOutput()
+	if err != nil {
+		t.Fatalf("sidecar protocol: %v\n%s", err, output)
 	}
 }

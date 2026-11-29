@@ -1,0 +1,61 @@
+[credential_bindings.photo-local]
+environment_variable = "DOCBANK_PHOTO_LOCAL_TOKEN"
+
+[embedding_profiles.images]
+activation = "optional"
+authorization_fingerprint = "5555555555555555555555555555555555555555555555555555555555555555"
+compatibility_id = "embeddinggemma2/440m-litert020/native768/v1"
+credential_binding = "credential:photo-local"
+descriptor_id = "litert.embeddinggemma2-440m"
+descriptor_fingerprint = "76b8092641ee43840d6e99cd0b11dc545a3f8c7f58edd21ca3086fd4962a7788"
+dimensions = 768
+disclosure_fingerprint = "6666666666666666666666666666666666666666666666666666666666666666"
+document_formatter = "document/v1"
+input_kind = "image"
+max_batch_items = 1
+max_input_bytes = 2097152
+max_response_bytes = 65536
+metric = "cosine"
+model = "embeddinggemma2-text-vision-440m"
+normalization = "unit_length"
+query_formatter = "query/v1"
+scalar_encoding = "float32"
+trust_boundary = "local_process"
+
+[embedding_profiles.images.model_input]
+profile = "custom/v1"
+compatibility_id = "embeddinggemma2/440m-litert020/native768/v1"
+[embedding_profiles.images.model_input.document]
+mode = "document"
+template = "{{content}}"
+[embedding_profiles.images.model_input.query]
+mode = "query"
+template = "task: search result | query: {{content}}"
+[embedding_profiles.images.runtime]
+adapter_contract = "docbank-standard-embedding-bridge/v2"
+endpoint = "http://127.0.0.1:30006"
+allowed_cidrs = ["127.0.0.1/32"]
+proxy_mode = "disabled"
+connect_timeout = "5s"
+keep_alive = "30s"
+tls_handshake_timeout = "5s"
+request_timeout = "90s"
+max_request_bytes = 3145728
+model_revision = "538e6574db281b4fe17993a3212f10c73bd678c6-92dcbea108899e5d6e30d919b0744f90d9967e80c67a4ab5503ac16d54f62eb0-litert020-cpu-vt70"
+
+[retrieval_profiles.photos]
+lexical_limit = 100
+vector_limit = 100
+[processing_profiles.photos]
+embeddings = ["images"]
+retrieval = "photos"
+attachment_policy_fingerprint = "7777777777777777777777777777777777777777777777777777777777777777"
+completeness_fingerprint = "8888888888888888888888888888888888888888888888888888888888888888"
+consent_fingerprint = "9999999999999999999999999999999999999999999999999999999999999999"
+lexical_segmenter_fingerprint = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+normalizer_fingerprint = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+sanitizer_fingerprint = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+max_document_chars = 16777216
+max_segment_runes = 4096
+max_unit_runes = 16777216
+trust_boundary = "vault"
