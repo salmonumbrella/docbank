@@ -41,17 +41,48 @@ indexed recipes use the built-in `local-text` profile with Nomic and the
 plaintext extractor. When no configured recipe moves, an existing saved built-in
 index continues adding missing content, while a moved recipe replaces that
 built-in selection for new imports. Mixed recipes keep image and other bindings
-on their configured providers. Setup moves one profile; other configured
+on their configured providers. Local setup moves one profile; other configured
 profiles still need their providers. Restarting the daemon restores the saved
 profile, including existing watches.
 
-To return to your configured providers, delete `local-text.json` beside the
-vault's `config.toml` and run `docbank daemon restart`. Any documents added or
-changed while local indexing was selected need processing under the configured
+To use a Kit embedding server instead, such as the address `kenn status`
+prints, pass its URL as printed, the model, and the vector width, without
+`--server`.
+
+Not in the latest release yet.
+
+```bash
+docbank processing local --embedding-server https://embedding.example.com/api/v1/servers/example --embedding-model gemini-embedding-2 --embedding-dimensions 3072
+```
+
+This moves every profile with active processing consent; others keep their
+providers. Text moves except Voyage contextual text. With a `gemini-embedding-2`
+model, Kit media moves, and Voyage media moves file by file: PNG, JPEG, and
+WebP images, PDFs up to six pages, and MP4 videos up to two minutes, each up to
+20 MiB. Files over 20 MiB, PDFs over six pages, and MP4s over two minutes stay
+with Voyage. The default semantic search uses the Kit binding. Semantic search
+can't reach files that stay with Voyage. A text-only model leaves
+media unchanged. The preview lists each moved profile and the providers retained
+within consented profiles, with reasons.
+If nothing can move, the command saves nothing and exits with an error.
+
+Use HTTPS for public servers. HTTP supports loopback, private, and shared
+network addresses.
+
+Setup checks the server, grants consent, rebuilds each profile, saves the choice,
+and restarts the daemon. If the check fails, the previous consent and choice stay
+unchanged. If rebuilding fails, the previous choice stays active.
+Restarts restore saved profiles; profiles added later keep their providers.
+
+To switch to local text search, delete `local-text.json` beside the vault's
+`config.toml` and restart the daemon. Then run
+`docbank processing local --server local`. To return to configured providers,
+delete the same file and restart the daemon. Any documents added or changed
+while local indexing was selected need processing under the configured
 profile.
 
 Moving a recipe processes the previewed document count before setup returns, and
-restarting resumes background indexing for the saved profile. Revoking
+restarting resumes background indexing for each saved profile. Revoking
 processing consent stops provider calls.
 
 Both `--server auto` and `--server local` use the shared per-user `kennembed`
@@ -333,11 +364,15 @@ I/O failures exit 1. Docbank never retries a write automatically. If you see an
 output or cleanup error after a reported save, inspect the named archive before
 retrying.
 
-The daemon verifies the fresh PDF before building the ZIP, and the CLI verifies
-the transferred archive, its inventory, file hashes, receipt, and reviewed text
-before publishing a single file. Client checks do not independently verify the
-source pixels. Plain rendering retains no job, attachment, or output for later
-download. A killed daemon may leave private files in its spool; see the
+The daemon verifies the fresh PDF before building the ZIP. After download, the
+CLI checks the archive, file hashes, receipt, and sanitized text. It then checks
+the masks, text, and structure of the PDF inside the staged ZIP against the
+review before saving. This local check can take up to 60 seconds per page and
+uses a 1 GiB memory ceiling for the whole CLI process. For comparison against
+the original page pixels, the CLI relies on the daemon.
+
+Plain rendering retains no job, attachment, or output for later download. A
+killed daemon may leave private files in its spool. See the
 [staging bounds](../architecture/page-images.md#native-pdf-mask-execution).
 Agents can use these CLI commands or the authenticated
 `POST /api/v1/redaction/resolve` and `/api/v1/redaction/render` routes. Browser
