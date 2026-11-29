@@ -448,3 +448,65 @@ func checkRetirePersonReleasesExternalIdentity(t *testing.T, newStore func(*test
 	require.NoError(t, err)
 	require.Equal(t, other.PersonID, resolved.PersonID)
 }
+
+func checkExternalAliasReplayPreservesPublishedHead(t *testing.T, newStore func(*testing.T) *Store) {
+	t.Helper()
+	s := newStore(t)
+	ctx := t.Context()
+	owner, err := s.CreatePerson(ctx, "Alias owner", "operator")
+	require.NoError(t, err)
+	_, err = s.LinkExternalIdentity(ctx, PersonExternalIdentity{PersonID: owner.PersonID, System: "msgvault", ArchiveID: "archive", UID: "old", UIDKind: "vcard_uid", UIDState: "current"}, owner.Revision)
+	require.NoError(t, err)
+	var initialEpoch, insertedEpoch int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&initialEpoch))
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"}))
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&insertedEpoch))
+	require.Equal(t, initialEpoch+1, insertedEpoch)
+	owner, _, err = s.PersonByID(ctx, owner.PersonID)
+	require.NoError(t, err)
+	const observed = "2020-01-01T00:00:00Z"
+	_, err = s.db.ExecContext(ctx, `UPDATE person_external_uid_aliases SET observed_at=$1 WHERE system=$2 AND archive_id=$3 AND retired_uid=$4`, observed, "msgvault", "archive", "old")
+	require.NoError(t, err)
+	version := seedDocumentPeopleEvent(t, s, "unrelated.txt", "a1", nil)
+	input, err := s.PrepareDocumentPeopleInputs(ctx, version.ID)
+	require.NoError(t, err)
+	head, err := s.PublishDocumentPeople(ctx, documentPeoplePublicationForInput(t, input))
+	require.NoError(t, err)
+	var epoch int64
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&epoch))
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "new", []string{"old"}))
+	var afterEpoch, afterRevision int64
+	var afterObserved string
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
+	require.Equal(t, epoch, afterEpoch)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT observed_at FROM person_external_uid_aliases WHERE system=$1 AND archive_id=$2 AND retired_uid=$3`, "msgvault", "archive", "old").Scan(&afterObserved))
+	require.Equal(t, observed, afterObserved)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, owner.PersonID).Scan(&afterRevision))
+	require.Equal(t, owner.Revision, afterRevision)
+	_, afterHead, err := s.DocumentPeopleForVersion(ctx, version.ID)
+	require.NoError(t, err)
+	require.Equal(t, head, afterHead)
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "other", []string{"old"}))
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
+	require.Equal(t, epoch+1, afterEpoch)
+	var destination string
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT surviving_uid,observed_at FROM person_external_uid_aliases WHERE system=$1 AND archive_id=$2 AND retired_uid=$3`, "msgvault", "archive", "old").Scan(&destination, &afterObserved))
+	require.Equal(t, "other", destination)
+	require.NotEqual(t, observed, afterObserved)
+	retargetObserved := afterObserved
+	_, _, err = s.DocumentPeopleForVersion(ctx, version.ID)
+	require.ErrorIs(t, err, ErrNotFound)
+	// Imported legacy state may contain a current identity alongside an existing alias.
+	_, err = s.db.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='current' WHERE person_id=$1 AND uid=$2`, owner.PersonID, "old")
+	require.NoError(t, err)
+	require.NoError(t, s.RecordExternalUIDAliases(ctx, "msgvault", "archive", "other", []string{"old"}))
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT binding_epoch FROM document_people_state WHERE singleton=1`).Scan(&afterEpoch))
+	require.Equal(t, epoch+2, afterEpoch)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT revision FROM persons WHERE person_id=$1`, owner.PersonID).Scan(&afterRevision))
+	require.Equal(t, owner.Revision+1, afterRevision)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT observed_at FROM person_external_uid_aliases WHERE system=$1 AND archive_id=$2 AND retired_uid=$3`, "msgvault", "archive", "old").Scan(&afterObserved))
+	require.Equal(t, retargetObserved, afterObserved)
+	var state string
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT uid_state FROM person_external_identities WHERE person_id=$1 AND uid=$2`, owner.PersonID, "old").Scan(&state))
+	require.Equal(t, "retired", state)
+}

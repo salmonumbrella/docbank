@@ -199,29 +199,45 @@ func (s *Store) RecordExternalUIDAliases(ctx context.Context, system, archiveID,
 	}
 	return s.withLogicalTx(ctx, func(tx *sql.Tx) error {
 		now := nowRFC3339()
+		changed := false
 		for _, retired := range retiredUIDs {
 			if !validExternalTuple(system, archiveID, retired) || retired == survivingUID {
 				return ErrInvalidPerson
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO person_external_uid_aliases(system,archive_id,retired_uid,surviving_uid,observed_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(system,archive_id,retired_uid) DO UPDATE SET surviving_uid=excluded.surviving_uid,observed_at=excluded.observed_at`, system, archiveID, retired, survivingUID, now); err != nil {
+			aliasResult, err := tx.ExecContext(ctx, `INSERT INTO person_external_uid_aliases(system,archive_id,retired_uid,surviving_uid,observed_at) VALUES($1,$2,$3,$4,$5) ON CONFLICT(system,archive_id,retired_uid) DO UPDATE SET surviving_uid=excluded.surviving_uid,observed_at=excluded.observed_at WHERE person_external_uid_aliases.surviving_uid<>excluded.surviving_uid`, system, archiveID, retired, survivingUID, now)
+			if err != nil {
 				return err
 			}
+			aliasCount, err := aliasResult.RowsAffected()
+			if err != nil {
+				return err
+			}
+			changed = changed || aliasCount != 0
 			// An alias and its current identity must transition together so readers
 			// never see an active key whose resolution points somewhere else.
 			if _, err := tx.ExecContext(ctx, `UPDATE persons SET revision=revision+1,updated_at=$1 WHERE person_id=(
 				SELECT person_id FROM person_external_identities WHERE system=$2 AND archive_id=$3 AND uid=$4 AND uid_state='current')`, now, system, archiveID, retired); err != nil {
 				return err
 			}
-			if _, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='retired',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4 AND uid_state='current'`, now, system, archiveID, retired); err != nil {
+			identityResult, err := tx.ExecContext(ctx, `UPDATE person_external_identities SET uid_state='retired',updated_at=$1 WHERE system=$2 AND archive_id=$3 AND uid=$4 AND uid_state='current'`, now, system, archiveID, retired)
+			if err != nil {
 				return err
 			}
+			identityCount, err := identityResult.RowsAffected()
+			if err != nil {
+				return err
+			}
+			changed = changed || identityCount != 0
 		}
 		for _, retired := range retiredUIDs {
 			if err := validateExternalAliasChainTx(ctx, tx, system, archiveID, retired); err != nil {
 				return err
 			}
 		}
-		return advancePersonBindingEpochTx(ctx, tx)
+		if changed {
+			return advancePersonBindingEpochTx(ctx, tx)
+		}
+		return nil
 	})
 }
 
