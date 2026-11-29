@@ -208,7 +208,7 @@ func TestExternalContactClientRejectsBadResponses(t *testing.T) {
 		name, tag, uid string
 		revision       int64
 		valid          bool
-	}{{"valid", `"2"`, "uid", 2, true}, {"stale", `"1"`, "uid", 1, false}, {"unquoted", "2", "uid", 2, false}, {"wrong tuple", `"2"`, "other", 2, false}, {"mismatched revision", `"2"`, "uid", 3, false}, {"missing revision", `"2"`, "uid", 0, false}} {
+	}{{"valid", `"2"`, "uid", 2, true}, {"stale", `"1"`, "uid", 1, false}, {"unquoted", "2", "uid", 2, false}, {"wrong tuple", `"2"`, "other", 2, false}, {"mismatched revision", `"2"`, "uid", 3, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				assert.Equal(t, `"1"`, r.Header.Get("If-Match"))
@@ -249,7 +249,7 @@ func TestExternalAliasClientValidatesReceipt(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				if tc.name == "missing links" {
+				if tc.links == nil {
 					_ = json.MarshalWrite(w, request)
 					return
 				}

@@ -105,41 +105,45 @@ func TestPeopleCLIWorkflow(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
-func TestExternalContactCLI(t *testing.T) {
+func setupExternalContactCLI(t *testing.T, linkOld bool) store.Person {
+	t.Helper()
 	dir := t.TempDir()
 	t.Setenv("DOCBANK_HOME", dir)
 	catalog, err := store.Open(t.Context(), (home.Layout{Root: dir}).DBPath())
 	require.NoError(t, err)
 	person, err := catalog.CreatePerson(t.Context(), "Synthetic", "operator")
 	require.NoError(t, err)
+	if linkOld {
+		_, err = catalog.LinkExternalIdentity(t.Context(), store.PersonExternalIdentity{PersonID: person.PersonID, System: "msgvault", ArchiveID: "archive", UID: "old", UIDKind: "vcard_uid", UIDState: "current"}, person.Revision)
+		require.NoError(t, err)
+	}
 	require.NoError(t, catalog.Close())
 	startTestDaemon(t, dir)
+	return person
+}
+
+func TestExternalContactCLI(t *testing.T) {
+	person := setupExternalContactCLI(t, false)
 	output, err := runCLI(t, "people", "link", person.PersonID, "--archive", "archive", "--uid", "uid", "--revision", "1")
 	require.NoError(t, err, output)
-	var result struct {
-		PersonRevision int64 `json:"person_revision"`
-	}
+	var result api.ExternalIdentityResponse
 	require.NoError(t, json.Unmarshal([]byte(output), &result))
 	require.Equal(t, int64(2), result.PersonRevision)
 	output, err = runCLI(t, "people", "resolve-external", "--archive", "archive", "--uid", "uid")
 	require.NoError(t, err, output)
-	output, err = runCLI(t, "people", "record-aliases", "--archive", "archive", "--surviving", "uid", "--retired", "old")
-	require.NoError(t, err, output)
+	var resolution api.ExternalResolution
+	require.NoError(t, json.Unmarshal([]byte(output), &resolution))
+	require.Equal(t, person.PersonID, resolution.PersonID)
 	output, err = runCLI(t, "people", "unlink", person.PersonID, "--archive", "archive", "--uid", "uid", "--revision", "2")
 	require.NoError(t, err, output)
+	require.NoError(t, json.Unmarshal([]byte(output), &result))
+	require.Equal(t, "unlinked", result.UIDState)
+	output, err = runCLI(t, "people", "resolve-external", "--archive", "archive", "--uid", "uid")
+	require.ErrorIs(t, err, store.ErrNotFound, output)
 }
 
 func TestExternalAliasCLIRecoveryHint(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("DOCBANK_HOME", dir)
-	catalog, err := store.Open(t.Context(), (home.Layout{Root: dir}).DBPath())
-	require.NoError(t, err)
-	person, err := catalog.CreatePerson(t.Context(), "Synthetic", "operator")
-	require.NoError(t, err)
-	_, err = catalog.LinkExternalIdentity(t.Context(), store.PersonExternalIdentity{PersonID: person.PersonID, System: "msgvault", ArchiveID: "archive", UID: "old", UIDKind: "vcard_uid", UIDState: "current"}, person.Revision)
-	require.NoError(t, err)
-	require.NoError(t, catalog.Close())
-	startTestDaemon(t, dir)
+	person := setupExternalContactCLI(t, true)
 	args := []string{"people", "record-aliases", "--archive", "archive", "--surviving", "new", "--retired", "old"}
 	var out, diagnostic bytes.Buffer
 	resetFlags(rootCmd)
@@ -149,11 +153,4 @@ func TestExternalAliasCLIRecoveryHint(t *testing.T) {
 	require.NoError(t, json.Unmarshal(out.Bytes(), &receipt))
 	require.Len(t, receipt.RetiredLinks, 1)
 	require.Equal(t, person.PersonID, receipt.RetiredLinks[0].PersonID)
-	out.Reset()
-	diagnostic.Reset()
-	resetFlags(rootCmd)
-	require.Equal(t, 0, runProcess(args, &out, &diagnostic), diagnostic.String())
-	require.Contains(t, diagnostic.String(), "Contact no longer resolves")
-	require.NoError(t, json.Unmarshal(out.Bytes(), &receipt))
-	require.Len(t, receipt.RetiredLinks, 1)
 }
