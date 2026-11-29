@@ -163,6 +163,9 @@ func normalizeProfile(profile Profile) (Profile, document.EmbeddingDescriptor, e
 	if profile.SecretBinding == "" && profile.Descriptor.TrustBoundary != document.EmbeddingTrustOperatorNetwork {
 		return Profile{}, document.EmbeddingDescriptor{}, errors.New("embedding bridge: anonymous access is operator-network only")
 	}
+	if profile.Descriptor.TrustBoundary == document.EmbeddingTrustLocalProcess && protocolForDescriptor(profile.Descriptor) != imageProtocol {
+		return Profile{}, document.EmbeddingDescriptor{}, errors.New("embedding bridge: local process requires the image bridge")
+	}
 	origin, err := normalizeOrigin(profile.Origin, profile.Descriptor.TrustBoundary)
 	if err != nil {
 		return Profile{}, document.EmbeddingDescriptor{}, err
@@ -184,6 +187,13 @@ func normalizeProfile(profile Profile) (Profile, document.EmbeddingDescriptor, e
 }
 
 func normalizeOrigin(raw string, trust document.EmbeddingTrustBoundary) (string, error) {
+	if trust == document.EmbeddingTrustLocalProcess {
+		origin, _, ok := document.LiteralLoopbackOrigin(raw)
+		if !ok {
+			return "", errors.New("embedding bridge: local process requires a literal loopback HTTP origin")
+		}
+		return origin, nil
+	}
 	parsed, err := url.Parse(raw)
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Opaque != "" ||
 		parsed.ForceQuery || parsed.Fragment != "" || (parsed.Path != "" && parsed.Path != "/") {
@@ -249,6 +259,10 @@ func normalizeEgress(profile *Profile) error {
 	if parsed.Scheme != policy.Scheme || !strings.EqualFold(parsed.Hostname(), policy.Host) ||
 		port != strconv.FormatUint(uint64(policy.Port), 10) {
 		return errors.New("embedding bridge: origin and egress authority differ")
+	}
+	if profile.Descriptor.TrustBoundary == document.EmbeddingTrustLocalProcess &&
+		(!document.LoopbackEgressMatches(profile.Origin, policy.AllowedCIDRs) || policy.ProxyMode != providerhttp.ProxyDisabled || len(policy.TLS.SPKISHA256) != 0) {
+		return errors.New("embedding bridge: local process requires exact loopback egress")
 	}
 	policy.Host = strings.ToLower(policy.Host)
 	for index := range policy.AllowedCIDRs {

@@ -1486,6 +1486,16 @@ func validateEmbeddingProfileConfig(profile EmbeddingProfileConfig, prefix strin
 		}
 		switch runtime.AdapterContract {
 		case "docbank-standard-embedding-bridge/v2":
+			if profile.TrustBoundary == string(document.EmbeddingTrustLocalProcess) {
+				prefixes := make([]netip.Prefix, 0, len(runtime.AllowedCIDRs))
+				for _, value := range runtime.AllowedCIDRs {
+					prefix, _ := netip.ParsePrefix(value)
+					prefixes = append(prefixes, prefix)
+				}
+				if !document.LoopbackEgressMatches(runtime.Endpoint, prefixes) || len(runtime.SPKISHA256) != 0 {
+					return fmt.Errorf("%s local process requires exact loopback egress", prefix)
+				}
+			}
 			if runtime.CapabilityManifest != "" || runtime.ProviderRevisionHeader != "" || (parsed.Path != "" && parsed.Path != "/") {
 				return fmt.Errorf("%s bridge runtime authority is invalid", prefix)
 			}

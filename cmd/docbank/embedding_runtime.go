@@ -176,7 +176,7 @@ func configureEmbeddingRuntimeBundle(cfg config.Config) (embeddingRuntimeBundle,
 		}
 		if descriptor.Fingerprint != configured.DescriptorFingerprint ||
 			descriptor.ID != configured.DescriptorID || descriptor.ModelRevision != configured.Runtime.ModelRevision {
-			return embeddingRuntimeBundle{}, fmt.Errorf("configuring embedding runtime %q: descriptor differs from portable binding", name)
+			return embeddingRuntimeBundle{}, fmt.Errorf("configuring embedding runtime %q: descriptor differs from portable binding; expected descriptor_fingerprint = %q", name, descriptor.Fingerprint)
 		}
 		// Every profile is validated above, including its complete provider policy.
 		// Chunking and activation may differ without requiring another provider.

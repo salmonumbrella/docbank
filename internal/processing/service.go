@@ -517,7 +517,7 @@ func NewService(ctx context.Context, config ServiceConfig) (*Service, error) {
 				TrustBoundary:                  profile.RetentionDisclosure.TrustBoundary}}
 		if supplied.RerankingProvider != nil {
 			configured.rerankingDisclosure, err = canonicalRuntimeDisclosure(
-				supplied.RerankingDisclosure, string(document.RenditionTrustHostedProvider))
+				supplied.RerankingDisclosure, string(document.RenditionTrustHostedProvider), false)
 			if err != nil {
 				return nil, fmt.Errorf("processing profile %q reranking disclosure: %w", name, err)
 			}
@@ -2851,7 +2851,7 @@ func renditionRuntimeDisclosure(supplied RuntimeDisclosure, binding document.Ren
 	value.MetadataClasses = metadata
 	value.RetainedArtifactRoles = roles
 	value.VectorSpace = ""
-	return canonicalRuntimeDisclosure(value, string(descriptor.TrustBoundary))
+	return canonicalRuntimeDisclosure(value, string(descriptor.TrustBoundary), false)
 }
 
 func embeddingRuntimeDisclosure(supplied RuntimeDisclosure, binding document.EmbeddingBindingV1,
@@ -2879,10 +2879,10 @@ func embeddingRuntimeDisclosure(supplied RuntimeDisclosure, binding document.Emb
 	default:
 		value.MetadataClasses = []string{"chunk_key", "content_derived_heading_path"}
 	}
-	return canonicalRuntimeDisclosure(value, string(descriptor.TrustBoundary))
+	return canonicalRuntimeDisclosure(value, string(descriptor.TrustBoundary), binding.InputKind == document.EmbeddingInputImage)
 }
 
-func canonicalRuntimeDisclosure(value RuntimeDisclosure, trustBoundary string) (RuntimeDisclosure, error) {
+func canonicalRuntimeDisclosure(value RuntimeDisclosure, trustBoundary string, allowLoopback bool) (RuntimeDisclosure, error) {
 	for name, field := range map[string]string{
 		"immediate processor": value.ImmediateProcessor,
 		"ultimate processor":  value.UltimateProcessor,
@@ -2898,7 +2898,7 @@ func canonicalRuntimeDisclosure(value RuntimeDisclosure, trustBoundary string) (
 	if value.ImmediateProcessor == "" || value.UltimateProcessor == "" || value.Deployment == "" {
 		return RuntimeDisclosure{}, errors.New("processor and deployment identities are required")
 	}
-	endpoint, err := canonicalDisclosureEndpoint(value.Endpoint, trustBoundary)
+	endpoint, err := canonicalDisclosureEndpoint(value.Endpoint, trustBoundary, allowLoopback)
 	if err != nil {
 		return RuntimeDisclosure{}, err
 	}
@@ -2914,13 +2914,18 @@ func canonicalRuntimeDisclosure(value RuntimeDisclosure, trustBoundary string) (
 	return value, nil
 }
 
-func canonicalDisclosureEndpoint(raw, trustBoundary string) (string, error) {
+func canonicalDisclosureEndpoint(raw, trustBoundary string, allowLoopback bool) (string, error) {
 	if raw == "managed://kit-embed/auto" || raw == "managed://kit-embed/local" {
 		return raw, nil
 	}
 	local := trustBoundary == string(document.RenditionTrustLocalProcess) ||
 		trustBoundary == string(document.EmbeddingTrustLocalProcess)
 	if local {
+		if allowLoopback {
+			if origin, _, ok := document.LiteralLoopbackOrigin(raw); ok {
+				return origin, nil
+			}
+		}
 		if raw == "" || raw == "in-process" {
 			return "in-process", nil
 		}

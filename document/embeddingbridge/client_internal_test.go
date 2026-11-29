@@ -3,6 +3,10 @@ package embeddingbridge
 import (
 	"bytes"
 	"context"
+	"net/netip"
+
+	"go.kenn.io/docbank/document"
+	"go.kenn.io/docbank/document/providerhttp"
 	"strings"
 	"testing"
 
@@ -53,3 +57,30 @@ func TestCopyAuthorizedFileAllowsIntermittentEmptyReads(t *testing.T) {
 type uploadReadFunc func([]byte) (int, error)
 
 func (read uploadReadFunc) Read(value []byte) (int, error) { return read(value) }
+
+func TestLocalProcessOriginAndEgress(t *testing.T) {
+	for _, tc := range []struct {
+		origin, host, cidr string
+		want               bool
+	}{
+		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.1/32", true},
+		{"http://localhost:30006", "localhost", "127.0.0.1/32", false},
+		{"http://127.0.0.1:30006", "127.0.0.1", "127.0.0.0/8", false},
+		{"http://10.0.0.1:30006", "10.0.0.1", "10.0.0.1/32", false},
+	} {
+		t.Run(tc.origin+tc.cidr, func(t *testing.T) {
+			origin, err := normalizeOrigin(tc.origin, document.EmbeddingTrustLocalProcess)
+			if err != nil {
+				if tc.want {
+					t.Fatal(err)
+				}
+				return
+			}
+			profile := Profile{Origin: origin, Descriptor: document.EmbeddingDescriptor{TrustBoundary: document.EmbeddingTrustLocalProcess}, EgressPolicy: providerhttp.EgressPolicy{Scheme: "http", Host: tc.host, Port: 30006, AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix(tc.cidr)}, ProxyMode: providerhttp.ProxyDisabled}}
+			err = normalizeEgress(&profile)
+			if (err == nil) != tc.want {
+				t.Fatalf("got %v, want success %v", err, tc.want)
+			}
+		})
+	}
+}
