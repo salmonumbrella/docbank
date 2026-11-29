@@ -337,7 +337,8 @@ func TestOKFRetainedProvenance(t *testing.T) {
 	raw, err = json.Marshal(fields)
 	require.NoError(t, err)
 	var decoded document.RenditionReceipt
-	require.True(t, decodeOKFReceipt(raw, &decoded))
+	require.NoError(t, json.Unmarshal(raw, &decoded))
+	require.Equal(t, receipt, decoded)
 	_, valid = okfGeneratedProof(decoded, snapshot, profile, build)
 	require.True(t, valid)
 	build.ProviderReceipt = raw

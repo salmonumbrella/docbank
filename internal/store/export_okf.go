@@ -229,7 +229,7 @@ func generatedEqual(a, b *bundle.OKFGenerated) bool {
 
 func okfGenerated(ctx context.Context, q metadataQuerier, build RenditionBuildRecord, profileID, source string) (bundle.OKFGenerated, bool, error) {
 	var receipt document.RenditionReceipt
-	if !decodeOKFReceipt(build.ProviderReceipt, &receipt) {
+	if json.Unmarshal(build.ProviderReceipt, &receipt) != nil {
 		return bundle.OKFGenerated{}, false, nil
 	}
 	if receipt.SourceSHA256 != "" && receipt.SourceSHA256 != source {
@@ -246,8 +246,8 @@ func okfGenerated(ctx context.Context, q metadataQuerier, build RenditionBuildRe
 	if !raw.Valid {
 		return bundle.OKFGenerated{}, false, nil
 	}
-	snapshot, valid := parseOKFSnapshot(raw.String)
-	if !valid {
+	snapshot, err := document.ParseRenditionExecutionSnapshotV1([]byte(raw.String))
+	if err != nil {
 		return bundle.OKFGenerated{}, false, nil
 	}
 	profileRecord, err := loadProcessingProfile(ctx, q, profileID)
@@ -265,13 +265,6 @@ func okfGenerated(ctx context.Context, q metadataQuerier, build RenditionBuildRe
 	return generated, valid, nil
 }
 
-func decodeOKFReceipt(raw []byte, receipt *document.RenditionReceipt) bool {
-	return json.Unmarshal(raw, receipt) == nil
-}
-func parseOKFSnapshot(raw string) (document.RenditionExecutionSnapshotV1, bool) {
-	snapshot, err := document.ParseRenditionExecutionSnapshotV1([]byte(raw))
-	return snapshot, err == nil
-}
 func okfGeneratedProof(receipt document.RenditionReceipt, snapshot document.RenditionExecutionSnapshotV1, profileRecord ProcessingProfileRecord, build RenditionBuildRecord) (bundle.OKFGenerated, bool) {
 	var profile document.ProcessingProfileV1
 	if json.Unmarshal(profileRecord.CanonicalProfile, &profile, json.RejectUnknownMembers(true)) != nil || document.ValidateRenditionExecutionProfileV1(snapshot.Identity, profile) != nil || build.RenditionRequestFingerprint != profileRecord.RenditionRequestFingerprint {
