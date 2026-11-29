@@ -660,9 +660,9 @@ them, so it does not have to poll search or version lists.
 | Outcome | Exit | Meaning | Next step |
 |---------|------|---------|-----------|
 | `accepted` | `0` | The watch's latest accepted bytes for this file match the hash | Cite `node_id` and `content_version_id` |
-| `source_missing` | `3` | The watcher saw the file disappear, or its archived document is in trash | Check the file or restore the document |
+| `source_missing` | `3` | The watcher recorded the file as gone during the wait, or its archived document is in trash | Check the file or restore the document |
 | `source_changed` | `4` | During the wait, the watch accepted different bytes for this file, shown in `accepted_sha256` | Hash the file again and wait for the new hash |
-| `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path | Check `docbank watch list` and the `watch:<name>` job, then retry |
+| `timeout` | `5` | Nothing matched before the deadline; `recorded` says whether the watch has ever accepted this path, and `absent_since` shows an absence recorded before the call | Check the file, `docbank watch list`, and the `watch:<name>` job, then retry |
 
 The wait lasts at most `--timeout`, a whole number of seconds from `0s` to
 `50s`, and defaults to `30s`. `0s` checks once without waiting. If the watch
@@ -674,10 +674,16 @@ writes it still produces `accepted` when the final bytes match.
 `source_changed` means the accepted hash moved during this call and does not
 match at the deadline. If the watch had already accepted other bytes before
 you called and nothing changes, the result is `timeout`, with those bytes in
-`accepted_sha256`. A disappearance the watcher records during the wait ends it
-at once with `source_missing`. An older absence record does not end the wait
-early, so a re-created file can still be accepted, but it produces
-`source_missing` if it is still present at the deadline.
+`accepted_sha256`.
+
+A disappearance the watcher records during the wait, or a document moved to
+trash, ends the wait at once with `source_missing`. An absence the watcher
+recorded before your call may be stale, because the file may have been
+re-created since. It does not end the wait, but it does block `accepted`: even
+matching bytes are not accepted while the absence stands. If the watcher sees
+the file again and clears the record, the wait can still end in `accepted`.
+Otherwise it ends at the deadline in `timeout`, or `source_changed` if the
+accepted hash moved, with the old record in `absent_since`.
 
 #### What an accepted receipt identifies
 
@@ -710,11 +716,17 @@ file after your last write and wait for those bytes.
 
 `accepted` means Docbank stored the bytes, not that search can find them yet.
 The `indexing.lexical` field reports keyword-search readiness for the receipt's
-version, and human output shows it as `lexical=`:
+exact version, and human output shows it as `lexical=`. Docbank reports `ready`
+only from evidence recorded for that version:
 
-- `pending`: text extraction or indexing has not finished.
-- `ready`: lexical search covers this version.
-- `no_text`: Docbank found no searchable text in this version.
+- `ready`: lexical search serves searchable text for this version. When a
+  processing profile's lexical index is active, that means a published
+  rendition in the serving index; otherwise, nonempty extracted text.
+- `pending`: no such evidence yet, and text extraction is still queued for
+  this version's bytes.
+- `no_text`: no such evidence and no queued extraction, for example when the
+  format has no searchable text, extraction found none, or the serving index
+  has no rendition for this version.
 - `not_current`: the version is not the document's selected version, so its
   readiness is not reported.
 

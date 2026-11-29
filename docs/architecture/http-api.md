@@ -1675,7 +1675,7 @@ never touches the source folder or changes the vault.
 
 - `source_ref` is the file's canonical slash path relative to the watch's
   `source` folder: valid UTF-8, not empty, `.`, absolute, or above the folder,
-  with no backslash, `.` or `..` segment, or repeated or trailing slash.
+  with no `.` or `..` segment and no repeated or trailing slash.
 - `sha256` is 64 lowercase hex characters.
 - `timeout_seconds` ranges from 0 to 50 and defaults to 30, so the wait ends
   before the daemon's 60-second request limit. `0` checks once.
@@ -1685,16 +1685,19 @@ An unknown watch returns `404 watch_not_found`, and an invalid parameter returns
 is decided, the deadline passes, or the client disconnects, and returns `200`
 with one of four values in `outcome`:
 
-- `accepted` returns as soon as the watch's latest accepted hash for this source
-  equals `sha256` and a retained version of the watch's document holds those
-  bytes, including when that happened before the request.
 - `source_missing` returns at once when the document is in trash or the watcher
-  records the source as absent during the request. An absence recorded before
-  the request is reported only at the deadline.
+  records the source as absent during the request.
+- `accepted` returns as soon as the watch's latest accepted hash for this source
+  equals `sha256`, a retained version of the watch's document holds those bytes,
+  and no absence is recorded for the source. This includes acceptance before
+  the request.
+- An absence recorded before the request may be stale. It does not end the
+  wait, but it blocks `accepted` until the watcher clears it.
 - `source_changed` is reported at the deadline when the accepted hash changed
   during the request and differs from `sha256`.
-- `timeout` is reported at the deadline otherwise, including when the watch
-  accepted `sha256` but no retained version holds those bytes any more.
+- `timeout` is reported at the deadline otherwise, including while an earlier
+  absence stands or when no retained version holds the accepted bytes any
+  more.
 
 Every response echoes `watch`, `source_ref`, and `expected_sha256` and includes
 `recorded`, which is false when the watch has never accepted this source.
@@ -1704,9 +1707,14 @@ response adds `node_id`, `content_version_id`, `sha256`, `size`, `is_current`,
 and `indexing.lexical`. The version is the document's selected version when it
 holds those bytes, otherwise the newest retained version that does; it
 identifies bytes, not a particular write. `is_current` and `indexing` are
-separate from acceptance: `indexing.lexical` is `pending`, `ready`, `no_text`,
-or `not_current` for a version that is not selected. Semantic readiness is not
-reported. On other outcomes, `size` is `0` and `is_current` is `false`.
+separate from acceptance. `indexing.lexical` is `not_current` for a version
+that is not selected. For the selected version it is `ready` only with
+exact-version evidence: a published rendition with searchable text in the
+active serving lexical generation, or, when no serving generation exists,
+nonempty extracted text for a searchable version. Without that evidence it is
+`pending` while extraction of its bytes is queued for a searchable version, else
+`no_text`.
+Semantic readiness is not reported. On other outcomes, `size` is `0` and `is_current` is `false`.
 
 ### Path resolution: a query parameter, not a URL segment
 
