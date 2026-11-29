@@ -198,7 +198,7 @@ These results are from macOS arm64 CPU, using the pinned model and runtime:
 To reproduce the daemon scenario, run this from the repository root:
 
 ```sh
-go test -tags fts5 ./cmd/docbank -run '^TestLocalPhotoSyntheticDaemon$' -v -count=1
+go test -tags fts5 ./cmd/docbank -run '^TestLocalPhotoColdImport$' -v -count=1
 ```
 
 Set these first:
