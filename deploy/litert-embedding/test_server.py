@@ -111,6 +111,19 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual(self.engine.calls, ["task: search result | query: red apple"])
         self.assertEqual(len(json.loads(data)["vectors"][0]["values"]), 768)
 
+    def test_rendered_unicode_query_budget(self):
+        query = "task: search result | query: " + "猫" * 8192
+        status, _ = self.request(text=query, alter=lambda _: None)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.engine.calls, [query])
+        limit = "x" * 4096 + "😀" * 8192
+        status, _ = self.request(text=limit, alter=lambda _: None)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.engine.calls, [query, limit])
+        status, _ = self.request(text="x" * (36 * 1024 + 1), alter=lambda _: None)
+        self.assertEqual(status, 413)
+        self.assertEqual(self.engine.calls, [query, limit])
+
     def test_idle_peer_does_not_block_valid_request(self):
         idle = socket.create_connection(self.http.server_address, timeout=5)
         self.addCleanup(idle.close)

@@ -20,18 +20,8 @@ import (
 	"go.kenn.io/docbank/internal/store"
 )
 
-func TestLocalPhotoSyntheticDaemon(t *testing.T) {
-	if os.Getenv("DOCBANK_TEST_LITERT_LIVE") != "1" {
-		t.Skip("requires pinned local sidecar")
-	}
-	root := t.TempDir()
-	data, err := os.ReadFile("../../deploy/litert-embedding/docbank-photos.toml")
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
-	t.Setenv("DOCBANK_HOME", root)
-	t.Setenv("DOCBANK_API_KEY", "synthetic-daemon-key")
-	t.Setenv("DOCBANK_API_PORT", "0")
-	t.Setenv("DOCBANK_PHOTO_LOCAL_TOKEN", "synthetic-token")
+func startLocalPhotoSidecar(t *testing.T) func() {
+	t.Helper()
 	var stopSidecar func()
 	if os.Getenv("DOCBANK_TEST_LITERT_OWN") == "1" {
 		gate, python, model := os.Getenv("DOCBANK_TEST_LITERT_GATE"), os.Getenv("DOCBANK_TEST_LITERT_PYTHON"), os.Getenv("DOCBANK_TEST_LITERT_MODEL")
@@ -58,6 +48,22 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 		require.NoError(t, scanner.Err())
 		require.True(t, ready, "sidecar failed before readiness: %s", stderr.String())
 	}
+	return stopSidecar
+}
+
+func TestLocalPhotoSyntheticDaemon(t *testing.T) {
+	if os.Getenv("DOCBANK_TEST_LITERT_LIVE") != "1" {
+		t.Skip("requires pinned local sidecar")
+	}
+	root := t.TempDir()
+	data, err := os.ReadFile("../../deploy/litert-embedding/docbank-photos.toml")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
+	t.Setenv("DOCBANK_HOME", root)
+	t.Setenv("DOCBANK_API_KEY", "synthetic-daemon-key")
+	t.Setenv("DOCBANK_API_PORT", "0")
+	t.Setenv("DOCBANK_PHOTO_LOCAL_TOKEN", "synthetic-token")
+	stopSidecar := startLocalPhotoSidecar(t)
 	stop := startServe(t)
 	rec := waitForDaemon(t, root)
 	source := filepath.Join(t.TempDir(), "synthetic-apple.jpg")
@@ -160,4 +166,88 @@ func TestLocalPhotoSyntheticDaemon(t *testing.T) {
 		waitForDaemon(t, root)
 	}
 	stop()
+}
+
+func TestLocalPhotoColdImport(t *testing.T) {
+	if os.Getenv("DOCBANK_TEST_LITERT_LIVE") != "1" {
+		t.Skip("requires pinned local sidecar")
+	}
+	root := t.TempDir()
+	data, err := os.ReadFile("../../deploy/litert-embedding/docbank-photos.toml")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), data, 0600))
+	t.Setenv("DOCBANK_HOME", root)
+	t.Setenv("DOCBANK_API_KEY", "synthetic-daemon-key")
+	t.Setenv("DOCBANK_API_PORT", "0")
+	t.Setenv("DOCBANK_PHOTO_LOCAL_TOKEN", "synthetic-token")
+	startLocalPhotoSidecar(t)
+	stop := startServe(t)
+	rec := waitForDaemon(t, root)
+	dir := t.TempDir()
+	names := []string{"apple.jpg", "car.jpg", "tree.jpg"}
+	for i, name := range names {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), photoDrawing(i, 0), 0600))
+	}
+	output, err := runCLI(t, "photos", "import", dir, "/", "--json")
+	require.NoError(t, err, output)
+	var operation api.StorageOperation
+	require.NoError(t, json.Unmarshal([]byte(output), &operation))
+	// The test supervisor drives parked workers deterministically; operators
+	// leave the daemon running while import and preview work completes.
+	wakeDaemon(t)
+	settleDaemon(t)
+	output, err = runCLI(t, "jobs", "show", operation.ID, "--json")
+	require.NoError(t, err, output)
+	require.NoError(t, json.Unmarshal([]byte(output), &operation))
+	require.Equal(t, "completed", operation.State)
+	require.NotNil(t, operation.Receipt)
+	ready := false
+	for range 10 {
+		req, e := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://"+rec.Address+"/api/v1/photos/assets/query", strings.NewReader(`{"query":{"mode":"lexical","text":""},"page_size":10}`))
+		require.NoError(t, e)
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Api-Key", "synthetic-daemon-key")
+		response, e := http.DefaultClient.Do(req)
+		require.NoError(t, e)
+		raw, e := io.ReadAll(response.Body)
+		require.NoError(t, e)
+		require.NoError(t, response.Body.Close())
+		require.Equal(t, http.StatusOK, response.StatusCode, string(raw))
+		var page api.PhotoBrowsePage
+		require.NoError(t, json.Unmarshal(raw, &page))
+		ready = len(page.Items) == 3
+		for _, row := range page.Items {
+			ready = ready && row.Previews.Grid.State == "ready"
+		}
+		if ready {
+			break
+		}
+		wakeDaemon(t)
+		settleDaemon(t)
+	}
+	require.True(t, ready, "grid previews must be ready before reviewed builds")
+	for _, name := range names {
+		output, err = runCLI(t, "processing", "plan", "/"+name, "--profile", "photos", "--json")
+		require.NoError(t, err, output)
+		var plan api.ProcessingPlan
+		require.NoError(t, json.Unmarshal([]byte(output), &plan))
+		require.Empty(t, plan.RenditionIneligibleReason)
+		output, err = runCLI(t, "processing", "build", "/"+name, "--profile", "photos", "--plan-fingerprint", plan.Fingerprint, "--consent", "--json")
+		require.NoError(t, err, output)
+	}
+	wakeDaemon(t)
+	settleDaemon(t)
+	stop()
+	catalog, err := store.Open(t.Context(), (home.Layout{Root: root}).DBPath())
+	require.NoError(t, err)
+	spaces, err := catalog.ListVectorIndexSpaces(t.Context())
+	require.NoError(t, err)
+	count := 0
+	for _, space := range spaces {
+		src, e := catalog.CaptureVectorIndexSource(t.Context(), space)
+		require.NoError(t, e)
+		count += len(src.Members)
+	}
+	require.NoError(t, catalog.Close())
+	require.GreaterOrEqual(t, count, 3)
 }

@@ -247,7 +247,8 @@ def validate_manifest(raw, headers, files, cfg):
             ):
                 raise Reject()
             payload = item["text"].encode("utf-8")
-            if len(payload) > 4096:
+            # 8,192 four-byte query runes plus the validated 4 KiB template.
+            if len(payload) > 36 * 1024:
                 raise Reject(413)
             content = item["text"]
         elif item["role"] == "document" and item["kind"] == "image":
