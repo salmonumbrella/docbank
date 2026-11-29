@@ -218,7 +218,9 @@ DOCBANK_MCP_HTTP_ALLOWED_HOSTS=docbank:7341 \
 credential binding and overrides a TOML binding for that process. Alternatively,
 you can keep the TOML example above and supply either its named variable or
 `<variable>_FILE`, or use a `file` binding. Conflicting nonempty values or
-invalid selected files fail HTTP startup and never fall back to another source.
+invalid selected files never fall back to another source. They fail standalone
+and explicitly enabled daemon HTTP startup, while default-on daemon hosting
+starts without MCP and logs a warning.
 The daemon reads the MCP bearer only when MCP hosting is enabled explicitly or
 by default, and reads it once when the listener starts. To rotate the bearer,
 replace the variable or file, then restart the hosting process.

@@ -314,10 +314,12 @@ file = "/etc/docbank/search-rerank.key"
 Binding names must start with a lowercase letter, contain only lowercase
 letters, digits, `_`, or `-`, and be at most 63 characters long.
 `environment_variable` must use ordinary shell-variable syntax. `file` must be
-an absolute path with no `..` component; Docbank refuses a relative path, `~/`,
-or a path such as `/etc/docbank/old/../mistral.key` when it loads the
-configuration, and never rewrites the path. Setting both fields, or neither,
-also fails loading.
+an absolute path with no `..` component, so a relative path, `~/`, or
+`/etc/docbank/old/../mistral.key` is refused; Docbank never rewrites the path.
+Each binding must set exactly one of the two fields. Reading `config.toml`
+only parses these fields. Daemon startup checks these rules for every binding
+and refuses to start on a violation, and MCP HTTP startup, including standalone
+`docbank mcp --transport http`, checks the binding it uses.
 
 A `file` binding needs no wrapper script to export the key. On Unix, the key
 file must be a regular file owned by the user running Docbank, with mode `0400`
@@ -338,15 +340,15 @@ point. Windows checks the file but not its parent directories, so keep the key
 in a directory that only the daemon user and administrators can change.
 
 These rules differ from `DOCBANK_API_KEY_FILE`, `DOCBANK_MCP_HTTP_TOKEN_FILE`,
-and other `_FILE` variables, which refuse every symbolic link but do not check
-parent directories.
+and other `_FILE` variables, which refuse a symbolic link only as the final
+path component and do not check parent directories.
 
 The file must hold 1 to 4,096 bytes with no whitespace or control bytes.
 Docbank strips one trailing LF or CRLF before checking it. A missing,
-unreadable, unprotected, or malformed file fails the request or MCP startup
-that needed it. MCP startup reports the reason; some provider clients report
-only that the credential could not be resolved. A `file` binding never falls
-back to an environment variable.
+unreadable, unprotected, or malformed file fails each provider request that
+needs it, and some provider clients report only that the credential could not
+be resolved. For MCP HTTP, see [MCP HTTP credential](#mcp-http-credential). A
+`file` binding never falls back to an environment variable.
 
 Provider requests for document processing, embeddings, search reranking, and
 media origins read the binding each time they run. A changed key file takes
@@ -387,6 +389,12 @@ follows the `_FILE` rules under [Environment variables](#environment-variables).
 Setting both the variable and its `_FILE` form to nonempty values fails startup.
 With `file`, Docbank reads only that file. The bearer must be non-empty, contain
 no spaces or control bytes, and be at most 4,096 bytes.
+
+If the bearer is missing, unreadable, or invalid, standalone
+`docbank mcp --transport http` and a daemon with `[mcp.http] enabled = true`
+fail startup with the reason. When MCP hosting is on by default, the daemon
+starts without MCP instead. It logs a warning with the reason, or an
+informational message when no MCP credential is set.
 
 To start without TOML, set `DOCBANK_MCP_HTTP_TOKEN` or
 `DOCBANK_MCP_HTTP_TOKEN_FILE`. This selects a process-local named binding and
