@@ -14,7 +14,7 @@ function normalized(value: unknown): string[] | undefined {
   return ids.length <= PIN_LIMIT ? ids : undefined;
 }
 
-function readPins(storage: StorageRead, vaultID: string): string[] | undefined {
+function readPins(storage: StorageRead, vaultID: string): string[] | null | undefined {
   if (!isTagHotkeyVaultID(vaultID)) return;
   let value: string | null;
   try {
@@ -25,16 +25,16 @@ function readPins(storage: StorageRead, vaultID: string): string[] | undefined {
   if (value === null) return [];
   try {
     const raw: unknown = JSON.parse(value);
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const envelope = raw as Record<string, unknown>;
     if (
       envelope.version !== 1 ||
       Object.keys(envelope).some((key) => key !== "version" && key !== "ids")
     )
-      return;
-    return normalized(envelope.ids);
+      return null;
+    return normalized(envelope.ids) ?? null;
   } catch {
-    return;
+    return null;
   }
 }
 
@@ -86,7 +86,12 @@ export class SavedSearchPins {
     const storage = localPreferenceStorage();
     const ids = storage && readPins(storage, vaultID);
     if (!storage || !ids) {
-      this.error = this.ids.length ? "Shortcuts unavailable" : "";
+      this.error =
+        ids === null
+          ? "Saved shortcuts are incompatible with this version."
+          : this.ids.length
+            ? "Shortcuts unavailable"
+            : "";
       return;
     }
     this.ids = ids;
@@ -108,7 +113,8 @@ export class SavedSearchPins {
         }
         const latest = readPins(storage, vaultID);
         if (!latest) {
-          if (this.ids.length) this.error = "Shortcuts unavailable";
+          if (latest === null) this.error = "Saved shortcuts are incompatible with this version.";
+          else if (this.ids.length) this.error = "Shortcuts unavailable";
           return;
         }
         if (saved?.kind === "query") {
@@ -132,10 +138,11 @@ export class SavedSearchPins {
     if (latest?.some((id) => !ids.includes(id))) void this.load(session, vaultID);
   }
 
-  toggle(saved: SavedQuery, pin: boolean): "ok" | "full" | "blocked" {
+  toggle(saved: SavedQuery, pin: boolean): "ok" | "full" | "blocked" | "incompatible" {
     if (!this.vaultID || saved.kind !== "query") return "blocked";
     const storage = localPreferenceStorage();
     const latest = storage && readPins(storage, this.vaultID);
+    if (latest === null) return "incompatible";
     if (!latest) return "blocked";
     const present = latest.includes(saved.id);
     if (pin && !present && latest.length >= PIN_LIMIT) {
@@ -166,7 +173,8 @@ export class SavedSearchPins {
       if (this.lifecycle !== lifecycle || this.session !== session || this.vaultID !== vaultID)
         return false;
       const ids = storage && readPins(storage, vaultID);
-      if (!ids && this.ids.length) this.error = "Shortcuts unavailable";
+      if (ids === null) this.error = "Saved shortcuts are incompatible with this version.";
+      else if (!ids && this.ids.length) this.error = "Shortcuts unavailable";
       return !!ids?.includes(id);
     };
     if (!current()) return null;
@@ -183,7 +191,10 @@ export class SavedSearchPins {
       if (request !== this.generation) continue;
       const visible = this.items.find((item) => item.id === id);
       if (saved && visible && visible.revision > saved.revision) continue;
-      if (saved?.kind === "query") return saved;
+      if (saved?.kind === "query") {
+        this.items = this.items.map((item) => (item.id === id ? saved : item));
+        return saved;
+      }
       if (!saved && !(cause instanceof APIError && cause.status === 404)) throw cause;
       const latest = readPins(storage!, vaultID);
       if (!latest?.includes(id)) return null;

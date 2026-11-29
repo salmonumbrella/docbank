@@ -205,7 +205,8 @@ it("opens a pinned search using its current full definition", async () => {
         return new Promise<Response>((resolve) => {
           finish = resolve;
         });
-      return new Response(JSON.stringify(record), { headers: { ETag: '"1"' } });
+      const latest = gets === 1 ? record : { ...record, name: "Renamed PDFs", revision: 2 };
+      return new Response(JSON.stringify(latest), { headers: { ETag: `"${latest.revision}"` } });
     }
     if (url === "/api/v1/workspace/queries")
       return Response.json(await snapshotEnvelope(query, []));
@@ -232,7 +233,7 @@ it("opens a pinned search using its current full definition", async () => {
       ),
     ).toBe(true),
   );
-  await fireEvent.click(screen.getByRole("button", { name: "Run saved search Review PDFs" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Run saved search Renamed PDFs" }));
   await fireEvent.click(screen.getByRole("button", { name: "Imports" }));
   finish(new Response(JSON.stringify(record), { headers: { ETag: '"1"' } }));
   await new Promise((resolve) => setTimeout(resolve, 0));
@@ -274,5 +275,62 @@ it("retries vault identity after a transient failure and enables pinning", async
   expect(screen.queryByText("Temporary failure")).toBeNull();
   await fireEvent.click(retry);
   await waitFor(() => expect(attempts).toBe(2));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
+});
+
+it("reports audit status failures from Photos through the shared error handler", async () => {
+  history.replaceState(null, "", "/photos#web_session=secret&web_upload_secret=proof");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/v1/audit/status")
+      return Response.json({ detail: "Photos audit unavailable" }, { status: 500 });
+    if (url.includes("/path?")) return Response.json(root);
+    if (url.includes("/children?"))
+      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
+    return Response.json({ items: [], total: 0, limit: 1000, offset: 0 });
+  });
+  render(App);
+  await waitFor(() =>
+    expect(fetch.mock.calls.some(([url]) => String(url) === "/api/v1/audit/status")).toBe(true),
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Documents" }));
+  expect(await screen.findByText("Photos audit unavailable")).toBeTruthy();
+});
+
+it("offers retry for a present incompatible shortcut preference", async () => {
+  const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const key = `docbank:saved-search-pins:v1:${vault}`;
+  const raw = '{"version":2,"ids":[]}';
+  localStorage.setItem(key, raw);
+  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+    const url = String(input);
+    if (url === "/api/v1/audit/status") return Response.json({ vault_id: vault });
+    if (url.includes("/path?")) return Response.json(root);
+    if (url.includes("/children?"))
+      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
+    return Response.json({ items: [], total: 0, limit: 1000, offset: 0 });
+  });
+  render(App);
+  expect(await screen.findByText(/shortcuts are incompatible/i)).toBeTruthy();
+  expect(localStorage.getItem(key)).toBe(raw);
+  localStorage.removeItem(key);
+  await fireEvent.click(screen.getByRole("button", { name: "Retry shortcuts" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Retry shortcuts" })).toBeNull());
 });

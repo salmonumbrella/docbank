@@ -418,6 +418,8 @@
                         const result = pins.toggle(item, !pinned);
                         if (result === "blocked")
                           failure = "This browser blocked saving sidebar shortcuts.";
+                        else if (result === "incompatible")
+                          failure = "Saved shortcuts are incompatible with this version.";
                         else if (result === "full") failure = "Maximum 10 shortcuts.";
                         else notice = message;
                       }}

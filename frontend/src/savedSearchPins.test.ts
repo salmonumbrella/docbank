@@ -387,7 +387,7 @@ it.each(['{"version":2,"ids":["future"]}', '{"version":1,"ids":[],"extra":true}'
     const pins = new SavedSearchPins(vi.fn());
     const loading = pins.load("session", vault);
     localStorage.setItem(savedSearchPinsKey(vault), raw);
-    expect(pins.toggle({ id: id2, kind: "query" } as never, true)).toBe("blocked");
+    expect(pins.toggle({ id: id2, kind: "query" } as never, true)).toBe("incompatible");
     finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
     await loading;
     expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
@@ -478,6 +478,47 @@ it("does not prune an unsupported envelope that appears while opening a pin", as
   localStorage.setItem(savedSearchPinsKey(vault), raw);
   finish(new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }));
   expect(await opening).toBeNull();
+  expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
+  pins.dispose();
+});
+
+it("updates the visible label from a newly opened definition", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const saved = {
+    id,
+    name: "Before",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  const receipt = (name: string, revision: number) =>
+    new Response(JSON.stringify({ ...saved, name, revision }), {
+      headers: { ETag: `"${revision}"` },
+    });
+  savePins(localStorage, vault, [id]);
+  vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(receipt("Before", 1))
+    .mockResolvedValueOnce(receipt("After", 2));
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  expect((await pins.open(id))?.name).toBe("After");
+  expect(pins.items.map((item) => item.name)).toEqual(["After"]);
+  pins.dispose();
+});
+
+it("reports an incompatible envelope on startup and does not overwrite it", async () => {
+  const raw = '{"version":2,"ids":[]}';
+  localStorage.setItem(savedSearchPinsKey(vault), raw);
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  expect(pins.error).toMatch(/incompatible/i);
+  expect(pins.toggle({ id, kind: "query" } as never, true)).toBe("incompatible");
   expect(localStorage.getItem(savedSearchPinsKey(vault))).toBe(raw);
   pins.dispose();
 });

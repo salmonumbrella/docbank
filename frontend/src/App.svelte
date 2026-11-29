@@ -1172,6 +1172,7 @@
     void vaultIdentityRetry;
     if (!session || untrack(() => !!vaultID)) return;
     const controller = new AbortController();
+    const photos = untrack(() => photoMode);
     vaultIdentityError = false;
     void generated
       .auditStatus({}, { session, signal: controller.signal })
@@ -1185,7 +1186,8 @@
       })
       .catch((cause) => {
         if (controller.signal.aborted || session !== webSession) return;
-        if (cause instanceof APIError && cause.status === 401) handleFailure(cause);
+        if ((cause instanceof APIError && cause.status === 401) || photos || photoMode)
+          handleFailure(cause);
         else if (!vaultID) vaultIdentityError = true;
       });
     return () => controller.abort();
@@ -4213,7 +4215,7 @@
             <BookmarkIcon size="16" aria-hidden="true" />Searches
           </button>
           {#if pins.error || vaultIdentityError}<span class="nav-subitem-error"
-              >Shortcuts unavailable</span
+              >{pins.error || "Shortcuts unavailable"}</span
             >
             <Button
               size="sm"

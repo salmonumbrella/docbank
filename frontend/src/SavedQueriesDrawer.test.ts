@@ -359,3 +359,28 @@ it("explains an unknown vault and reports a concurrently reached pin limit", asy
   pins.dispose();
   localStorage.clear();
 });
+
+it("explains incompatible saved shortcuts when a pin is attempted", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    json({ items: [record], total: 1, limit: 100, offset: 0 }),
+  );
+  const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  localStorage.setItem(
+    "docbank:saved-search-pins:v1:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    '{"version":2,"ids":[]}',
+  );
+  render(SavedQueriesDrawer, {
+    session: "session",
+    initialQuery: parseQuery("{}"),
+    onload: vi.fn(),
+    onclose: vi.fn(),
+    onauthfailure: vi.fn(),
+    pins,
+  });
+  await fireEvent.click(await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/incompatible/i);
+  pins.dispose();
+  localStorage.clear();
+});
