@@ -301,5 +301,4 @@ func TestOKFNullPreviewDoesNotSelectOriginal(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(raw), 0600))
 	_, err := readExportRequest(path)
 	require.ErrorContains(t, err, "okf must not be null")
-
 }

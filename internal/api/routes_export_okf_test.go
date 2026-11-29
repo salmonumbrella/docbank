@@ -177,7 +177,6 @@ func TestOKFExportSyntheticPDF(t *testing.T) {
 	require.NotEmpty(t, response.Trailer.Get("Content-Digest"))
 	_, err = client.ReleaseExportJob(t.Context(), &apiclient.ReleaseExportJobRequestOptions{PathParams: &apiclient.ReleaseExportJobPath{ID: job.ID}})
 	require.NoError(t, err)
-
 }
 
 //nolint:paralleltest // PDFium uses process-wide resources.

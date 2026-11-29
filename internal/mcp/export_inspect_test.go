@@ -199,13 +199,18 @@ func TestOKFExportPlanInspectionFromAPI(t *testing.T) {
 	plan := *original
 	plan.OKF = &bundle.OKFExport{ProfileFingerprint: strings.Repeat("a", 64), AttachmentID: strings.Repeat("b", 64), BuildID: strings.Repeat("c", 64), IncludeSourceSHA256: true}
 	plan.Roles = []bundle.RolePolicy{{Role: "okf_markdown"}}
+	data, err := json.Marshal(plan)
+	require.NoError(t, err)
 	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		require.Equal(t, "/api/v1/exports/plans/"+plan.ID, r.URL.Path)
+		if r.URL.Path != "/api/v1/exports/plans/"+plan.ID {
+			t.Errorf("unexpected path: %s", r.URL.Path)
+			http.Error(w, "unexpected path", http.StatusNotFound)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		data, err := json.Marshal(plan)
-		require.NoError(t, err)
-		_, err = w.Write(data)
-		require.NoError(t, err)
+		if _, err := w.Write(data); err != nil {
+			t.Errorf("write plan: %v", err)
+		}
 	}))
 	t.Cleanup(daemon.Close)
 	server := newServerWithOptionsAndDaemon(testImplementation(), ServerOptions{}, exportTestLease(t, daemon.URL))

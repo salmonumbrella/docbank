@@ -201,7 +201,6 @@ func TestOKFAuthorityChangesRefuseSeal(t *testing.T) {
 				next.ID = testSHA256([]byte("next-okf-attachment"))
 				next.AttachedAt = "2026-08-22T11:00:00.000000000Z"
 				err = publishRenditionForTest(t, s, next, "2026-08-22T11:01:00.000000000Z", testSHA256([]byte("next-okf-generation")))
-
 			}
 			require.NoError(t, err)
 			_, _, err = s.SealOKFExportPlan(t.Context(), "owner", request, frozen)
