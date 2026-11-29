@@ -267,3 +267,59 @@ it("refreshes a reopened Searches page when an earlier change finishes", async (
   expect(await screen.findByRole("button", { name: "Rename Renamed" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Rename Review PDFs" })).toBeNull();
 });
+
+it("pins a saved search without executing or changing its definition", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    json({ items: [record], total: 1, limit: 100, offset: 0 }),
+  );
+  const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  const onopenquery = vi.fn();
+  render(SavedQueriesDrawer, {
+    session: "session",
+    initialQuery: parseQuery("{}"),
+    onload: vi.fn(),
+    onopenquery,
+    onclose: vi.fn(),
+    onauthfailure: vi.fn(),
+    pins,
+  });
+  await fireEvent.click(await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" }));
+  expect(
+    screen
+      .getByRole("button", { name: "Unpin Review PDFs from sidebar" })
+      .getAttribute("aria-pressed"),
+  ).toBe("true");
+  expect(onopenquery).not.toHaveBeenCalled();
+  pins.dispose();
+  localStorage.clear();
+});
+
+it("disables pinning until the vault is known and reports blocked storage", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    json({ items: [record], total: 1, limit: 100, offset: 0 }),
+  );
+  const { SavedSearchPins } = await import("./savedSearchPins.svelte.js");
+  const pins = new SavedSearchPins(vi.fn());
+  render(SavedQueriesDrawer, {
+    session: "session",
+    initialQuery: parseQuery("{}"),
+    onload: vi.fn(),
+    onclose: vi.fn(),
+    onauthfailure: vi.fn(),
+    pins,
+  });
+  const button = await screen.findByRole("button", { name: "Pin Review PDFs to sidebar" });
+  expect((button as HTMLButtonElement).disabled).toBe(true);
+  await pins.load("session", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  await fireEvent.click(button);
+  expect((await screen.findByRole("alert")).textContent).toContain(
+    "blocked saving sidebar shortcuts",
+  );
+  expect(pins.ids).toEqual([]);
+  pins.dispose();
+});

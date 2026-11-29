@@ -2,6 +2,9 @@
   import DrawerShell from "./DrawerShell.svelte";
   import { onMount, untrack } from "svelte";
 
+  import PinIcon from "@lucide/svelte/icons/pin";
+  import PinOffIcon from "@lucide/svelte/icons/pin-off";
+  import { PIN_LIMIT, type SavedSearchPins } from "./savedSearchPins.svelte.js";
   import PencilIcon from "@lucide/svelte/icons/pencil";
   import PlusIcon from "@lucide/svelte/icons/plus";
   import RefreshCwIcon from "@lucide/svelte/icons/refresh-cw";
@@ -38,8 +41,10 @@
     onclose,
     onauthfailure,
     onopenquery,
+    pins,
   }: {
     session: string;
+    pins?: SavedSearchPins;
     initialQuery: Query;
     createSearch?: boolean;
     onload: (query: Query) => void;
@@ -387,6 +392,34 @@
                       onclick={() => item.kind === "query" && onopenquery?.(item.payload)}
                       >Run</Button
                     >{/if}
+                  {#if item.kind === "query" && pins}
+                    {@const pinned = pins.ids.includes(item.id)}
+                    <IconButton
+                      size="sm"
+                      ariaPressed={pinned}
+                      ariaLabel={`${pinned ? "Unpin" : "Pin"} ${item.name} ${pinned ? "from" : "to"} sidebar`}
+                      title={!pinned && pins.ids.length >= PIN_LIMIT
+                        ? "Maximum 10 shortcuts"
+                        : pinned
+                          ? "Unpin from sidebar"
+                          : "Pin to sidebar"}
+                      disabled={pending ||
+                        !pins.vaultID ||
+                        (!pinned && pins.ids.length >= PIN_LIMIT)}
+                      onclick={() => {
+                        failure = "";
+                        notice = "";
+                        if (!pins.toggle(item))
+                          failure = "This browser blocked saving sidebar shortcuts.";
+                        else
+                          notice = pinned
+                            ? `Unpinned ${item.name}.`
+                            : `Pinned ${item.name} to the sidebar.`;
+                      }}
+                    >
+                      {#if pinned}<PinOffIcon size="14" />{:else}<PinIcon size="14" />{/if}
+                    </IconButton>
+                  {/if}
                   <IconButton
                     size="sm"
                     disabled={pending}

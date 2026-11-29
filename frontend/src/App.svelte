@@ -105,6 +105,7 @@
   import ShortcutHelpModal from "./ShortcutHelpModal.svelte";
   import RenditionDrawer from "./RenditionDrawer.svelte";
   import SavedQueriesDrawer from "./SavedQueriesDrawer.svelte";
+  import { SavedSearchPins } from "./savedSearchPins.svelte.js";
   import QueryBar from "./QueryBar.svelte";
   import { searchSyntaxOptions } from "./searchSyntax.js";
   import { collectionByID, displayName } from "./collections.js";
@@ -537,6 +538,7 @@
     trash: "trash",
   } as const;
   function openDocsPage(page: DocsPage | null) {
+    ++pinActivation;
     navOpen = false;
     if (docsPage === page) return;
     pushPhotoHistory(null, `${page ? `/${page}` : "/"}${location.search}${location.hash}`);
@@ -544,6 +546,7 @@
   const leavePage = () => openDocsPage(null);
   function syncPhotoLocation() {
     if (photoNavigation.blocked()) return;
+    ++pinActivation;
     nodeVersionHash = location.hash;
     if (!isPhotoPath(webPath())) docsPage = pageAt(webPath());
     clearPhotoNotice();
@@ -1071,6 +1074,7 @@
       !retainedPhotoEditor()!.canChangeTarget()
     )
       return;
+    ++pinActivation;
     clearPhotoNotice();
     navOpen = false;
     if (photoMode && path === photoPath && path === webPath() && !photoID) return;
@@ -1146,17 +1150,23 @@
   let tagCatalogLoading = $state(false);
   let tagCatalogError = $state("");
   let vaultID = $state("");
+  const pins = new SavedSearchPins(handleFailure);
+  let pinActivation = 0;
+  onMount(() => () => pins.dispose());
   function applyVaultID(id: string | undefined) {
     const next = isTagHotkeyVaultID(id) ? id : "";
     if (vaultID === next) return;
     vaultID = next;
+    ++pinActivation;
+    if (next && webSession) void pins.load(webSession, next);
+    else pins.clear();
     const storage = localPreferenceStorage();
     tagHotkeys = storage && next ? loadTagHotkeys(storage, next) : {};
   }
 
   $effect(() => {
     const session = webSession;
-    if (!session || !photoMode || untrack(() => !!vaultID)) return;
+    if (!session || untrack(() => !!vaultID)) return;
     const controller = new AbortController();
     void generated
       .auditStatus({}, { session, signal: controller.signal })
@@ -1994,6 +2004,8 @@
     tagCatalogLoading = false;
     tagCatalogError = "";
     vaultID = "";
+    ++pinActivation;
+    pins.clear();
     tagHotkeys = {};
     shortcutNotice = "";
     shortcutError = "";
@@ -3909,6 +3921,41 @@
     searchSyntax = snapshot.state.query?.syntax ?? "simple";
   }
 
+  function runSavedQuery(query: Query): void {
+    navOpen = false;
+    leavePage();
+    querySettingsApplied = true;
+    void submitSnapshot(query, snapshot.state.options ?? {});
+  }
+
+  async function openPin(id: string, name: string): Promise<void> {
+    const request = ++pinActivation;
+    const session = webSession;
+    const vault = vaultID;
+    const view = generation;
+    try {
+      const saved = await pins.open(id);
+      if (
+        request !== pinActivation ||
+        session !== webSession ||
+        vault !== vaultID ||
+        view !== generation
+      )
+        return;
+      if (saved === null) return;
+      if (saved?.kind === "query") runSavedQuery(saved.payload);
+      else showToast(`${name} was deleted, so its shortcut was removed.`);
+    } catch (cause) {
+      if (
+        request === pinActivation &&
+        session === webSession &&
+        vault === vaultID &&
+        view === generation
+      )
+        handleFailure(cause);
+    }
+  }
+
   function closeQueryEditor(): void {
     queryBarOpen = false;
     if (!queryDraftChanged) {
@@ -3921,6 +3968,7 @@
 {#snippet savedQueries(create: boolean, onclose: () => void)}
   <SavedQueriesDrawer
     session={webSession}
+    {pins}
     createSearch={create}
     initialQuery={queryEditorInitial}
     onload={(query) => {
@@ -3931,10 +3979,8 @@
       queryDraftChanged = true;
     }}
     onopenquery={(query) => {
-      leavePage();
       onclose();
-      querySettingsApplied = true;
-      void submitSnapshot(query, snapshot.state.options ?? {});
+      runSavedQuery(query);
     }}
     {onclose}
     onauthfailure={handleFailure}
@@ -4070,14 +4116,14 @@
             onclick={() => navigatePhotos("/photos/albums")}
             ><FoldersIcon size="16" aria-hidden="true" />Albums</button
           >
-          {#if photoAlbums?.loadError}<span class="sidebar-album-error">Albums unavailable</span
+          {#if photoAlbums?.loadError}<span class="nav-subitem-error">Albums unavailable</span
             ><Button size="sm" disabled={photoAlbums.busy} onclick={() => void photoAlbums?.load()}
               >Retry albums</Button
             >{/if}
           {#each photoAlbums?.items ?? [] as album (album.id)}
             <button
               type="button"
-              class="nav-item album-item"
+              class="nav-item nav-subitem"
               class:album-drop={dragOver === album.id}
               title={album.name}
               aria-current={albumID === album.id ? "page" : undefined}
@@ -4096,7 +4142,7 @@
               }}
             >
               {#if album.starred}<StarIcon size="14" aria-hidden="true" />{/if}<span
-                class="sidebar-album-name">{album.name}</span
+                class="nav-subitem-name">{album.name}</span
               ><span class="sidebar-album-count"
                 >{photoAlbums?.loadError || album.included_count === undefined
                   ? "Count unavailable"
@@ -4154,6 +4200,22 @@
           >
             <BookmarkIcon size="16" aria-hidden="true" />Searches
           </button>
+          {#if pins.error}<span class="nav-subitem-error">Shortcuts unavailable</span>
+            <Button size="sm" onclick={() => void pins.load(webSession, vaultID)}
+              >Retry shortcuts</Button
+            >
+          {/if}
+          {#each pins.items as item (item.id)}
+            <button
+              type="button"
+              class="nav-item nav-subitem"
+              title={item.name}
+              aria-label={`Run saved search ${item.name}`}
+              onclick={() => void openPin(item.id, item.name)}
+            >
+              <span class="nav-subitem-name">{item.name}</span>
+            </button>
+          {/each}
           {#if hasProductions || docsPage === "productions"}
             <button
               type="button"
@@ -5751,7 +5813,7 @@
     margin: 0;
   }
 
-  .sidebar-album-name {
+  .nav-subitem-name {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -5759,18 +5821,18 @@
     flex: 1;
   }
   .sidebar-album-count,
-  .sidebar-album-error {
+  .nav-subitem-error {
     color: var(--text-muted);
     font-size: var(--font-size-xs);
   }
-  .album-item {
+  .nav-subitem {
     min-height: var(--nav-subitem-height);
     padding-block: var(--space-1);
     padding-left: calc(var(--space-4) + 16px + var(--space-5));
     font-size: var(--font-size-sm);
   }
   @media (hover: none), (pointer: coarse) {
-    .album-item {
+    .nav-subitem {
       min-height: 44px;
     }
   }

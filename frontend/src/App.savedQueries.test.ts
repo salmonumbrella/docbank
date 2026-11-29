@@ -157,3 +157,87 @@ it("shows malformed query fragments on the sign-in screen", async () => {
   render(App);
   expect((await screen.findByRole("alert")).textContent).toContain("Query URL");
 });
+
+it("opens a pinned search using its current full definition", async () => {
+  const { createHash } = await import("node:crypto");
+  const { snapshotEnvelope } = await import("./snapshot-test-fixtures.js");
+  const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const id = "11111111-1111-4111-8111-111111111111";
+  const canonical =
+    '{"filters":{"extensions":["pdf"],"no_tags":true},"mode":"hybrid","sort":{"direction":"desc","field":"size"},"syntax":"advanced","text":"alpha OR beta","v":1}';
+  const query = JSON.parse(canonical);
+  const record = {
+    id,
+    name: "Review PDFs",
+    description: "",
+    kind: "query",
+    payload: query,
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  localStorage.setItem(
+    `docbank:saved-search-pins:v1:${vault}`,
+    JSON.stringify({ version: 1, ids: [id] }),
+  );
+  history.replaceState(null, "", "/#web_session=secret&web_upload_secret=proof");
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+  Object.defineProperty(Element.prototype, "scrollIntoView", {
+    configurable: true,
+    value: vi.fn(),
+  });
+  let gets = 0;
+  let finish!: (response: Response) => void;
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url === "/api/v1/audit/status") return Response.json({ vault_id: vault });
+    if (url === `/api/v1/saved-queries/${id}`) {
+      gets++;
+      if (gets === 3)
+        return new Promise<Response>((resolve) => {
+          finish = resolve;
+        });
+      return new Response(JSON.stringify(record), { headers: { ETag: '"1"' } });
+    }
+    if (url === "/api/v1/workspace/queries")
+      return Response.json(await snapshotEnvelope(query, []));
+    if (url.includes("/path?")) return Response.json(root);
+    if (url.includes("/children?"))
+      return Response.json({ directory: root, items: [], total: 0, limit: 1000, offset: 0 });
+    return Response.json({
+      items: [],
+      total: 0,
+      limit: url.includes("saved-queries") ? 100 : 1000,
+      offset: 0,
+    });
+  });
+  render(App);
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "Run saved search Review PDFs" }),
+  );
+  await waitFor(() =>
+    expect(
+      fetch.mock.calls.some(
+        ([url, init]) =>
+          String(url) === "/api/v1/workspace/queries" &&
+          JSON.stringify(JSON.parse(String(init?.body)).query) === JSON.stringify(query),
+      ),
+    ).toBe(true),
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Run saved search Review PDFs" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Imports" }));
+  finish(new Response(JSON.stringify(record), { headers: { ETag: '"1"' } }));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(
+    fetch.mock.calls.filter(([url]) => String(url) === "/api/v1/workspace/queries"),
+  ).toHaveLength(1);
+  localStorage.clear();
+});

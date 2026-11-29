@@ -1,0 +1,138 @@
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import {
+  loadPins,
+  savePins,
+  savedSearchPinsKey,
+  SavedSearchPins,
+} from "./savedSearchPins.svelte.js";
+
+const vault = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const id = "11111111-1111-4111-8111-111111111111";
+const id2 = "22222222-2222-4222-8222-222222222222";
+
+afterEach(() => {
+  localStorage.clear();
+  vi.restoreAllMocks();
+});
+
+it("stores only ordered, unique IDs under each vault and rejects malformed envelopes", () => {
+  expect(savePins(localStorage, vault, [id, id2, id])).toBe(true);
+  expect(JSON.parse(localStorage.getItem(savedSearchPinsKey(vault))!)).toEqual({
+    version: 1,
+    ids: [id, id2],
+  });
+  expect(loadPins(localStorage, other)).toEqual([]);
+  localStorage.setItem(
+    savedSearchPinsKey(vault),
+    JSON.stringify({ version: 1, ids: [id], extra: true }),
+  );
+  expect(loadPins(localStorage, vault)).toEqual([]);
+  expect(
+    savePins(
+      {
+        setItem() {
+          throw new Error("blocked");
+        },
+      },
+      vault,
+      [id],
+    ),
+  ).toBe(false);
+});
+
+it("resolves pins by ID, removes deleted definitions, and keeps transient failures", async () => {
+  savePins(localStorage, vault, [id, id2]);
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).includes(id)
+      ? new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 })
+      : new Response("error", { status: 500 }),
+  );
+  const pins = new SavedSearchPins(vi.fn());
+  await pins.load("session", vault);
+  expect(pins.ids).toEqual([id2]);
+  expect(loadPins(localStorage, vault)).toEqual([id2]);
+  expect(pins.error).toBeTruthy();
+  pins.dispose();
+});
+
+it("drops a load that finishes after the vault changes", async () => {
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch").mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+  );
+  const failure = vi.fn();
+  const pins = new SavedSearchPins(failure);
+  const oldLoad = pins.load("old", vault);
+  await pins.load("new", other);
+  finish(
+    new Response(JSON.stringify({ code: "unauthorized", detail: "expired" }), { status: 401 }),
+  );
+  await oldLoad;
+  expect(pins.ids).toEqual([]);
+  expect(pins.error).toBe("");
+  expect(failure).not.toHaveBeenCalled();
+  expect(loadPins(localStorage, vault)).toEqual([id]);
+  pins.dispose();
+});
+
+it("limits pins without modifying storage and reports current authentication failures", async () => {
+  const failure = vi.fn();
+  const ids = Array.from(
+    { length: 10 },
+    (_, i) => `${String(i).repeat(8)}-1111-4111-8111-111111111111`,
+  );
+  savePins(localStorage, vault, ids);
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ code: "unauthorized", detail: "expired" }), { status: 401 }),
+  );
+  const guarded = new SavedSearchPins(failure);
+  await guarded.load("session", vault);
+  expect(failure).toHaveBeenCalled();
+  expect(guarded.ids).toEqual(ids);
+  expect(guarded.toggle({ id: id2, kind: "query" } as never)).toBe(false);
+  expect(loadPins(localStorage, vault)).toEqual(ids);
+  guarded.dispose();
+});
+
+it("does not restore a deleted pin when an older load finishes", async () => {
+  const { createHash } = await import("node:crypto");
+  const canonical =
+    '{"filters":{},"mode":"lexical","sort":{"direction":"asc","field":"name"},"syntax":"plain","text":"test","v":1}';
+  const saved = {
+    id,
+    name: "Test",
+    description: "",
+    kind: "query",
+    payload: JSON.parse(canonical),
+    revision: 1,
+    fingerprint: `sha256:${createHash("sha256").update(canonical).digest("hex")}`,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+  savePins(localStorage, vault, [id]);
+  let finish!: (response: Response) => void;
+  vi.spyOn(globalThis, "fetch")
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    )
+    .mockResolvedValueOnce(
+      new Response(JSON.stringify({ code: "not_found", detail: "missing" }), { status: 404 }),
+    );
+  const pins = new SavedSearchPins(vi.fn());
+  const loading = pins.load("session", vault);
+  await pins.open(id);
+  finish(new Response(JSON.stringify(saved), { headers: { ETag: '"1"' } }));
+  await loading;
+  expect(pins.ids).toEqual([]);
+  expect(pins.items).toEqual([]);
+  expect(loadPins(localStorage, vault)).toEqual([]);
+  pins.dispose();
+});
