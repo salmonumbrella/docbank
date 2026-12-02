@@ -209,12 +209,11 @@ func NewServer(d Deps) *Server {
 	if d.Gate == nil {
 		d.Gate = NewOperationGate()
 	}
-	if d.MissLog == nil {
-		d.MissLog = misslog.New(d.Store, d.Cfg.MissLog, d.Logger, d.Gate.MutateContext, d.Gate.TryMutateContext)
+	if d.MissLog == nil && d.Store != nil {
+		d.MissLog = misslog.New(context.Background(), d.VaultRoot, d.Store.VaultID(), d.Cfg.MissLog, d.Logger)
 	}
 	mux := http.NewServeMux()
 	cfg := newHumaConfig()
-	cfg.Transformers = append(cfg.Transformers, sanitizeMissLogErrorResponse)
 	// Every /api/v1 operation sits behind authMiddleware; the document-level
 	// security requirement tells generated clients that credentials are
 	// mandatory (either header form works, see the middleware).
@@ -280,7 +279,7 @@ func NewServer(d Deps) *Server {
 
 	s.webSessions.login = newWebLoginPolicy(d)
 
-	registerMissLogRoutes(humaAPI, d, g)
+	registerMissLogRoutes(humaAPI, d)
 	registerReadRoutes(humaAPI, d) // Task 5 (stat-by-id lands in this task)
 	registerCollectionRoutes(humaAPI, d, g)
 	registerPeopleRebuildRoutes(humaAPI, d, g)

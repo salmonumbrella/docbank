@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
-	"time"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -201,9 +200,15 @@ func TestMissLogMCPEmptyScopeUsesDaemonAndEmbeddedReader(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, result.IsError, result)
 	assert.NotContains(t, structuredMap(t, result.StructuredContent), "miss_log_id")
-	records, err := f.catalog.ListMissLogRecords(t.Context(), time.Time{}, 10, 0)
+	entries, err := os.ReadDir(filepath.Join(os.Getenv("DOCBANK_HOME"), "miss-log"))
 	require.NoError(t, err)
-	require.Len(t, records, 1)
+	var receipts int
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) == ".json" {
+			receipts++
+		}
+	}
+	require.Equal(t, 1, receipts)
 }
 
 func callSearchDocumentReader(t *testing.T, daemon *Server, reader *api.DocumentReader, embedded bool, args map[string]any) map[string]any {
