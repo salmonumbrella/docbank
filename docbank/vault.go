@@ -27,7 +27,6 @@ import (
 	"go.kenn.io/docbank/internal/emailmime"
 	"go.kenn.io/docbank/internal/home"
 	"go.kenn.io/docbank/internal/mailbox"
-	internalmaintenance "go.kenn.io/docbank/internal/maintenance"
 	internalprocessing "go.kenn.io/docbank/internal/processing"
 	"go.kenn.io/docbank/internal/store"
 	docsqlite "go.kenn.io/docbank/sqlite"
