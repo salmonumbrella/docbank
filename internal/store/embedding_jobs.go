@@ -455,21 +455,23 @@ func (s *Store) claimEmbeddingWork(ctx context.Context, jobID, owner string, at 
 // The claim query still matches each job's binding to an executable descriptor;
 // enqueueing already checks the binding's authority over its selected space.
 func embeddingExecutableSpaces(ctx context.Context, tx *sql.Tx, fingerprints []string) ([]byte, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT canonical_profile FROM processing_profiles`)
+	profileRows, err := tx.QueryContext(ctx, `SELECT canonical_profile FROM processing_profiles`)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer func() {
+		if profileRows != nil {
+			_ = profileRows.Close()
+		}
+	}()
 	var bindings []document.EmbeddingBindingV1
-	for rows.Next() {
+	for profileRows.Next() {
 		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			_ = rows.Close()
+		if err := profileRows.Scan(&raw); err != nil {
 			return nil, err
 		}
 		var profile document.ProcessingProfileV1
 		if err := json.Unmarshal(raw, &profile); err != nil {
-			_ = rows.Close()
 			return nil, err
 		}
 		for _, binding := range profile.Embeddings {
@@ -478,22 +480,29 @@ func embeddingExecutableSpaces(ctx context.Context, tx *sql.Tx, fingerprints []s
 			}
 		}
 	}
-	if err := rows.Close(); err != nil {
-		return nil, err
+	closeErr := profileRows.Close()
+	rowsErr := profileRows.Err()
+	profileRows = nil
+	if closeErr != nil {
+		return nil, closeErr
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
+	if rowsErr != nil {
+		return nil, rowsErr
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT vector_space_id,contract_version,descriptor_json FROM embedding_vector_spaces`)
+	spaceRows, err := tx.QueryContext(ctx, `SELECT vector_space_id,contract_version,descriptor_json FROM embedding_vector_spaces`)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = rows.Close() }()
+	defer func() {
+		if spaceRows != nil {
+			_ = spaceRows.Close()
+		}
+	}()
 	spaces := []string{}
-	for rows.Next() {
+	for spaceRows.Next() {
 		var id, contract string
 		var raw []byte
-		if err := rows.Scan(&id, &contract, &raw); err != nil {
+		if err := spaceRows.Scan(&id, &contract, &raw); err != nil {
 			return nil, err
 		}
 		var descriptor document.EmbeddingDescriptor
@@ -510,7 +519,7 @@ func embeddingExecutableSpaces(ctx context.Context, tx *sql.Tx, fingerprints []s
 			spaces = append(spaces, id)
 		}
 	}
-	if err := rows.Err(); err != nil {
+	if err := spaceRows.Err(); err != nil {
 		return nil, err
 	}
 	return json.Marshal(spaces)

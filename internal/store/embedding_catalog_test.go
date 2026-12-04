@@ -20,6 +20,18 @@ import (
 	"go.kenn.io/docbank/sqlite/modernc"
 )
 
+func TestEmbeddingExecutableSpacesRepeatedLookupDoesNotPanic(t *testing.T) {
+	t.Parallel()
+	s, versionID, profile, attachmentID := newEmbeddingCatalogFixture(t)
+	record := embeddingSetFixture(t.Context(), s, versionID, profile.Fingerprint, document.EmbeddingInputRenditionChunk, "chunk", attachmentID)
+	fingerprints := []string{record.VectorSpace.Descriptor.Fingerprint}
+	for range 100 {
+		pending, err := s.EmbeddingProviderRetryPending(t.Context(), fingerprints)
+		require.NoError(t, err)
+		require.False(t, pending)
+	}
+}
+
 func checkEmbeddingCatalogDeduplicatesExactSetsButFencesAttachmentContext(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	t.Parallel()
