@@ -44,6 +44,8 @@ import (
 	docweb "go.kenn.io/docbank/internal/web"
 )
 
+var daemonMissLog bool
+
 var daemonRunCmd = &cobra.Command{
 	Example: `  docbank daemon run # foreground, logs to stderr; DOCBANK_LOG_LEVEL=debug`,
 	Use:     "run",
@@ -189,6 +191,9 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	}
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("%w: %w", daemonconn.ErrDaemonConfigInvalid, err)
+	}
+	if daemonMissLog {
+		cfg.MissLog.Enabled = true
 	}
 
 	// An explicit enable requires the credential. The default enable hosts MCP
