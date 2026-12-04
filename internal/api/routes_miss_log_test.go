@@ -101,10 +101,10 @@ func TestMissLogSubmittedLexicalTextCoverage(t *testing.T) {
 		count    *int
 		fence    string
 	}{
-		{name: "web and TUI", query: "lease renewal", mode: "lexical", wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(1)}},
-		{name: "selected tag", query: "lease renewal", mode: "lexical", filters: map[string]any{"tag_id": tag.ID}, wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(0)}},
+		{name: "web and TUI", query: "lease renewal", mode: "lexical", wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(1), "pdfs_without_text": float64(0), "pages_without_text": float64(0), "pdf_page_coverage_unavailable": float64(0), "pdf_page_coverage_partial": false}},
+		{name: "selected tag", query: "lease renewal", mode: "lexical", filters: map[string]any{"tag_id": tag.ID}, wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(0), "pdfs_without_text": float64(0), "pages_without_text": float64(0), "pdf_page_coverage_unavailable": float64(0), "pdf_page_coverage_partial": false}},
 		{name: "preserve client coverage", query: "lease renewal", mode: "lexical", coverage: map[string]any{"text": map[string]any{"pending": float64(9)}, "fuzzy": "not_run"}, wantText: map[string]any{"pending": float64(9)}},
-		{name: "preserve other coverage", query: "lease renewal", mode: "lexical", coverage: map[string]any{"state": "incomplete"}, wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(1)}},
+		{name: "preserve other coverage", query: "lease renewal", mode: "lexical", coverage: map[string]any{"state": "incomplete"}, wantText: map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(1), "pdfs_without_text": float64(0), "pages_without_text": float64(0), "pdf_page_coverage_unavailable": float64(0), "pdf_page_coverage_partial": false}},
 		{name: "nonlexical", query: "lease renewal", mode: "semantic"},
 		{name: "filter only", query: " \t ", mode: "lexical", filters: map[string]any{"tag_id": tag.ID}},
 		{name: "unavailable scope", query: "lease renewal", mode: "lexical", filters: map[string]any{"tag_id": "not-a-tag"}},
