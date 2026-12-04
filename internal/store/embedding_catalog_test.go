@@ -20,16 +20,18 @@ import (
 	"go.kenn.io/docbank/sqlite/modernc"
 )
 
-func TestEmbeddingExecutableSpacesRepeatedLookupDoesNotPanic(t *testing.T) {
+func TestEmbeddingExecutableSpacesVectorQueryFailureReturnsError(t *testing.T) {
 	t.Parallel()
-	s, versionID, profile, attachmentID := newEmbeddingCatalogFixture(t)
-	record := embeddingSetFixture(t.Context(), s, versionID, profile.Fingerprint, document.EmbeddingInputRenditionChunk, "chunk", attachmentID)
-	fingerprints := []string{record.VectorSpace.Descriptor.Fingerprint}
-	for range 100 {
-		pending, err := s.EmbeddingProviderRetryPending(t.Context(), fingerprints)
-		require.NoError(t, err)
-		require.False(t, pending)
-	}
+	s, _, _, _ := newEmbeddingCatalogFixture(t)
+	fingerprints := []string{embeddingCatalogDescriptor().Fingerprint}
+	err := s.withReadTx(t.Context(), func(tx *sql.Tx) error {
+		_, err := embeddingExecutableSpacesWithQueries(t.Context(), tx, fingerprints,
+			`SELECT canonical_profile FROM processing_profiles`,
+			`SELECT missing_column FROM embedding_vector_spaces`)
+		return err
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing_column")
 }
 
 func checkEmbeddingCatalogDeduplicatesExactSetsButFencesAttachmentContext(t *testing.T, open func(*testing.T) *Store) {

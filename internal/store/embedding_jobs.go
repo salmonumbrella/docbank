@@ -455,7 +455,13 @@ func (s *Store) claimEmbeddingWork(ctx context.Context, jobID, owner string, at 
 // The claim query still matches each job's binding to an executable descriptor;
 // enqueueing already checks the binding's authority over its selected space.
 func embeddingExecutableSpaces(ctx context.Context, tx *sql.Tx, fingerprints []string) ([]byte, error) {
-	profileRows, err := tx.QueryContext(ctx, `SELECT canonical_profile FROM processing_profiles`)
+	return embeddingExecutableSpacesWithQueries(ctx, tx, fingerprints,
+		`SELECT canonical_profile FROM processing_profiles`,
+		`SELECT vector_space_id,contract_version,descriptor_json FROM embedding_vector_spaces`)
+}
+
+func embeddingExecutableSpacesWithQueries(ctx context.Context, tx *sql.Tx, fingerprints []string, profileQuery, vectorSpaceQuery string) ([]byte, error) {
+	profileRows, err := tx.QueryContext(ctx, profileQuery)
 	if err != nil {
 		return nil, err
 	}
@@ -489,7 +495,7 @@ func embeddingExecutableSpaces(ctx context.Context, tx *sql.Tx, fingerprints []s
 	if rowsErr != nil {
 		return nil, rowsErr
 	}
-	spaceRows, err := tx.QueryContext(ctx, `SELECT vector_space_id,contract_version,descriptor_json FROM embedding_vector_spaces`)
+	spaceRows, err := tx.QueryContext(ctx, vectorSpaceQuery)
 	if err != nil {
 		return nil, err
 	}
