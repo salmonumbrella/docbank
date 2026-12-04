@@ -22,7 +22,10 @@ import (
 
 func TestEmbeddingExecutableSpacesVectorQueryFailureReturnsError(t *testing.T) {
 	t.Parallel()
-	s, _, _, _ := newEmbeddingCatalogFixture(t)
+	s, versionID, profile, attachmentID := newEmbeddingCatalogFixture(t)
+	_ = versionID
+	_ = profile
+	_ = attachmentID
 	fingerprints := []string{embeddingCatalogDescriptor().Fingerprint}
 	err := s.withReadTx(t.Context(), func(tx *sql.Tx) error {
 		_, err := embeddingExecutableSpacesWithQueries(t.Context(), tx, fingerprints,
