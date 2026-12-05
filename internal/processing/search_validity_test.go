@@ -218,7 +218,7 @@ func TestProcessingSearchValidityOnlyListsApplicableSuccessors(t *testing.T) {
 	require.NoError(t, err)
 	change, err = f.catalog.PutSupersession(ctx, next.ID, old.ID, change.Node.Revision, new(""))
 	require.NoError(t, err)
-	change, err = f.catalog.PutSupersession(ctx, future.ID, old.ID, change.Node.Revision, new(""))
+	_, err = f.catalog.PutSupersession(ctx, future.ID, old.ID, change.Node.Revision, new(""))
 	require.NoError(t, err)
 	_, err = f.catalog.PutEffectiveWindow(ctx, future.ID, future.Revision, "2026-01-01", "")
 	require.NoError(t, err)
