@@ -57,6 +57,7 @@ type answerFakeClient struct {
 	coverageFence api.DocumentSourceFence
 	empty         bool
 	validations   int
+	validationReq []api.DocumentSearchValidationRequest
 	coverageErr   error
 }
 
@@ -131,12 +132,13 @@ func (f *answerFakeClient) ResolveDocumentSourceFence(context.Context, api.Docum
 	return api.DocumentSourceFenceResolution{Fence: fence, FenceFingerprint: fingerprint, ObservedScopeCount: len(versions)}, err
 }
 
-func (f *answerFakeClient) ValidateDocumentSearch(context.Context, api.DocumentSearchValidationRequest) error {
+func (f *answerFakeClient) ValidateDocumentSearch(_ context.Context, req api.DocumentSearchValidationRequest) error {
 	f.validations++
+	f.validationReq = append(f.validationReq, req)
 	return nil
 }
 func (f *answerFakeClient) SearchDocuments(ctx context.Context, req api.DocumentSearchRequest) (api.DocumentSearchReport, error) {
-	if f.empty && req.Scope != nil && len(req.Fence.ContentVersionIDs) > 0 {
+	if req.Scope != nil && (req.Fence.VaultUID != "" || len(req.Fence.ContentVersionIDs) > 0) {
 		return api.DocumentSearchReport{}, errors.New("document selection cannot combine a fence with an all-live scope")
 	}
 	report := f.report
@@ -298,14 +300,27 @@ func TestAnswerQuestionRelevanceOnlyForRerankedPrefix(t *testing.T) {
 }
 
 func TestAnswerQuestionEmptyFenceValidatesWithoutSearch(t *testing.T) {
-	for _, tc := range []struct{ binding, rerank bool }{{true, false}, {false, false}, {true, true}} {
-		t.Run(fmt.Sprintf("binding=%t/rerank=%t", tc.binding, tc.rerank), func(t *testing.T) {
+	for _, tc := range []struct {
+		name, profile, wantProfile, wantMode string
+		binding, rerank                      bool
+	}{{name: "default", binding: true, wantProfile: "default", wantMode: "hybrid"}, {name: "local", profile: "local", wantProfile: "local", wantMode: "lexical"}, {name: "default rerank", binding: true, rerank: true, wantProfile: "default", wantMode: "hybrid"}, {name: "images-only", profile: "images-only", wantProfile: "images-only", wantMode: "lexical"}} {
+		t.Run(tc.name, func(t *testing.T) {
 			f := &answerFakeClient{empty: true}
-			if !tc.binding {
+			if tc.profile != "" {
+				f.profiles = []api.ProcessingProfileSummary{{Name: tc.profile, Fingerprint: strings.Repeat("a", 64)}}
+			} else if !tc.binding {
 				f.profiles = []api.ProcessingProfileSummary{{Name: "local", Fingerprint: strings.Repeat("a", 64)}}
 			}
 			session := func(ctx context.Context, fn func(context.Context, answerClient) error) error { return fn(ctx, f) }
-			out, links, err := answerQuestion(t.Context(), session, []byte(fmt.Sprintf(`{"question":"example","rerank":%t}`, tc.rerank)))
+			args := fmt.Sprintf(`{"question":"example","rerank":%t`, tc.rerank)
+			if tc.profile != "" {
+				args += fmt.Sprintf(`,"profile":%q`, tc.profile)
+			}
+			args += "}"
+			out, links, err := answerQuestion(t.Context(), session, []byte(args))
+			if len(f.validationReq) != 1 || f.validationReq[0].Mode != tc.wantMode || f.validationReq[0].Profile != tc.wantProfile || !f.validationReq[0].ContentFirst {
+				t.Fatalf("validation=%+v", f.validationReq)
+			}
 			if err != nil || f.validations != 1 || len(f.requests) != 0 || out.Receipt.SearchExecuted || out.Receipt.ExecutedQuerySHA256 != "" || out.Status != AnswerStatusNoMatch || !out.CoverageComplete || len(out.CoverageReasons) != 0 {
 				t.Fatalf("out=%+v err=%v", out, err)
 			}
