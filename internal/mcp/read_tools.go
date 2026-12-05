@@ -126,13 +126,6 @@ func executeReadTool(
 		return nil, errors.New("unknown Docbank read tool")
 	}
 	if err != nil {
-		if name == "search_documents" {
-			if facts, _ := toolProblemFacts(err); facts.Code != "" {
-				if result, ok := domainToolErrorResult(facts.Code, 0); ok {
-					return result, nil
-				}
-			}
-		}
 		return nil, err
 	}
 	result, err := boundedToolSuccess(validator, output, links)
@@ -466,13 +459,6 @@ func searchDocuments(
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
 			if facts.Code == "processing_profile_unavailable" {
-				if input.Filters != nil {
-					result, searchErr := runDocumentSearch(ctx, c, input, false, &resolution)
-					if searchErr != nil {
-						return documentSearchResponse{}, searchErr
-					}
-					return result, nil
-				}
 				return documentSearchResponse{problem: availableProfilesError(profiles)}, nil
 			}
 			return documentSearchResponse{}, err
@@ -498,10 +484,6 @@ func searchDocuments(
 			attempt, err = tryProfileSearch(ctx, profiles, selected, candidates, retry, func(profile, binding string) (documentSearchResponse, error) { return run(profile, binding, mode) })
 		} else if mode == "semantic" {
 			attempt.value, err = run(selected.Name, input.BindingID, mode)
-		}
-		if mode == "hybrid" && len(candidates) == 0 {
-			attempt.value, err = run(selected.Name, input.BindingID, mode)
-			attempt.binding = selected.Name
 		}
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
