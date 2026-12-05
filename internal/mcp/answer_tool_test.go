@@ -136,7 +136,9 @@ func (f *answerFakeClient) ValidateDocumentSearch(context.Context, api.DocumentS
 	return nil
 }
 func (f *answerFakeClient) SearchDocuments(ctx context.Context, req api.DocumentSearchRequest) (api.DocumentSearchReport, error) {
-	f.requests = append(f.requests, req)
+	if f.empty && req.Scope != nil && len(req.Fence.ContentVersionIDs) > 0 {
+		return api.DocumentSearchReport{}, errors.New("document selection cannot combine a fence with an all-live scope")
+	}
 	report := f.report
 	report.Results = f.results
 	encoded, err := json.Marshal(report)
@@ -152,7 +154,11 @@ func (f *answerFakeClient) SearchDocuments(ctx context.Context, req api.Document
 		_, _ = w.Write(encoded)
 	}))
 	defer daemon.Close()
-	return daemonconn.New(daemon.URL, "key").SearchDocuments(ctx, req)
+	result, err := daemonconn.New(daemon.URL, "key").SearchDocuments(ctx, req)
+	if err == nil {
+		f.requests = append(f.requests, req)
+	}
+	return result, err
 }
 func (f *answerFakeClient) ResolveDocumentSummaries(context.Context, api.DocumentSummaryResolveRequest) ([]api.DocumentSummary, error) {
 	return f.documents, nil

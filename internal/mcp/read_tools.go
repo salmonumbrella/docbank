@@ -508,9 +508,14 @@ func searchDocuments(
 				fallbackMode = mode
 			}
 			attempt.value, err = run(selected.Name, input.BindingID, fallbackMode)
-			attempt.binding = selected.Name
-			attempt.value.report.Degradations = append(attempt.value.report.Degradations,
-				semanticSearchGuidance(selected.Name, profiles, "", input.Rerank))
+			if err == nil {
+				attempt.binding = selected.Name
+				attempt.value.report.Degradations = append(attempt.value.report.Degradations,
+					semanticSearchGuidance(selected.Name, profiles, "", input.Rerank))
+			} else {
+				facts, _ := toolProblemFacts(err)
+				attempt.failure = facts.Code
+			}
 		}
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
