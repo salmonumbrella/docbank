@@ -251,7 +251,7 @@ func registerToolCatalog(
 		output := mustResolveSchema(tool.OutputSchema)
 		var handler sdkmcp.ToolHandler
 		switch tool.Name {
-		case "docbank.skills":
+		case "docbank_skills":
 			handler = appSkills().Handler
 		case kataContextTool.name, kataCiteTool.name:
 			handler = kataToolHandler(lease, tool.Name, output, logger)
@@ -362,13 +362,13 @@ func validToolSemantics(name string, arguments map[string]any) bool {
 		}
 		fallthrough
 	case "search_documents", "find_conflicts":
+		if name == "search_documents" && !validOptionalCalendarDate(arguments, "as_of") {
+			return false
+		}
 		if _, binding := arguments["binding_id"]; binding {
 			if _, profile := arguments["profile"]; !profile {
 				return false
 			}
-		}
-		if name == "search_documents" && !validOptionalCalendarDate(arguments, "as_of") {
-			return false
 		}
 		filters, ok := arguments["filters"].(map[string]any)
 		if !ok {
@@ -460,6 +460,9 @@ type searchProfileError struct{ code, message string }
 func (e *searchProfileError) Error() string { return e.message }
 
 func domainToolError(err error) (*sdkmcp.CallToolResult, bool) {
+	if versionErr, ok := errors.AsType[*daemonconn.VersionOrderError](err); ok {
+		return toolErrorResult(toolErrorOutput{Code: "daemon_version_order", Message: versionErr.Error()})
+	}
 	if render, ok := errors.AsType[*renderError](err); ok {
 		return toolErrorResult(toolErrorOutput{Code: render.code, Message: render.message})
 	}
@@ -864,7 +867,10 @@ func domainErrorMessage(code string) string {
 	}
 }
 
-func sanitizedRPCError(_ error) *jsonrpc.Error {
+func sanitizedRPCError(err error) *jsonrpc.Error {
+	if versionErr, ok := errors.AsType[*daemonconn.VersionOrderError](err); ok {
+		return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: versionErr.Error()}
+	}
 	return &jsonrpc.Error{Code: jsonrpc.CodeInternalError, Message: "internal Docbank MCP error"}
 }
 
@@ -880,6 +886,7 @@ func logOperationError(logger *slog.Logger, operation string, err error) {
 		if boundary, ok := errors.AsType[*daemonBoundaryError](err); ok {
 			code = boundary.diagnostic
 		}
+		_, versionOrder := errors.AsType[*daemonconn.VersionOrderError](err)
 		switch {
 		case errors.Is(err, errToolResultTooLarge):
 			code = "result_too_large"
@@ -889,6 +896,8 @@ func logOperationError(logger *slog.Logger, operation string, err error) {
 			code = "deadline_exceeded"
 		case errors.Is(err, errDaemonCredentialReuse):
 			code = "daemon_credential_reuse"
+		case versionOrder:
+			code = "daemon_version_order"
 		}
 	}
 	logger.Error("MCP operation failed", "operation", operation, "error_code", code)
