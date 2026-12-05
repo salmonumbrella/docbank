@@ -1839,6 +1839,8 @@ and is incompatible with this policy.
 
 ## Private search miss log
 
+Not in the latest release yet.
+
 The operator can enable a local log of searches that return no hits. It is off
 by default. On a shared daemon, enabling it lets the operator read every
 caller's recorded queries. Records live in the vault's metadata store, under
@@ -1852,8 +1854,6 @@ max_records = 5000
 ```
 
 `retention_days` accepts 1–365 days. `max_records` accepts 1–100000 records.
-`docbank daemon run --miss-log` enables recording for that foreground daemon
-run without changing the configuration file. There is no environment switch.
 
 The CLI, web app, TUI, and daemon-backed MCP report submitted searches that show
 no results, including searches with no documents in scope and web searches with
@@ -1871,8 +1871,7 @@ and source ID lists. The request body is capped at 64 KiB. Larger requests are r
 writes wait at most 100 ms for mutation admission and storage. A failed write leaves
 the search available and logs a fixed diagnostic.
 
-Use `docbank miss-log list`, `delete <id>`, or `purge` to manage records through
-the daemon. These operations require the master API credential. List responses
+List responses
 use `Cache-Control: no-store`. Browser sessions and MCP have no history
 management tools. Management remains available when recording is disabled. Lists
 exclude records older than `retention_days`, including on idle daemons. Startup
