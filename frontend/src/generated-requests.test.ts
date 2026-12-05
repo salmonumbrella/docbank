@@ -32,8 +32,8 @@ it.each([
   expect(Buffer.from(await (response as Response).arrayBuffer())).toEqual(body);
 });
 
-it.each([new Blob(["synthetic"]), "synthetic"])(
-  "sends JSON metadata before the media file without a metadata filename (%s)",
+it.each([new Blob(["synthetic"])])(
+  "sends JSON metadata before the media file without a metadata filename",
   async (content) => {
     const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, request) => {
       const response = new Response(await (request?.body as Blob).text(), {

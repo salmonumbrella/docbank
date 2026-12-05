@@ -592,6 +592,9 @@ func runDocumentSearch(ctx context.Context, c documentClient, input searchDocume
 			}
 		}
 		request.Fence = api.DocumentSourceFence{VaultUID: resolution.Fence.VaultUID, ContentVersionIDs: slices.Clone(resolution.Fence.ContentVersionIDs)}
+		if len(request.Fence.ContentVersionIDs) == 0 {
+			request.Scope = &api.DocumentSearchScope{Kind: "all_live"}
+		}
 		report, callErr = searchResolvedDocuments(ctx, c, request)
 	}
 	if callErr != nil {
