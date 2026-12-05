@@ -889,8 +889,10 @@ func TestSearchReadRerankOutputAndFalseBaseline(t *testing.T) {
 					hit := map[string]any{"vault_uid": testVaultID, "node_id": 7, "content_version_id": testVersionID, "rank": 1, "score": 1.0 / 61, "path": "/synthetic.md", "lexical_rank": 1, "evidence": []any{map[string]any{"kind": "node_name"}}}
 					report := map[string]any{"requested_mode": "lexical", "actual_mode": "lexical", "coverage": map[string]any{"binding_required": false, "scoped_documents": len(versions), "complete_documents": len(versions), "state": "complete"}, "degradations": []any{}, "results": []any{hit}, "trace": []any{}, "truncated": false}
 					if tc.outcome == "applied" {
-						hit["score"], hit["rerank_relevance"] = 0.72, 0.72
-						report["results"] = []any{hit, map[string]any{"vault_uid": testVaultID, "node_id": 8, "content_version_id": secondVersionID, "rank": 2, "score": 1.0 / 62, "path": "/second.md", "lexical_rank": 2, "evidence": []any{map[string]any{"kind": "node_name"}}}}
+						// Keep an unscored first hit ahead of a scored second hit. This
+						// exercises per-result optionality instead of relying on the first
+						// result always carrying the provider score.
+						report["results"] = []any{hit, map[string]any{"vault_uid": testVaultID, "node_id": 8, "content_version_id": secondVersionID, "rank": 2, "score": 0.72, "rerank_relevance": 0.72, "path": "/second.md", "lexical_rank": 2, "evidence": []any{map[string]any{"kind": "node_name"}}}}
 						report["reranking"] = map[string]any{"outcome": "applied", "candidate_count": 1}
 					}
 					if tc.outcome == "degraded" {
@@ -927,12 +929,10 @@ func TestSearchReadRerankOutputAndFalseBaseline(t *testing.T) {
 				assert.Equal(t, tc.outcome, receipt["outcome"])
 				if tc.outcome == "applied" {
 					assert.EqualValues(t, 1, receipt["candidate_count"])
-					require.Contains(t, hit, "rerank_relevance")
-					assert.InDelta(t, 0.72, hit["rerank_relevance"], 1e-9)
+					assert.NotContains(t, hit, "rerank_relevance")
 					secondHit, ok := hits[1].(map[string]any)
 					require.True(t, ok)
-					assert.NotContains(t, secondHit, "rerank_relevance")
-					assert.InDelta(t, 1.0/62, secondHit["score"], 1e-9)
+					assert.InDelta(t, 0.72, secondHit["rerank_relevance"], 1e-9)
 				} else {
 					assert.NotContains(t, hit, "rerank_relevance")
 					assert.Equal(t, "authorization_denied", receipt["cause"])

@@ -17,6 +17,8 @@ func checkSearchValiditySQLite(t *testing.T) {
 func checkSearchValidityPostgres(t *testing.T) {
 	t.Helper()
 	setup, owner := pgtest.NewDatabase(t)
+	release := pgtest.ReserveSchemaInstall(t)
+	defer release()
 	s := newPostgresSchemaStore(t, setup, pgschema.Config{Schema: "documents", SchemaOwner: owner})
 	checkSearchValidity(t, s, func(old, next int64) {
 		_, err := setup.ExecContext(t.Context(), `INSERT INTO documents.node_supersessions(successor_node_id,predecessor_node_id,note,recorded_at) VALUES($1,$2,'','2025-01-01T00:00:00Z')`, next, old)
@@ -30,6 +32,8 @@ func checkSearchValiditySnapshotPostgres(t *testing.T) {
 	t.Helper()
 	ctx := t.Context()
 	setup, owner := pgtest.NewDatabase(t)
+	release := pgtest.ReserveSchemaInstall(t)
+	defer release()
 	s := newPostgresSchemaStore(t, setup, pgschema.Config{Schema: "documents", SchemaOwner: owner})
 	scope, err := s.Mkdir(ctx, s.RootID(), "leases")
 	require.NoError(t, err)

@@ -5535,7 +5535,7 @@
                             aria-label={showingResults &&
                             row.node.kind === "file" &&
                             !matchExcerpt(row)
-                              ? row.path
+                            ? `${row.path}${validityReason(row.validity) ? ` · ${validityReason(row.validity)}` : ""}`
                               : undefined}
                           >
                             {#if showingResults && row.node.kind === "file"}

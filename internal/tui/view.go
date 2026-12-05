@@ -714,7 +714,7 @@ func appendWrapped(
 }
 
 func (m Model) naturalWhyLines(item row, width int) []string {
-	if m.mode != modeSearch || item.naturalMode == "" || item.naturalMode == naturalNames {
+	if m.mode != modeSearch || item.naturalMode == "" {
 		return nil
 	}
 	excerpt := item.excerpt
