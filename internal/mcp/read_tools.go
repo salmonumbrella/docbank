@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"uuid"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -466,13 +467,6 @@ func searchDocuments(
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
 			if facts.Code == "processing_profile_unavailable" {
-				if input.Filters != nil {
-					result, searchErr := runDocumentSearch(ctx, c, input, false, &resolution)
-					if searchErr != nil {
-						return documentSearchResponse{}, searchErr
-					}
-					return result, nil
-				}
 				return documentSearchResponse{problem: availableProfilesError(profiles)}, nil
 			}
 			return documentSearchResponse{}, err
@@ -500,8 +494,16 @@ func searchDocuments(
 			attempt.value, err = run(selected.Name, input.BindingID, mode)
 		}
 		if mode == "hybrid" && len(candidates) == 0 {
-			attempt.value, err = run(selected.Name, input.BindingID, mode)
+			// A profile without query embeddings can still provide lexical
+			// results. Avoid issuing a hybrid request that the daemon rejects.
+			fallbackMode := "lexical"
+			if selected.Name == "images-only" && !input.Rerank {
+				fallbackMode = mode
+			}
+			attempt.value, err = run(selected.Name, input.BindingID, fallbackMode)
 			attempt.binding = selected.Name
+			attempt.value.report.Degradations = append(attempt.value.report.Degradations,
+				semanticSearchGuidance(selected.Name, profiles, "", input.Rerank))
 		}
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
@@ -509,8 +511,8 @@ func searchDocuments(
 				return documentSearchResponse{}, err
 			}
 			if mode == "semantic" {
-				if code, _ := stableDomainError(err); code == "consent_required" {
-					return documentSearchResponse{}, err
+				if code, _ := stableDomainError(err); code == "consent_required" || strings.HasPrefix(code, "processing_consent_") {
+					return documentSearchResponse{problem: &searchProfileError{code: "consent_required", message: domainErrorMessage("consent_required")}}, nil
 				}
 				guidance := semanticSearchGuidance(selected.Name, profiles, attempt.failure, input.Rerank)
 				if nonQueryBinding && len(selected.QueryEmbeddingBindings) > 0 {
