@@ -64,7 +64,7 @@ func (f *answerFakeClient) ListDocumentProcessingProfiles(context.Context) ([]ap
 	if f.profiles != nil {
 		return f.profiles, nil
 	}
-	return []api.ProcessingProfileSummary{{Name: "default", Fingerprint: strings.Repeat("a", 64), QueryEmbeddingBindings: []string{"query"}, RerankingAvailable: true}}, nil
+	return []api.ProcessingProfileSummary{{Name: "default", Fingerprint: strings.Repeat("a", 64), QueryEmbeddingBindings: []string{"query"}, RerankingAvailable: true}, {Name: "images-only", Fingerprint: strings.Repeat("b", 64)}}, nil
 }
 func (f *answerFakeClient) GetPDFPageCoverage(_ context.Context, fence api.DocumentSourceFence) (api.CoverageReport, error) {
 	f.coverageFence = fence

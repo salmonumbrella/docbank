@@ -216,6 +216,8 @@ var searchCmd = &cobra.Command{
 		if automatic.report != nil {
 			empty = len(automatic.report.Results) == 0 && !slices.ContainsFunc(rep.Hits, func(hit api.SearchHit) bool { return hit.Node.Kind == "dir" })
 		}
+		var textCoverage api.SearchTextCoverage
+		var haveTextCoverage bool
 		defer func() {
 			if retErr == nil {
 				reportSearch(cmd, c, searchType, empty, searchAgent)
@@ -237,6 +239,12 @@ var searchCmd = &cobra.Command{
 						receipt = automatic.receipt
 						receipt.Truncated = receipt.Truncated || rep.Truncated
 					}
+					if haveTextCoverage {
+						if receipt.Coverage == nil {
+							receipt.Coverage = make(map[string]any)
+						}
+						receipt.Coverage["text"] = textCoverage
+					}
 					c.RecordMiss(cmd.Context(), receipt)
 				}
 			}
@@ -252,6 +260,9 @@ var searchCmd = &cobra.Command{
 			coverage, coverageErr := c.SearchTextCoverage(cmd.Context(), coverageOpts)
 			if coverageErr != nil {
 				slog.DebugContext(cmd.Context(), "search text coverage unavailable", "error", coverageErr)
+			} else {
+				textCoverage = coverage
+				haveTextCoverage = true
 			}
 			scoped := opts.SourcePresent || opts.PDFFilter != "" || opts.TagID != "" ||
 				opts.MIMEType != "" || opts.UnderNodeID != 0 || opts.UnderPath != "" || opts.ModifiedSince != "" || opts.ModifiedBefore != ""

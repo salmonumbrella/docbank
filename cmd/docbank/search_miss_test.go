@@ -94,7 +94,15 @@ func TestSubmittedSearchMissRecording(t *testing.T) {
 						require.Empty(t, misses[0].Filters)
 					}
 					if mode == "lexical" {
-						require.Equal(t, map[string]any{"no_text": float64(1), "families": []any{"pdf"}, "pending": float64(1)}, misses[0].Coverage["text"])
+						require.Equal(t, map[string]any{
+							"no_text":                       float64(1),
+							"families":                      []any{"pdf"},
+							"pending":                       float64(1),
+							"pdfs_without_text":             float64(0),
+							"pages_without_text":            float64(0),
+							"pdf_page_coverage_unavailable": float64(0),
+							"pdf_page_coverage_partial":     false,
+						}, misses[0].Coverage["text"])
 					}
 					if mode == "fuzzy" {
 						require.Equal(t, map[string]any{"status": "complete", "reasons": []any{}}, misses[0].Coverage["fuzzy"])

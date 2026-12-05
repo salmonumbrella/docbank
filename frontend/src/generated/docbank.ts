@@ -15473,7 +15473,7 @@ export const getRecordMissUrl = () => {
 /**
  * @summary Record a submitted empty search
  */
-export const recordMiss = async (missLogRequest: NonReadonly<MissLogRequest>, options?: Parameters<typeof sessionJSON>[1]): Promise<void> => {
+export const recordMiss = async (missLogRequest: MissLogRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<void> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -15779,7 +15779,7 @@ export const getPutEffectiveWindowUrl = (id: number,) => {
  * @summary Set a document effective window
  */
 export const putEffectiveWindow = async (id: number,
-    effectiveWindowRequest: NonReadonly<EffectiveWindowRequest>,
+    effectiveWindowRequest: EffectiveWindowRequest,
     headers: PutEffectiveWindowHeaders, options?: Parameters<typeof sessionJSON>[1]): Promise<ValidityReceipt> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
@@ -16019,7 +16019,7 @@ export const getPutSupersessionUrl = (id: number,
  */
 export const putSupersession = async (id: number,
     successorId: number,
-    supersessionRequest: NonReadonly<SupersessionRequest>,
+    supersessionRequest: SupersessionRequest,
     headers: PutSupersessionHeaders, options?: Parameters<typeof sessionJSON>[1]): Promise<ValidityReceipt> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {

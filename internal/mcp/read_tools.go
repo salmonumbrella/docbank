@@ -526,7 +526,7 @@ func searchDocuments(
 		}
 		result.report.RequestedMode, result.profile = input.Mode, attempt.profile.Name
 		if daemon, ok := c.(daemonDocumentClient); recordMiss && ok && len(result.report.Results) == 0 {
-			daemon.RecordMiss(ctx, api.DocumentSearchMiss(input.Query, input.Profile, result.request, result.report))
+			daemon.RecordMiss(ctx, api.DocumentSearchMiss(input.Query, result.request.Profile, result.request, result.report))
 		}
 		return result, nil
 	})

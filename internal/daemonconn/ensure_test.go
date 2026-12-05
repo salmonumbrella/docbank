@@ -284,8 +284,9 @@ func TestEnsureDiscoveryRejectsProtocolMismatch(t *testing.T) {
 	rec.Metadata[metaProtocolVersion] = "130" // Before document date queries.
 	assert.False(t, discoverOptions(true).Accept(rec, info), "daemons without document date queries must be replaced")
 	assert.True(t, discoverOptions(false).Accept(rec, info), "status and stop must discover the older daemon")
-	rec.Metadata[metaProtocolVersion] = "130" // Before validity declaration routes.
-	assert.False(t, discoverOptions(true).Accept(rec, info), "daemons without validity declaration routes must be replaced")
+	rec.Metadata[metaProtocolVersion] = "132" // Before validity declaration routes and miss-log receipts.
+	assert.False(t, discoverOptions(true).Accept(rec, info), "protocol 132 daemons must be replaced")
+	assert.True(t, discoverOptions(false).Accept(rec, info), "status and stop must discover protocol 132 daemons")
 	rec.Metadata[metaProtocolVersion] = daemonProtocolVersion
 	assert.True(t, discoverOptions(true).Accept(rec, info), "daemons with validity declaration routes must be accepted")
 	rec.Metadata[metaProtocolVersion] = daemonProtocolVersion + "-other"
@@ -495,9 +496,9 @@ func TestEnsureReplacesIncompatibleDaemon(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	rec.Address = strings.TrimPrefix(server.URL, "http://")
-	// Protocol 130 has no validity declaration routes, even with the same dev version.
+	// Protocol 132 predates the validity declaration and miss-log contracts.
 	rec.Metadata[MetaExplicitStart] = "true"
-	rec.Metadata[metaProtocolVersion] = "130"
+	rec.Metadata[metaProtocolVersion] = "132"
 	_, err := RuntimeStore(root).Write(rec)
 	require.NoError(t, err)
 	result, err := ensureDaemon(t.Context(), root, false,

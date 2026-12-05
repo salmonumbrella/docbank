@@ -91,8 +91,8 @@ func NewSearcher(config SearcherConfig) (*Searcher, error) {
 		reranking: config.Reranking, mediaEvidence: config.MediaEvidence}, nil
 }
 
-// SearchEmpty reports a semantic or hybrid scope already observed to be empty,
-// without acquiring semantic authority or sending query text to a provider.
+// SearchEmpty reports a scope already observed to be empty, without acquiring
+// semantic authority or sending query text to a provider.
 func (searcher *Searcher) SearchEmpty(ctx context.Context, mode Mode, bindingRequired bool) (Report, error) {
 	if err := ctx.Err(); err != nil {
 		return Report{}, err
@@ -100,6 +100,8 @@ func (searcher *Searcher) SearchEmpty(ctx context.Context, mode Mode, bindingReq
 	coverage := Coverage{State: CoverageComplete, BindingRequired: bindingRequired}
 	var report Report
 	switch mode {
+	case ModeLexical, ModeAuto:
+		report = laneReport(mode, ModeLexical, coverage, nil, false)
 	case ModeSemantic:
 		report = laneReport(mode, mode, coverage, nil, false)
 	case ModeHybrid:

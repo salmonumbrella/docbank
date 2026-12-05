@@ -527,11 +527,10 @@ func TestSearchReadScopedEmptySearchSkipsVaultInfo(t *testing.T) {
 			assert.Zero(t, infoCalls)
 			if test.wantError {
 				assert.Zero(t, missCalls)
-				require.Error(t, err)
-				facts, ok := daemonProblemFacts(err)
-				require.True(t, ok)
-				assert.Equal(t, test.wantCode, facts.Code)
-				assert.Nil(t, result)
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				assert.True(t, result.IsError)
+				assert.Equal(t, test.wantCode, structuredMap(t, result.StructuredContent)["code"])
 				return
 			}
 			require.NoError(t, err)
