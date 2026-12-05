@@ -467,6 +467,13 @@ func searchDocuments(
 		if err != nil {
 			facts, _ := toolProblemFacts(err)
 			if facts.Code == "processing_profile_unavailable" {
+				if input.Filters != nil {
+					result, searchErr := runDocumentSearch(ctx, c, input, false, &resolution)
+					if searchErr != nil {
+						return documentSearchResponse{}, searchErr
+					}
+					return result, nil
+				}
 				return documentSearchResponse{problem: availableProfilesError(profiles)}, nil
 			}
 			return documentSearchResponse{}, err
