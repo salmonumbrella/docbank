@@ -1023,7 +1023,7 @@ func boundedToolSuccess(
 
 // searchResolvedDocuments validates empty scopes without issuing an unscoped search.
 func searchResolvedDocuments(ctx context.Context, c documentClient, req api.DocumentSearchRequest) (api.DocumentSearchReport, error) {
-	if len(req.Fence.ContentVersionIDs) > 0 {
+	if len(req.Fence.ContentVersionIDs) > 0 || req.Scope != nil {
 		return c.SearchDocuments(ctx, req)
 	}
 	err := c.ValidateDocumentSearch(ctx, api.DocumentSearchValidationRequest{
