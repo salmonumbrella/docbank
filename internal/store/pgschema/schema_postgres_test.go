@@ -287,6 +287,8 @@ func TestSetupRefusesUnownedOrInvalidState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			db, owner := pgtest.NewDatabase(t)
+			release := pgtest.ReserveSchemaInstall(t)
+			defer release()
 			cfg := Config{Schema: "documents", SchemaOwner: owner}
 			if tc.name != "empty schema" && tc.name != "unrelated schema" {
 				_, err := setupFreshSchema(t, db, cfg)
@@ -308,6 +310,8 @@ func TestSetupRefusesUnownedOrInvalidState(t *testing.T) {
 func TestSetupRollsBackFailedCommit(t *testing.T) {
 	t.Parallel()
 	db, owner := pgtest.NewDatabase(t)
+	release := pgtest.ReserveSchemaInstall(t)
+	defer release()
 	// A deferred trigger fails after setup has created and validated the identity.
 	// This exercises the commit boundary, not just an early syntax failure.
 	_, err := db.ExecContext(t.Context(), `
@@ -338,6 +342,8 @@ func TestSetupRollsBackFailedCommit(t *testing.T) {
 func TestConcurrentSetup(t *testing.T) {
 	t.Parallel()
 	db, owner := pgtest.NewDatabase(t)
+	release := pgtest.ReserveSchemaInstall(t)
+	defer release()
 	cfg := Config{Schema: "documents", SchemaOwner: owner}
 	const count = 6
 	ids := make([]uuid.UUID, count)
@@ -359,6 +365,8 @@ func TestConcurrentSetup(t *testing.T) {
 func TestSetupCancellationDoesNotPublish(t *testing.T) {
 	t.Parallel()
 	db, owner := pgtest.NewDatabase(t)
+	release := pgtest.ReserveSchemaInstall(t)
+	defer release()
 	cfg := Config{Schema: "documents", SchemaOwner: owner}
 	release := pgtest.ReserveSchemaInstall(t)
 	defer release()
