@@ -31,8 +31,11 @@ func TestToolNames(t *testing.T) {
 }
 
 const (
-	defaultToolCatalogBudget  = 151_024
-	allWriteToolCatalogBudget = 248_668
+	// Validity metadata adds a bounded schema to search results. Keep one KiB
+	// of headroom so small schema additions do not immediately exhaust the
+	// transport budget.
+	defaultToolCatalogBudget  = 152_048
+	allWriteToolCatalogBudget = 249_692
 )
 
 func listCatalogThroughClient(t *testing.T, server *Server) *sdkmcp.ListToolsResult {
