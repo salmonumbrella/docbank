@@ -348,14 +348,11 @@ func TestConcurrentSetup(t *testing.T) {
 	const count = 6
 	ids := make([]uuid.UUID, count)
 	errs := make([]error, count)
-	// The calls race for one schema; only the first installs it.
-	release := pgtest.ReserveSchemaInstall(t)
 	var wg sync.WaitGroup
 	for i := range count {
 		wg.Go(func() { ids[i], errs[i] = Setup(t.Context(), db, cfg) })
 	}
 	wg.Wait()
-	release()
 	for i := range count {
 		require.NoError(t, errs[i])
 		assert.Equal(t, ids[0], ids[i])
@@ -365,8 +362,6 @@ func TestConcurrentSetup(t *testing.T) {
 func TestSetupCancellationDoesNotPublish(t *testing.T) {
 	t.Parallel()
 	db, owner := pgtest.NewDatabase(t)
-	release := pgtest.ReserveSchemaInstall(t)
-	defer release()
 	cfg := Config{Schema: "documents", SchemaOwner: owner}
 	release := pgtest.ReserveSchemaInstall(t)
 	defer release()
