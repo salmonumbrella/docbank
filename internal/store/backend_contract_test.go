@@ -2583,6 +2583,7 @@ var backendSuites = []backendSuite{
 		{"AuditEnrollmentPhotoReceipt", nil, checkAuditEnrollmentPhotoReceiptPostgres},
 	}},
 	{name: "documents", postgres: "native operations", scope: "Ordinary and audited creation, replacement, revert and moves; directory search-scope normalization; physical and photo effects.", scenarios: []backendScenario{
+		{"SupersessionMetadataGraphValidation", nil, checkSupersessionMetadataGraphValidationPostgres},
 		{"SearchUnderPathNormalization", func(t *testing.T) {
 			t.Helper()
 			checkSearchUnderPathNormalization(t, newTestStore)
