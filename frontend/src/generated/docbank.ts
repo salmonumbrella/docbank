@@ -2271,6 +2271,11 @@ export interface DocumentSearchRerankingReceipt {
   outcome: string;
 }
 
+export type DocumentResultValidityState = typeof DocumentResultValidityState[keyof typeof DocumentResultValidityState];
+export const DocumentResultValidityState = { current: 'current', superseded: 'superseded', expired: 'expired', not_yet_effective: 'not_yet_effective' } as const;
+export interface DocumentValiditySuccessor { effective_from?: string; node_id: number; path: string; }
+export interface DocumentResultValidity { effective_from?: string; effective_to?: string; state: DocumentResultValidityState; superseded_by: DocumentValiditySuccessor[]; }
+
 export interface DocumentSearchResult {
   content_version_id: string;
   evidence: DocumentEvidenceReference[];
@@ -2291,6 +2296,7 @@ export interface DocumentSearchResult {
   rerank_relevance?: number | null;
   score: number;
   semantic_rank?: number;
+  validity?: DocumentResultValidity;
   vault_uid: string;
 }
 
@@ -2304,6 +2310,7 @@ export interface DocumentSearchReport {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   actual_mode: string;
+  as_of: string;
   coverage: DocumentSearchCoverage;
   degradations: string[];
   /** @maxItems 4096 */
@@ -2366,6 +2373,7 @@ export interface DocumentSearchScope {
 export interface DocumentSearchRequest {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  as_of?: string;
   /** @maxLength 128 */
   binding_id?: string;
   content_first?: boolean;
