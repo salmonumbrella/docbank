@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-02
+last_edited: 2026-12-14
 title: Web application
 description: Find, read, organize, and export documents in the local, authenticated web app.
 ---
@@ -24,6 +24,7 @@ Choose a task:
 
 - [Browse the vault](#browse-the-vault), [use keyboard shortcuts](#use-keyboard-shortcuts), inspect document details, or
   [select documents on this page](#select-documents-on-this-page).
+- [Read a Markdown note or compare a checkpoint](#read-markdown-in-memory).
 - [Upload files](#upload-verified-documents), [import email](#import-a-mailbox), or [download content](#download-verified-content).
 - [Process a version and read its text](#process-a-version-and-read-its-text).
 - [Read archived email](#read-archived-email) and [follow attachments](#follow-email-attachments).
@@ -47,8 +48,8 @@ require the CLI or another API client.
 
 ## Browse the vault
 
-Switch between workspaces using **Documents** and **Photos** at the top of the
-sidebar. In Photos, the sidebar shows **Library**, **Map**, **Albums**,
+Choose **Documents**, **Photos**, or **Memory** at the top of the sidebar.
+In Photos, the sidebar shows **Library**, **Map**, **Albums**,
 **People**, and your album list. Switching between Documents and Photos keeps
 your place until the session locks, while leaving an album resets its view. You
 can open Library at `/photos`, the album index at `/photos/albums`, People at
@@ -109,12 +110,60 @@ six tags.
 
 ![The slide-out navigation menu on a narrow screen](https://docbank.ai/assets/generated/web-navigation-mobile.png)
 
+## Read Markdown in Memory
+
+Choose **Memory** or open `/memory` in the local web app. An administrator
+must first enroll a Markdown folder as a collection. Memory reads the notes
+you have access to and leaves the original files untouched.
+
+### What does the procedure say now?
+
+Choose a **Collection** and search for a note. The result count, snippets,
+last complete scan, and capture mode apply to that collection. Select a path
+to open **Current · observed**. Check the observation time before relying on
+the text. A watcher can miss short-lived saves, and search indexing can lag
+behind capture. **Source status unknown** means Docbank could not verify the
+source. It does not establish that anyone deleted the file.
+
+### Which version did we test?
+
+Open the exact link from the test record. If you have the node ID and version
+UUID, choose **Open exact version** in the collection. If those identifiers
+are ambiguous, use the complete reference. To find a note that moved or
+disappeared, choose **History** and enter its former path relative to the
+collection. From an open note, **History** follows that note across proven
+renames. Select a surviving observation or a specific writer checkpoint.
+
+Check the path, time, version UUID, and SHA-256 in **Exact version**. Choose
+**Compare with current** to see removed and added lines, or **Show current**
+to open the latest verified observation. If another file occupies the same
+path, Memory can offer **Open same path · identity unverified** separately.
+Opening it makes a new selection. Docbank checks access again on each read.
+A pruned version or a change in permissions can make an old link unavailable.
+Docbank never substitutes today's file for the requested version.
+
+### How do I keep the evidence?
+
+A checkpoint records the bytes Docbank accepted for the writer's digest.
+**Copy reference** copies an exact link and its receipt. A link identifies
+bytes but cannot keep them from being pruned or grant anyone access.
+
+1. Open the writer checkpoint in **History**. Under **Retention**, enter a
+   reason such as `Restore drill` and choose **Place hold**.
+2. Check for **Held** and your reason before sharing the reference. Another
+   observation can protect the same version. **Retention unknown** means
+   Docbank could not verify protection.
+3. When the evidence is no longer needed, check the owner, reason, and hold
+   ID. Choose **Release hold**, then **Confirm release**. Other holds remain
+   in effect. Removing a link or deleting the source never releases a hold.
+
 ## Use keyboard shortcuts
 
-To see every shortcut, press <kbd>?</kbd> or choose the keyboard button in the
-top bar. Press <kbd>/</kbd> to focus search, <kbd>j</kbd> or <kbd>k</kbd> to
-inspect the next or previous loaded row, <kbd>Space</kbd> to check or uncheck
-the inspected file, <kbd>Enter</kbd> to open the inspected folder, and
+In Documents or Photos, press <kbd>?</kbd> or choose the keyboard button
+in the top bar to see shortcuts. In Documents, press <kbd>/</kbd> to focus
+search, <kbd>j</kbd> or <kbd>k</kbd> to inspect the next or previous loaded
+row, <kbd>Space</kbd> to check or uncheck the inspected file,
+<kbd>Enter</kbd> to open the inspected folder, and
 <kbd>Escape</kbd> to clear your page selection. Row navigation stops at the
 loaded page boundary and never fetches another page.
 
@@ -1413,6 +1462,7 @@ credential for these operations:
 | Permission | Limit |
 |------------|-------|
 | Read the tree, nodes, search results, tags, versions, and provenance | Uses the same result limits and document IDs as the ordinary API. |
+| Browse Memory, read notes and history, and manage version holds | Rechecks collection access. A browser session cannot enroll a collection or write to its source. |
 | Read audit status and history | Does not enroll or change a permanent scope. |
 | Verify permanent audit history | Does not run general metadata/content verification or backup verification. |
 | Read background jobs and physical storage status | Can pause or resume supported lanes, set visual preview concurrency, and cancel individual storage operations. |

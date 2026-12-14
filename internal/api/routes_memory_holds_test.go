@@ -92,34 +92,52 @@ func TestMemoryHoldUnavailableReceiptRequiresScope(t *testing.T) {
 	require.NotContains(t, body, "memory_receipt_unavailable")
 }
 
-func TestMemoryHoldBrowserSessionDenied(t *testing.T) {
+func TestMemoryBrowserCollectionHolds(t *testing.T) {
 	t.Parallel()
 	ts, _, _, req := memoryHoldServer(t)
 	path := "/api/v1/memory/collections/" + req.Observation.CollectionID + "/holds"
 	archive := "/api/v1/memory/archive/collections/" + req.Observation.CollectionID + "/holds"
-	res, body := do(t, ts, http.MethodPost, path, nil, req)
+	headers := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
+	res, body := do(t, ts, http.MethodPost, path, headers, req)
 	require.Equal(t, http.StatusOK, res.StatusCode, body)
 	var hold store.MemoryHold
 	require.NoError(t, json.Unmarshal([]byte(body), &hold))
 	release := "/" + hold.ID + "/release"
-	headers := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
+	res, body = get(t, ts, path+"?limit=100", headers)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	var page api.MemoryHoldPage
+	require.NoError(t, json.Unmarshal([]byte(body), &page))
+	require.Equal(t, []store.MemoryHold{hold}, page.Items)
+
+	// Browser access still requires an eligible path and the original collection.
+	excluded := req
+	excluded.Observation.Path = "private/restore.md"
+	res, body = do(t, ts, http.MethodPost, path, headers, excluded)
+	require.Equal(t, http.StatusNotFound, res.StatusCode, body)
+	require.NotContains(t, body, req.Reason)
+	res, body = do(t, ts, http.MethodPost, memoryHoldURL+release, headers, nil)
+	require.Equal(t, http.StatusNotFound, res.StatusCode, body)
+	require.NotContains(t, body, hold.ID)
+
 	for _, tc := range []struct {
 		method, url string
-		payload     any
 	}{
-		{http.MethodPost, path, req},
-		{http.MethodGet, path, nil},
-		{http.MethodPost, path + release, nil},
-		{http.MethodGet, archive, nil},
-		{http.MethodPost, archive + release, nil},
+		{http.MethodGet, archive},
+		{http.MethodPost, archive + release},
 	} {
-		res, body := do(t, ts, tc.method, tc.url, headers, tc.payload)
+		res, body := do(t, ts, tc.method, tc.url, headers, nil)
 		require.Equal(t, http.StatusForbidden, res.StatusCode, body)
 		require.Contains(t, body, "web_session_read_only")
 		require.NotContains(t, body, hold.ID)
 		require.NotContains(t, body, req.Observation.Path)
 		require.NotContains(t, body, req.Reason)
 	}
+	res, body = do(t, ts, http.MethodPost, path+release, headers, nil)
+	require.Equal(t, http.StatusOK, res.StatusCode, body)
+	var released store.MemoryHold
+	require.NoError(t, json.Unmarshal([]byte(body), &released))
+	require.Equal(t, hold.ID, released.ID)
+	require.NotNil(t, released.ReleasedAt)
 }
 
 func TestMemoryHoldKeyBoundary(t *testing.T) {

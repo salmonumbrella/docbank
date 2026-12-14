@@ -1,5 +1,9 @@
 <script lang="ts">
   import { webURL, webPath } from "./web-path.js";
+  import NotebookIcon from "@lucide/svelte/icons/notebook";
+  import MemoryWorkspace from "./MemoryWorkspace.svelte";
+  import { memoryClient } from "./memoryClient.js";
+  import { memoryPath, parseMemory, type Selection as MemorySelection } from "./memoryRoute.js";
   import VaultDrawer from "./VaultDrawer.svelte";
   import ToolPage from "./ToolPage.svelte";
   import SettingsPage from "./SettingsPage.svelte";
@@ -318,6 +322,8 @@
 
   let { folderPageSize = 1000 }: { folderPageSize?: number } = $props();
   let webSession = $state("");
+  let memoryMode = $state(webPath() === "/memory");
+  const memory = $derived(memoryClient(webSession));
   let hostedRoute = $state<HostedVaultRoute | null>(parseHostedVaultRoute(webPath()));
   let hostedProviders = $state<ProviderSummary[]>([]);
   let hostedProvidersLoaded = $state(false);
@@ -519,13 +525,18 @@
     ensureLocalVaultLoaded(webSession);
   }
 
-  function enterHostedRoute(next: HostedVaultRoute): void {
+  function closeWorkspacePanels(): void {
     navOpen = false;
     activePanel = null;
+    readerRequest++;
     reader = undefined;
     shortcutHelpOpen = false;
     manageTagsTarget = null;
     batchTagsTargets = null;
+  }
+
+  function enterHostedRoute(next: HostedVaultRoute): void {
+    closeWorkspacePanels();
     photoMode = false;
     docsPage = null;
     hostedRoute = next;
@@ -561,7 +572,7 @@
   $effect(() => {
     void productionsDiscoveryRevision;
     const session = webSession;
-    if (!session || hostedRoute) return;
+    if (!session || hostedRoute || memoryMode) return;
     const controller = new AbortController();
     const live = () => !controller.signal.aborted && session === webSession;
     const onFailure = (cause: unknown) => {
@@ -586,7 +597,10 @@
     return () => controller.abort();
   });
   let nodeVersionHash = $state(location.hash);
-  const nodeVersionSelection = $derived(parseNodeVersionLink(nodeVersionHash));
+  let memorySelection = $derived<MemorySelection | "invalid">(
+    memoryMode ? parseMemory(nodeVersionHash) : "invalid",
+  );
+  const nodeVersionSelection = $derived(memoryMode ? null : parseNodeVersionLink(nodeVersionHash));
   const nodeVersionKey = $derived(
     nodeVersionSelection &&
       ("error" in nodeVersionSelection
@@ -747,7 +761,9 @@
   let hiddenWorkspace = $state<HiddenPhotos>();
   const shortcutManager = createShortcutManager();
   let libraryWorkspace = $state<PhotosWorkspace>();
-  let photoID = $state(new URLSearchParams(location.hash.slice(1)).get("photo") ?? "");
+  let photoID = $state(
+    webPath() === "/memory" ? "" : (new URLSearchParams(location.hash.slice(1)).get("photo") ?? ""),
+  );
   const activePhotos = () =>
     hiddenMode
       ? hiddenWorkspace?.activePhotos()
@@ -776,8 +792,44 @@
     );
   });
   onMount(() => photoNavigation.listen());
+  function navigateMemory(selection: MemorySelection) {
+    if (photoMode && retainedPhotoEditor()?.canChangeTarget() === false) return;
+    if (photoMode) {
+      clearPhotoNotice();
+      const previous = activePhotos();
+      if (previous) previous.viewerReturn = undefined;
+      hiddenPhotoActionError = "";
+      photoMode = false;
+      photoID = "";
+    }
+    navOpen = false;
+    const path = memoryPath(selection);
+    // History can reopen the observation already in the address bar.
+    // Give it a fresh selection without adding a duplicate Back entry.
+    if (memoryMode && webURL(path) === location.pathname + location.search + location.hash) {
+      memorySelection = selection;
+      return;
+    }
+    pushPhotoHistory(null, path);
+  }
+
+  function syncMemoryMode(path: string) {
+    const wasMemory = memoryMode;
+    memoryMode = path === "/memory";
+    if (memoryMode && !wasMemory) {
+      closeWorkspacePanels();
+      queryBarOpen = false;
+    }
+    if (wasMemory && !memoryMode && webSession) {
+      if (!parseHostedVaultRoute(path)) ensureLocalVaultLoaded(webSession);
+      pendingUpload?.start();
+      pendingUpload = undefined;
+    }
+  }
+
   function pushPhotoHistory(state: Record<string, unknown> | null, url: string) {
     photoNavigation.push(state, webURL(url));
+    syncMemoryMode(webPath());
     nodeVersionHash = location.hash;
     if (!isPhotoPath(webPath())) docsPage = pageAt(webPath());
   }
@@ -841,6 +893,7 @@
     if (photoNavigation.blocked()) return;
     nodeVersionHash = location.hash;
     const currentPath = webPath();
+    syncMemoryMode(currentPath);
     const nextHosted = parseHostedVaultRoute(currentPath);
     if (nextHosted) {
       enterHostedRoute(nextHosted);
@@ -852,12 +905,12 @@
     }
     if (hostedRoute) {
       hostedRoute = null;
-      if (webSession) ensureLocalVaultLoaded(webSession);
+      if (webSession && !memoryMode) ensureLocalVaultLoaded(webSession);
     }
     if (!isPhotoPath(currentPath)) docsPage = pageAt(currentPath);
     if (docsPage === "settings") settingsSection = settingsSectionFromHash(location.hash);
     clearPhotoNotice();
-    const id = new URLSearchParams(location.hash.slice(1)).get("photo") ?? "",
+    const id = memoryMode ? "" : (new URLSearchParams(location.hash.slice(1)).get("photo") ?? ""),
       path = webPath();
     const showing = photoMode && path === photoPath;
     // Album views are recreated when their path changes, so only the open album can keep a return record.
@@ -1394,7 +1447,7 @@
     photoMode = true;
     photoPath = path;
     photoID = "";
-    pushPhotoHistory(null, `${path}${location.search}${hashWithoutPhoto()}`);
+    pushPhotoHistory(null, memoryMode ? path : `${path}${location.search}${hashWithoutPhoto()}`);
     if (path === "/photos/albums")
       void tick().then(() =>
         document.querySelector<HTMLButtonElement>("[data-albums-nav]")?.focus(),
@@ -1414,6 +1467,10 @@
     }
     clearPhotoNotice();
     navOpen = false;
+    if (memoryMode) {
+      pushPhotoHistory(null, "/");
+      return;
+    }
     if (!photoMode) {
       leavePage();
       return;
@@ -1432,6 +1489,7 @@
   let uploadChannelError = $state("");
   let uploadConnectionState = $state<UploadConnectionState>("connecting");
   let uploadReconnect: UploadReconnect | undefined;
+  let pendingUpload: UploadReconnect | undefined;
   let reconnectFocus: Element | null = null;
   let reconnectFocusPending = false;
   const reconnectUpload = (): void => {
@@ -1775,6 +1833,7 @@
   // True only while the documents page shows the empty-vault onboarding.
   const emptyVault = $derived(
     !hostedRoute &&
+      !memoryMode &&
       !photoMode &&
       !docsPage &&
       !snapshotActive &&
@@ -1828,7 +1887,7 @@
     void rows;
     void selected;
     if (returned === handledReturns || !session || !folder || loading || emptyVault) return;
-    if (hostedRoute || photoMode || docsPage || snapshotActive || activeQuery) return;
+    if (hostedRoute || memoryMode || photoMode || docsPage || snapshotActive || activeQuery) return;
     // Reading the view behind another failed load would replace it with an empty one.
     if (loadFailure && !loadFailure.rereadOnReturn) return;
     if (document.visibilityState !== "visible") return;
@@ -1988,7 +2047,7 @@
     void inspectorGeneration;
     const source = selectedSource;
     const session = webSession;
-    if (!source || !session || hostedRoute) return;
+    if (!source || !session || hostedRoute || memoryMode) return;
     // This live observation already matches the selected row.
     if (
       source.kind === "live" &&
@@ -2014,7 +2073,7 @@
     const controller = new AbortController();
     let current = true;
     inspectorHighlightSets = [];
-    if (!session || hostedRoute) return () => controller.abort();
+    if (!session || hostedRoute || memoryMode) return () => controller.abort();
     void listSavedQueries(session, "highlight_set", 0, 1000)
       .then((page) => {
         if (!current) return;
@@ -2054,8 +2113,8 @@
     let current = true;
     queryTerms = [];
     queryHighlightError = "";
-    queryHighlightsPending = !!key && !!inputs.session && !hostedRoute;
-    if (!key || !inputs.session || hostedRoute) return () => controller.abort();
+    queryHighlightsPending = !!key && !!inputs.session && !hostedRoute && !memoryMode;
+    if (!key || !inputs.session || hostedRoute || memoryMode) return () => controller.abort();
     void (
       inputs.snapshot
         ? readQueryHighlights(inputs.session, inputs.snapshot, controller.signal)
@@ -2080,7 +2139,7 @@
 
   onMount(() => {
     try {
-      savedQueryDraft = queryFromFragment(location.hash);
+      savedQueryDraft = memoryMode ? null : queryFromFragment(location.hash);
       queryDraftChanged = savedQueryDraft !== null;
       queryDraftFromDefinition = savedQueryDraft !== null;
       if (savedQueryDraft) {
@@ -2119,7 +2178,7 @@
       ),
     ];
     const handleShortcut = (event: KeyboardEvent): void => {
-      if (hostedRoute) return;
+      if (hostedRoute || memoryMode) return;
       if (photoMode) {
         if (isPhotoShortcutSuppressed(event)) return;
         const rootHelpShortcut = event.shiftKey && (event.key === "/" || event.key === "?");
@@ -2158,7 +2217,7 @@
 
     mounted = true;
     const session = takeFragmentSession();
-    if (!hostedRoute && location.hash) {
+    if (!hostedRoute && !memoryMode && location.hash) {
       const hashParams = new URLSearchParams(location.hash.replace(/^#/, ""));
       const requestedProvider = hashParams.get("hosted_provider");
       if (requestedProvider !== null) {
@@ -2234,7 +2293,7 @@
     }
     if (hostedRoute) {
       void discoverHostedProvider(hostedRoute.provider, true);
-    } else {
+    } else if (!memoryMode) {
       if (savedQueryDraft) queryBarOpen = true;
       ensureLocalVaultLoaded(session.token);
     }
@@ -2278,12 +2337,14 @@
       } else if (state === "reconnecting") uploadChannelError = "Reconnecting upload channel";
     });
     uploadReconnect = reconnect;
-    reconnect.start();
+    if (memoryMode) pendingUpload = reconnect;
+    else reconnect.start();
     const reporting = sessionReporting;
     disposeBrowserSession = () => {
       reporting.stop();
       reporter.stop();
       telemetryReporting = undefined;
+      pendingUpload = undefined;
       reconnect.close();
       if (uploadReconnect === reconnect) uploadReconnect = undefined;
     };
@@ -2572,9 +2633,11 @@
     pickedSort = null;
     const url = new URL(location.href);
     const params = new URLSearchParams(url.hash.slice(1));
-    url.hash = new URLSearchParams(
-      [...params].filter(([key]) => key === "node" || key === "version"),
-    ).toString();
+    url.hash = memoryMode
+      ? ""
+      : new URLSearchParams(
+          [...params].filter(([key]) => key === "node" || key === "version"),
+        ).toString();
     history.replaceState(history.state, "", url.href);
     nodeVersionHash = location.hash;
     generation += 1;
@@ -2909,6 +2972,7 @@
     submitted = false,
     requestedSort?: Query["sort"],
   ): Promise<{ type: string; empty: boolean; receipt: generated.MissLogRequest } | undefined> {
+    if (memoryMode) return;
     invalidateTagHotkeyMutation();
     leaveSnapshotMode();
     const query = (queryOverride ?? searchQuery).trim();
@@ -3886,10 +3950,10 @@
   function queuePhotoDocumentsRefresh(nodeIDs?: number[]): void {
     if (nodeIDs) for (const nodeID of nodeIDs) pendingPhotoNodes.add(nodeID);
     else pendingPhotoDocuments = true;
-    if (!photoMode) refreshPhotoDocuments();
+    if (!photoMode && !memoryMode) refreshPhotoDocuments();
   }
   $effect(() => {
-    if (!photoMode) untrack(refreshPhotoDocuments);
+    if (!photoMode && !memoryMode) untrack(refreshPhotoDocuments);
   });
   function refreshPhotoDocuments(): void {
     if (!pendingPhotoNodes.size && !pendingPhotoDocuments) return;
@@ -4510,6 +4574,7 @@
   }
 
   function replaceQueryURL(query: Query | null): void {
+    if (memoryMode) return;
     writeQueryURL(query);
     nodeVersionHash = location.hash;
   }
@@ -4574,6 +4639,7 @@
   const tabTitle = $derived.by(() => {
     let title: string;
     if (!webSession) title = "Sign in";
+    else if (memoryMode) title = "Memory";
     else if (activePanel?.kind === "versions" && activePanel.fromLink) {
       const linked = activePanel.linked;
       const parent = linked?.node.path ? parentPath(linked.node.path) : "/";
@@ -4886,7 +4952,7 @@
           <button
             type="button"
             class="nav-item"
-            aria-current={!photoMode ? "page" : undefined}
+            aria-current={!photoMode && !memoryMode ? "page" : undefined}
             onclick={() => switchWorkspace(false)}
             ><FileIcon size="16" aria-hidden="true" />Documents</button
           >
@@ -4896,6 +4962,13 @@
             aria-current={photoMode ? "page" : undefined}
             onclick={() => switchWorkspace(true)}
             ><ImageIcon size="16" aria-hidden="true" />Photos</button
+          >
+          <button
+            type="button"
+            class="nav-item"
+            aria-current={memoryMode ? "page" : undefined}
+            onclick={() => navigateMemory({ kind: "home" })}
+            ><NotebookIcon size="16" aria-hidden="true" />Memory</button
           >
         </div>
         {#if photoMode}
@@ -4985,7 +5058,7 @@
               ><Trash2Icon size="16" aria-hidden="true" />Trash</button
             >
           </div>
-        {:else}
+        {:else if !memoryMode}
           <div class="nav-group">
             <button
               type="button"
@@ -5036,18 +5109,24 @@
             </button>
           </div>
         {/if}
-        <div class="nav-group vault-nav">
-          <AppTooltip
-            text="Disk use, backups, protected folders, and search by meaning"
-            side="right"
-            ><button type="button" class="nav-item" onclick={() => openPanel({ kind: "storage" })}>
-              <ArchiveIcon size="16" aria-hidden="true" />System
-            </button></AppTooltip
-          >
-          <button type="button" class="nav-item" onclick={() => openSettings()}>
-            <SettingsIcon size="16" aria-hidden="true" />Settings
-          </button>
-        </div>
+        {#if !memoryMode}
+          <div class="nav-group vault-nav">
+            <AppTooltip
+              text="Disk use, backups, protected folders, and search by meaning"
+              side="right"
+              ><button
+                type="button"
+                class="nav-item"
+                onclick={() => openPanel({ kind: "storage" })}
+              >
+                <ArchiveIcon size="16" aria-hidden="true" />System
+              </button></AppTooltip
+            >
+            <button type="button" class="nav-item" onclick={() => openSettings()}>
+              <SettingsIcon size="16" aria-hidden="true" />Settings
+            </button>
+          </div>
+        {/if}
       {/if}
     </nav>
     {#if navOpen}
@@ -5059,7 +5138,10 @@
       ></button>
     {/if}
 
-    <div class="app-main" style:--content-inset={photoMode ? "var(--space-5)" : undefined}>
+    <div
+      class="app-main"
+      style:--content-inset={photoMode || memoryMode ? "var(--space-5)" : undefined}
+    >
       {#if hostedRoute}
         {#if !hostedProvidersLoaded}
           <div class="hosted-boot-loading" role="status">
@@ -5101,7 +5183,7 @@
             </span>
           {/snippet}
           {#snippet search()}
-            {#if !photoMode}
+            {#if !photoMode && !memoryMode}
               <div class="search-controls">
                 <form
                   class="search"
@@ -5191,7 +5273,7 @@
           {/snippet}
           {#snippet right()}
             <div class="top-actions">
-              {#if !photoMode && !docsPage}
+              {#if !photoMode && !memoryMode && !docsPage}
                 <ExportMenu
                   downloadDisabled={!exportHasJob &&
                     (snapshotActive
@@ -5208,7 +5290,7 @@
                 >
                   <KeyboardIcon size="16" aria-hidden="true" />
                 </IconAction>
-              {:else}
+              {:else if !memoryMode}
                 <IconAction
                   ariaLabel="Keyboard shortcuts"
                   tip="Keyboard shortcuts (?)"
@@ -5242,7 +5324,7 @@
               >Retry lock</Button
             >
           </div>{/if}
-        {#if savedQueryDraft && (queryBarOpen || queryDraftChanged)}
+        {#if !memoryMode && savedQueryDraft && (queryBarOpen || queryDraftChanged)}
           {#key queryEditorVersion}
             <QueryBar
               open={queryBarOpen && !photoMode && !docsPage}
@@ -5288,7 +5370,16 @@
           {/key}
         {/if}
 
-        {#if photoMode}
+        {#if memoryMode}
+          {#key webSession}
+            <MemoryWorkspace
+              client={memory}
+              selection={memorySelection}
+              navigate={navigateMemory}
+              onauthfailure={handleFailure}
+            />
+          {/key}
+        {:else if photoMode}
           {#if photoEventError}<p role="alert">{photoEventError}</p>{/if}
           {#if hiddenMode && hiddenAccess}<HiddenPhotos
               onperson={openPersonPhotos}
@@ -6395,7 +6486,7 @@
         {/if}
       {/if}
     </div>
-    {#if !hostedRoute}
+    {#if !hostedRoute && !memoryMode}
       {#if reader}
         <DocumentReader
           onpublished={() => productionsDiscoveryRevision++}
@@ -6717,7 +6808,7 @@
     {#key webSession}
       <ExportDrawer
         session={webSession}
-        open={!hostedRoute && activePanel?.kind === "export"}
+        open={!hostedRoute && !memoryMode && activePanel?.kind === "export"}
         input={exportInput}
         notice={exportHasJob ? exportNotice : ""}
         onclose={() => {

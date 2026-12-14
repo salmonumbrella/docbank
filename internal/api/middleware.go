@@ -260,7 +260,7 @@ func authExempt(path string) bool {
 		return true
 	}
 	switch path {
-	case webAuthPath, webLoginPath, "/", "/photos", "/photos/hidden", "/photos/map", "/photos/people", "/health", kitPingPath, config.DaemonChallengePath, config.DaemonKeyChallengePath,
+	case webAuthPath, webLoginPath, "/", "/memory", "/photos", "/photos/hidden", "/photos/map", "/photos/people", "/health", kitPingPath, config.DaemonChallengePath, config.DaemonKeyChallengePath,
 		webDownloadFilePath, webUploadSocketPath:
 		return true
 	}

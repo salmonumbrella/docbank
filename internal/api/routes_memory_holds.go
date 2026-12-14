@@ -17,9 +17,9 @@ type MemoryHoldPage struct {
 }
 
 func memoryHoldScope(ctx context.Context, d Deps, collectionID string, archiveAdmin bool) (store.MemoryHoldScope, error) {
-	// All holders of this daemon's shared key act as the same operator.
-	// Neither a browser session nor a receipt grants archive administration.
-	if ctx.Value(authenticationContextKey{}) != "master" {
+	// Browser sessions act for the same operator on eligible collections only.
+	// Detached archive administration still requires the loopback master key.
+	if ctx.Value(authenticationContextKey{}) != "master" && (archiveAdmin || !browserSessionRequest(ctx)) {
 		return store.MemoryHoldScope{}, FromStoreError(store.ErrNotFound)
 	}
 	scope := store.MemoryHoldScope{VaultID: d.Store.VaultID(), CollectionID: collectionID, Owner: "vault-operator"}

@@ -60,12 +60,17 @@ func TestWebBasePath(t *testing.T) {
 	w = request("GET", "/tools/archive//photos", "")
 	require.Equal(t, http.StatusTemporaryRedirect, w.Code)
 	require.Equal(t, "/tools/archive/photos", w.Header().Get("Location"))
-	for _, path := range []string{"/", "/photos", "/searches", "/photos/albums/11111111-1111-4111-8111-111111111111"} {
+	for _, path := range []string{"/", "/photos", "/memory", "/searches", "/photos/albums/11111111-1111-4111-8111-111111111111"} {
 		w = request("GET", cfg.Web.BasePath+path, "")
 		require.Equal(t, http.StatusOK, w.Code, path)
 		require.Contains(t, w.Body.String(), `name="docbank-base-path" content="/tools/archive"`)
 		require.Contains(t, w.Body.String(), `="/tools/archive/assets/`)
 		require.NotContains(t, w.Body.String(), `="/assets/`)
+	}
+	for _, path := range []string{"/memory/", "/memory/collections", "/api/v1/memory/collections"} {
+		require.False(t, authExempt(path))
+		w = request("GET", cfg.Web.BasePath+path, "")
+		require.Equal(t, http.StatusUnauthorized, w.Code, path)
 	}
 	for _, path := range []string{"/api/daemon/web-auth", "/tools/archive/api/daemon/web-auth"} {
 		w = request("GET", path, "")

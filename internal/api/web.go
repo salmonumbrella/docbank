@@ -69,6 +69,7 @@ func registerWeb(mux *http.ServeMux, enabled bool, webURL, loginOrigin, basePath
 		mux.HandleFunc("GET "+path, index)
 	}
 	mux.HandleFunc("GET /photos", index)
+	mux.HandleFunc("GET /memory", index)
 	mux.HandleFunc("GET /photos/hidden", index)
 	mux.HandleFunc("GET /photos/map", index)
 	mux.HandleFunc("GET /photos/map/{set_id}", func(w http.ResponseWriter, r *http.Request) {

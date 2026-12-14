@@ -213,3 +213,23 @@ it("bounds valid JSON before decoding even with an understated Content-Length", 
   ).rejects.toThrow("response exceeds");
   expect(cancel).toHaveBeenCalled();
 });
+
+it("counts only hold changes while Memory reads are pending", async () => {
+  const holds = "/api/v1/memory/collections/93a12748-f249-4c36-8ce6-4c6631abf242/holds";
+  let finish!: () => void;
+  const pending = new Promise<void>((resolve) => (finish = resolve));
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+    await pending;
+    return Response.json({});
+  });
+  const post = (url: string) => sessionJSON(url, { method: "POST", session: "tab" });
+  const reads = ["read", "outline", "history"].map((name) => post("/api/v1/memory/" + name));
+  const reading = mutationsInFlight();
+  const create = post(holds);
+  const creating = mutationsInFlight();
+  const release = post(holds + "/11111111-1111-4111-8111-111111111111/release");
+  const releasing = mutationsInFlight();
+  finish();
+  await Promise.all([...reads, create, release]);
+  expect([reading, creating, releasing, mutationsInFlight()]).toEqual([0, 1, 2, 0]);
+});

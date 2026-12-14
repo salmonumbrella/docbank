@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"go.kenn.io/docbank/internal/canonical"
 	"go.kenn.io/docbank/internal/hostedvault"
 	"go.kenn.io/docbank/internal/query"
 	"go.kenn.io/docbank/internal/store"
@@ -36,7 +37,7 @@ const (
 // the deliberately limited routes used by the built-in browser. Most are
 // reads; mutations cover verified upload, revision-bound trash, restore, and
 // tag assignment, tag and saved-definition management, processing execution,
-// and operator-scope processing consent.
+// operator-scope processing consent, and collection-scoped Memory holds.
 type webSessionRegistry struct {
 	mu          sync.Mutex
 	tokens      map[[sha256.Size]byte]webSessionState
@@ -283,6 +284,9 @@ func (r *webSessionRegistry) waitRevocations() {
 }
 
 func webSessionRequestAllowed(r *http.Request) bool {
+	if path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/memory/"); ok {
+		return memoryBrowserRequestAllowed(r, path)
+	}
 	if r.URL.Path == "/api/v1/miss-log" {
 		return r.Method == http.MethodPost && r.URL.RawQuery == ""
 	}
@@ -667,6 +671,64 @@ func webSessionRequestAllowed(r *http.Request) bool {
 	return len(parts) == 1 || parts[1] == "children" ||
 		parts[1] == "versions" || parts[1] == "provenance" ||
 		parts[1] == "tags"
+}
+
+func memoryBrowserRequestAllowed(r *http.Request, path string) bool {
+	if r.URL.EscapedPath() != r.URL.Path {
+		return false
+	}
+	switch path {
+	case "collections":
+		return r.Method == http.MethodGet && r.URL.RawQuery == ""
+	case "read", "outline", "history":
+		return r.Method == http.MethodPost && r.URL.RawQuery == ""
+	}
+	rest, ok := strings.CutPrefix(path, "collections/")
+	if !ok {
+		return false
+	}
+	collection, resource, ok := strings.Cut(rest, "/")
+	if !ok || canonical.ValidateUUIDv4(collection) != nil {
+		return false
+	}
+	if r.Method == http.MethodPost && r.URL.RawQuery == "" {
+		if resource == "holds" {
+			return true
+		}
+		parts := strings.SplitN(resource, "/", 3)
+		return len(parts) == 3 && parts[0] == "holds" && parts[2] == "release" && canonical.ValidateUUIDv4(parts[1]) == nil
+	}
+	if r.Method != http.MethodGet {
+		return false
+	}
+	switch resource {
+	case "sources":
+		return memoryBrowserPageAllowed(r.URL.RawQuery, 100, "q", "cursor")
+	case "holds":
+		return memoryBrowserPageAllowed(r.URL.RawQuery, 250, "after")
+	}
+	return false
+}
+
+func memoryBrowserPageAllowed(rawQuery string, maxLimit uint64, selectors ...string) bool {
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return false
+	}
+	for key, entries := range values {
+		if len(entries) != 1 || strings.TrimSpace(entries[0]) == "" {
+			return false
+		}
+		if key == webLimitQuery {
+			limit, err := strconv.ParseUint(entries[0], 10, 64)
+			if err != nil || limit < 1 || limit > maxLimit {
+				return false
+			}
+		} else if !slices.Contains(selectors, key) || key == "after" && canonical.ValidateUUIDv4(entries[0]) != nil {
+			return false
+		}
+	}
+	return true
 }
 
 func photoAlbumBrowserRequestAllowed(r *http.Request) bool {
