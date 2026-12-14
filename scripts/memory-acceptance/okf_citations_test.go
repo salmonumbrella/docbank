@@ -120,7 +120,7 @@ func (r *rig) okfNoApproval(ctx context.Context, claim receipt) {
 func okfClaims(t *testing.T) {
 	ctx := t.Context()
 	r := start(ctx, t)
-	r.enrollWithInterval(ctx, "3s")
+	r.enroll(ctx)
 	claim := r.checkpointPath(ctx, "claim.md", okfClaim)
 	guide := r.checkpointPath(ctx, "guide.md", okfGuide)
 	for pass := range 2 {

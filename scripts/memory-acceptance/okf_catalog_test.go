@@ -13,7 +13,7 @@ import (
 func okfCatalog(t *testing.T) {
 	ctx := t.Context()
 	r := start(ctx, t)
-	r.enrollWithInterval(ctx, "3s")
+	r.enroll(ctx)
 	files := okfCatalogFiles()
 	refs := map[string]receipt{}
 	var notes []receipt
@@ -66,7 +66,7 @@ func okfCatalog(t *testing.T) {
 func okfSignOff(t *testing.T) {
 	ctx := t.Context()
 	r := start(ctx, t)
-	r.enrollWithInterval(ctx, "3s")
+	r.enroll(ctx)
 	root := r.checkpointPath(ctx, "index.md", "---\nokf_version: \"0.3\"\n---\n# Metrics\n- [Revenue](metrics/revenue.md)\n")
 	r.readerReady(ctx, root)
 	var previous receipt

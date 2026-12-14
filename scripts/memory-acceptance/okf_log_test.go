@@ -109,7 +109,7 @@ func (r *rig) okfZone(ctx context.Context, zone string) {
 func okfEditorialDay(t *testing.T) {
 	ctx := t.Context()
 	r := start(ctx, t)
-	r.enrollWithInterval(ctx, "3s")
+	r.enroll(ctx)
 	hidden := r.path("source/.hidden/log.md")
 	check(t, os.MkdirAll(filepath.Dir(hidden), 0700))
 	check(t, os.WriteFile(hidden, []byte(okfNotesLog), 0600))

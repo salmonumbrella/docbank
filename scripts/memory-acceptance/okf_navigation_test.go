@@ -121,7 +121,7 @@ func okfPlainProfiles(t *testing.T) {
 		}
 		t.Log("access times disabled; verified denied reads and checked inventory exclusion")
 	}
-	r.enrollWithInterval(ctx, "3s")
+	r.enroll(ctx)
 	if !trackAccess {
 		check(t, os.Chmod(denied, 0600))
 	}
