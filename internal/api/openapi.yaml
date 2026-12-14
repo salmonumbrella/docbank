@@ -30577,6 +30577,14 @@ paths:
             description: Search accepted text. Omit to list all current sources.
             maxLength: 8192
             type: string
+        - description: With q, search below this case-sensitive collection-relative folder. One trailing slash is optional.
+          explode: false
+          in: query
+          name: folder
+          schema:
+            description: With q, search below this case-sensitive collection-relative folder. One trailing slash is optional.
+            maxLength: 16384
+            type: string
         - explode: false
           in: query
           name: limit
@@ -30586,12 +30594,12 @@ paths:
             maximum: 100
             minimum: 1
             type: integer
-        - description: Next from a page with the same collection, query and limit.
+        - description: Next from a page with the same collection, query, folder and limit.
           explode: false
           in: query
           name: cursor
           schema:
-            description: Next from a page with the same collection, query and limit.
+            description: Next from a page with the same collection, query, folder and limit.
             maxLength: 32768
             type: string
       responses:

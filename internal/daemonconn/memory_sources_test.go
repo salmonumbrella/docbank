@@ -81,6 +81,56 @@ func TestMemorySources(t *testing.T) {
 	got, err = c.MemorySources(t.Context(), o.CollectionID, "restore & drills", "old.token", 1)
 	require.NoError(t, err)
 	require.Equal(t, page, got)
+
+	const folder = "ops/a,b + cafe\u0301"
+	query.Set("folder", folder)
+	page.Items[0].Path = folder + "/sub/restore.md"
+	c = memoryDiscoveryClient(t, path, query, page)
+	got, err = c.SearchMemoryFolder(t.Context(), o.CollectionID, "restore & drills", folder+"/", "old.token", 1)
+	require.NoError(t, err)
+	require.Equal(t, page, got)
+}
+
+func TestMemorySourcesFolderRejectsBadRequest(t *testing.T) {
+	req, _ := memoryHoldFixture()
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %s", r.URL)
+	}))
+	t.Cleanup(server.Close)
+	c := New(server.URL, "synthetic-key")
+	for _, tc := range []struct{ q, folder string }{
+		{"", "ops"}, {"  ", "ops"}, {"bad\x00query", "ops"}, {"\xff", "ops"}, {strings.Repeat("a", 8193), "ops"},
+		{"restore", ""}, {"restore", "  "}, {"restore", "/"}, {"restore", "ops/.."}, {"restore", ".hidden"},
+	} {
+		got, err := c.SearchMemoryFolder(t.Context(), req.Observation.CollectionID, tc.q, tc.folder, "", 0)
+		require.Error(t, err)
+		require.Zero(t, got)
+	}
+}
+
+func TestMemorySourcesFolderRejectsBadPage(t *testing.T) {
+	req, _ := memoryHoldFixture()
+	o := req.Observation
+	const folder = "ops/cafe\u0301"
+	query := url.Values{"limit": {"20"}, "q": {"restore"}, "folder": {folder}}
+	for _, tc := range []struct{ path, snippet string }{
+		{"ops/cafe\u0301-old", "restore"},
+		{"Ops/cafe\u0301", "restore"},
+		{"ops/café", "restore"},
+		{"other", "restore"},
+		{folder, strings.Repeat("é", 241)},
+	} {
+		o.Path = tc.path + "/denied-canary.md"
+		page := api.MemorySourcePage{
+			Items:       []api.MemorySource{{MemoryObservation: o, Readiness: "ready", Snippet: tc.snippet}},
+			CaptureMode: "native", CompleteAsOf: o.ObservedAt, Total: 1,
+		}
+		c := memoryDiscoveryClient(t, "/api/v1/memory/collections/"+o.CollectionID+"/sources", query, page)
+		got, err := c.SearchMemoryFolder(t.Context(), o.CollectionID, "restore", folder, "", 0)
+		require.True(t, IsResponseDecodeError(err), "%s: %v", tc.path, err)
+		require.NotContains(t, err.Error(), "denied-canary")
+		require.Zero(t, got)
+	}
 }
 
 func TestMemorySourcesRejectBadPage(t *testing.T) {

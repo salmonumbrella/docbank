@@ -1757,10 +1757,12 @@ authorizes using the returned observation as evidence. See the
 Use a `collection_id` from `GET /memory/collections` to request
 `GET /memory/collections/{collection_id}/sources`. Omit `q` to list sources
 or supply a nonblank query of up to 8,192 characters to search indexed
-text. See [Memory search](../usage/search.md#search-one-memory-collection)
+text. With `q`, an optional `folder` selects a case-sensitive relative
+subtree. One trailing slash is optional. An empty or invalid folder or a
+folder without a query returns HTTP 422. See [Memory search](../usage/search.md#search-one-memory-collection)
 for observation times and indexing states. The page contains `items`,
 `total`, `complete_as_of`, `capture_mode` and an optional `next`. Pass
-`next` as `cursor` with the same collection, query and `limit` (1–100,
+`next` as `cursor` with the same collection, query, folder and `limit` (1–100,
 default 20). Repeated parameters and invalid or misapplied cursors
 return HTTP 422. Restart on HTTP 409 (`memory_stale`). HTTP 503
 (`memory_unknown`) means the scan cannot establish current membership.

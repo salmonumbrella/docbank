@@ -21,6 +21,7 @@ const (
 
 func TestMemorySourcesCLIAndMCP(t *testing.T) {
 	const query = "restore + drills"
+	snippet := "restore\nnow" + strings.Repeat("é", 229) // 240 runes
 	ref := map[string]any{"vault_id": sourceVault, "collection_id": sourceCollection}
 	collections := map[string]any{"items": []any{ref}}
 	page := func(search bool) map[string]any {
@@ -28,12 +29,12 @@ func TestMemorySourcesCLIAndMCP(t *testing.T) {
 			"collection_id": sourceCollection, "vault_id": sourceVault,
 			"lineage_id":         "00000000-0000-4000-8000-000000000003",
 			"content_version_id": "00000000-0000-4000-8000-000000000004",
-			"node_id":            42, "sha256": strings.Repeat("a", 64), "size": 9, "path": "drills/restore\nnotes.md",
+			"node_id":            42, "sha256": strings.Repeat("a", 64), "size": 512, "path": "ops/drills/restore\nnotes.md",
 			"observed_at": "2026-01-02T03:04:05.000000123Z", "readiness": "pending",
 		}
 		if search {
 			item["readiness"] = "partial"
-			item["snippet"] = "restore\nnow"
+			item["snippet"] = snippet
 		}
 		return map[string]any{
 			"items": []any{item}, "complete_as_of": "2026-01-02T03:05:00Z",
@@ -57,7 +58,10 @@ func TestMemorySourcesCLIAndMCP(t *testing.T) {
 			}
 			search := r.URL.Query().Has("q")
 			want := url.Values{"limit": {"1"}}
-			if search {
+			if r.URL.Query().Get("q") == "restore" {
+				want.Set("q", "restore")
+				want.Set("folder", "ops")
+			} else if search {
 				want.Set("q", query)
 				want.Set("cursor", "first.page")
 			}
@@ -77,6 +81,7 @@ func TestMemorySourcesCLIAndMCP(t *testing.T) {
 		{"list_memory_collections", []string{"collections"}, map[string]any{}, collections},
 		{"list_memory_sources", []string{"list", "--collection", sourceCollection, "--limit", "1"}, map[string]any{"collection_id": sourceCollection, "limit": 1}, page(false)},
 		{"search_memory_sources", []string{"search", "--collection", sourceCollection, query, "--limit", "1", "--cursor", "first.page"}, map[string]any{"collection_id": sourceCollection, "limit": 1, "q": query, "cursor": "first.page"}, page(true)},
+		{"search_memory_sources", []string{"search", "--collection", sourceCollection, "--folder", "ops/", "restore", "--limit", "1"}, map[string]any{"collection_id": sourceCollection, "limit": 1, "q": "restore", "folder": "ops/"}, page(true)},
 	} {
 		t.Run(tc.tool, func(t *testing.T) {
 			args := append([]string{"memory"}, tc.args...)
@@ -101,13 +106,13 @@ func TestMemorySourcesCLIAndMCP(t *testing.T) {
 				require.Contains(t, human, sourceVault)
 				return
 			}
-			for _, s := range []string{"2026-01-02T03:05:00Z", "polling", "2026-01-02T03:04:05.000000123Z", "--cursor second.page", `"drills/restore\nnotes.md"`} {
+			for _, s := range []string{"2026-01-02T03:05:00Z", "polling", "2026-01-02T03:04:05.000000123Z", "--cursor second.page", `"ops/drills/restore\nnotes.md"`} {
 				require.Contains(t, human, s)
 			}
 			if tc.tool == "list_memory_sources" {
 				require.Contains(t, human, "pending")
 			} else {
-				require.Contains(t, human, `"restore\nnow"`)
+				require.Contains(t, human, fmt.Sprintf("snippet=%q", snippet))
 			}
 		})
 	}
@@ -118,6 +123,26 @@ func TestMemorySourcesCLIAndMCP(t *testing.T) {
 		raw := client.call(t, "search_memory_sources", map[string]any{"collection_id": sourceCollection, "q": "absent"})
 		require.JSONEq(t, `{"items":[],"total":0,"complete_as_of":"2026-01-02T03:05:00Z","capture_mode":"native","cacheScope":"private","ttlMs":0}`, string(raw))
 	})
+}
+
+func TestMemorySourcesFolderNoFallback(t *testing.T) {
+	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/vault" {
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.MarshalWrite(w, map[string]string{"vault_id": sourceVault}))
+			return
+		}
+		// A daemon without folder support rejects unknown query parameters.
+		assert.Equal(t, url.Values{"limit": {"20"}, "q": {"restore"}, "folder": {"ops"}}, r.URL.Query())
+		w.Header().Set("Content-Type", "application/problem+json")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = fmt.Fprint(w, `{"status":422,"code":"validation","detail":"denied-canary"}`)
+	})
+	out, err := runCLI(t, "memory", "search", "--collection", sourceCollection, "--folder", "ops", "restore")
+	require.ErrorContains(t, err, "invalid")
+	require.NotContains(t, err.Error(), "denied-canary")
+	require.Equal(t, exitUsage, commandExitCode(err, true))
+	require.Empty(t, out)
 }
 
 func TestMemorySourcesCLIFailures(t *testing.T) {
@@ -167,6 +192,15 @@ func TestMemorySourcesCLIArguments(t *testing.T) {
 		{"list", "--collection", sourceCollection, "--limit", "0"}, {"list", "--collection", sourceCollection, "--cursor", ""},
 		{"search", "--collection", sourceCollection, "q", "--limit", "101"}, {"search", "--collection", sourceCollection},
 		{"search", "--collection", sourceCollection, "   "},
+		{"list", "--collection", sourceCollection, "--folder", "ops"},
+		{"search", "--collection", sourceCollection, "--folder", "ops", "--folder", "ops", "restore"},
+		{"search", "--collection", sourceCollection, "--folder=", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "   ", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "/", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "/ops", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "ops/.hidden", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "ops/../other", "restore"},
+		{"search", "--collection", sourceCollection, "--folder", "ops//", "restore"},
 	} {
 		out, err := runCLI(t, append([]string{"memory"}, args...)...)
 		require.Error(t, err, "%v", args)

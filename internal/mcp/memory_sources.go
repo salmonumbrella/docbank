@@ -2,6 +2,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"math"
 	"strings"
 
@@ -25,7 +26,7 @@ var memoryListTool = toolDefinition{
 
 var memorySearchTool = toolDefinition{
 	name: "search_memory_sources", title: "Search Memory sources",
-	description: "Search indexed Markdown text in one collection. Pending text may be missing. Pass next as cursor with the same query and limit (default 20).",
+	description: "Search indexed Markdown. Pending text may be missing. Reuse q, relative folder and limit (default 20) with next as cursor.",
 	schemas:     func() (schema, schema) { return memorySourceSchemas(true) }, idempotent: true,
 }
 
@@ -52,6 +53,7 @@ func memorySourceSchemas(search bool) (schema, schema) {
 		q := stringSchema(8192)
 		q["minLength"] = 1
 		input["q"] = q
+		input["folder"] = discoveryStringSchema()
 		required = append(required, "q")
 		fields["snippet"] = stringSchema(240)
 	}
@@ -87,10 +89,11 @@ type memorySourcesOutput struct {
 
 func readMemorySources(ctx context.Context, lease *daemonLease, raw []byte, search bool) (memorySourcesOutput, error) {
 	var input struct {
-		CollectionID string `json:"collection_id"`
-		Q            string `json:"q"`
-		Limit        int    `json:"limit"`
-		Cursor       string `json:"cursor"`
+		CollectionID string         `json:"collection_id"`
+		Q            string         `json:"q"`
+		Folder       jsontext.Value `json:"folder"`
+		Limit        int            `json:"limit"`
+		Cursor       string         `json:"cursor"`
 	}
 	if err := decodeReadArguments(raw, &input); err != nil {
 		return memorySourcesOutput{}, err
@@ -98,7 +101,22 @@ func readMemorySources(ctx context.Context, lease *daemonLease, raw []byte, sear
 	if search && strings.TrimSpace(input.Q) == "" || !search && input.Q != "" {
 		return memorySourcesOutput{}, invalidToolArgumentsError()
 	}
-	page, err := daemonRead(ctx, lease, func(ctx context.Context, c *daemonconn.Connection) (api.MemorySourcePage, error) {
+	// Keep explicit null distinct from omission, which searches the whole collection.
+	var folder string
+	if input.Folder != nil {
+		if !search || decodeReadArguments(input.Folder, &folder) != nil {
+			return memorySourcesOutput{}, invalidToolArgumentsError()
+		}
+		var ok bool
+		if folder, ok = api.NormalizeMemorySearchFolder(folder); !ok {
+			return memorySourcesOutput{}, invalidToolArgumentsError()
+		}
+	}
+	// Like other scoped Memory reads, never replay a folder against a replacement daemon.
+	page, err := daemonReadWithRetry(ctx, lease, input.Folder == nil, func(ctx context.Context, c *daemonconn.Connection) (api.MemorySourcePage, error) {
+		if input.Folder != nil {
+			return c.SearchMemoryFolder(ctx, input.CollectionID, input.Q, folder, input.Cursor, input.Limit)
+		}
 		return c.MemorySources(ctx, input.CollectionID, input.Q, input.Cursor, input.Limit)
 	})
 	if err != nil {

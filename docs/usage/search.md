@@ -82,9 +82,18 @@ Not in the latest release yet
 docbank memory collections --json
 docbank memory list --collection "$collection_id" --limit 10 --json
 docbank memory search --collection "$collection_id" "restore drill" --json
+docbank memory search --collection "$collection_id" "restore drill" --folder ops --json
 ```
 
-Set `collection_id` to the selected ID before running the last two commands.
+Set `collection_id` to the selected ID before listing or searching.
+
+Use `--folder` to narrow a search to a collection-relative directory.
+Both `ops` and `ops/` include `ops/restore.md` and `ops/db/restore.md`.
+Neither matches `ops-old/restore.md` or `Ops/restore.md`. The directory
+name is literal and case-sensitive. The filter applies before counting
+and paging. Omit the option for a collection-wide search. An empty value,
+an absolute path or a path with a dot-prefixed component is invalid.
+
 Results use paths relative to the watched folder, in path order. Each item
 identifies the lineage and exact accepted content version, including its
 SHA-256 and byte count. A replacement can have the same path and a new
@@ -104,7 +113,7 @@ Check scan freshness and text coverage before relying on the results.
 
 Pages default to 20 items. Set `--limit` from 1 to 100. The `total` counts
 matches across pages. If a page includes `next`, pass it as `--cursor` with
-the same collection, query and limit. A cursor expires after 15 minutes
+the same collection, query, folder and limit. A cursor expires after 15 minutes
 and can become stale sooner when the collection changes. Restart from
 the first page after a stale cursor error.
 

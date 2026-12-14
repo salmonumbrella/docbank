@@ -60,14 +60,17 @@ Continue with --cursor set to next, keeping the same collection and limit.`,
 		Example: `  docbank memory list --collection <collection-id> --json`,
 		Args:    cobra.NoArgs,
 	}
+	var folders []string
 	if search {
 		cmd.Use = "search <query>"
 		cmd.Short = "Search indexed Markdown text in one Memory collection"
 		cmd.Long = `Quote a multiword query. Only indexed text in this collection can match.
 Check memory list for pending notes. Continue with --cursor set to next,
-keeping the same collection, query and limit. Restart on a stale cursor.`
-		cmd.Example = `  docbank memory search --collection <collection-id> "restore drill" --json`
+keeping the same collection, folder, query and limit. Restart on a stale cursor.`
+		cmd.Example = `  docbank memory search --collection <collection-id> "restore drill" --json
+  docbank memory search --collection <collection-id> --folder ops/ restore`
 		cmd.Args = cobra.ExactArgs(1)
+		cmd.Flags().StringArrayVar(&folders, "folder", nil, "search one collection-relative folder and its descendants")
 	}
 	collection := cmd.Flags().String("collection", "", "collection UUID from docbank memory collections")
 	_ = cmd.MarkFlagRequired("collection")
@@ -75,11 +78,18 @@ keeping the same collection, query and limit. Restart on a stale cursor.`
 	cursor := cmd.Flags().String("cursor", "", "next from the previous page")
 	asJSON := cmd.Flags().Bool("json", false, "print JSON to stdout")
 	cmd.RunE = func(cmd *cobra.Command, args []string) error {
-		var q string
+		var q, folder string
 		if search {
 			q = args[0]
 			if strings.TrimSpace(q) == "" {
 				return usageError(errors.New("search query cannot be blank"))
+			}
+			if len(folders) > 0 {
+				var ok bool
+				folder, ok = api.NormalizeMemorySearchFolder(folders[0])
+				if !ok || len(folders) != 1 {
+					return usageError(errors.New("--folder requires one valid collection-relative folder"))
+				}
 			}
 		}
 		if *limit < 1 || *limit > 100 {
@@ -92,7 +102,12 @@ keeping the same collection, query and limit. Restart on a stale cursor.`
 		if err != nil {
 			return err
 		}
-		page, err := c.MemorySources(cmd.Context(), *collection, q, *cursor, *limit)
+		var page api.MemorySourcePage
+		if folder != "" {
+			page, err = c.SearchMemoryFolder(cmd.Context(), *collection, q, folder, *cursor, *limit)
+		} else {
+			page, err = c.MemorySources(cmd.Context(), *collection, q, *cursor, *limit)
+		}
 		switch {
 		case errors.Is(err, store.ErrMemoryStale):
 			return &exitError{code: exitStale, err: err}

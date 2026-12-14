@@ -10,11 +10,12 @@ import (
 	"unicode/utf8"
 )
 
-// MemoryQuery lists a collection when Text is empty. The exclusive keyset is
-// the last returned relative path and lineage, in byte order.
+// MemoryQuery lists a collection when Text is empty. Folder optionally scopes
+// searches to a relative directory without a trailing slash. The exclusive
+// keyset is the last returned relative path and lineage, in byte order.
 type MemoryQuery struct {
-	Text, AfterPath, AfterLineage string
-	Limit                         int
+	Text, Folder, AfterPath, AfterLineage string
+	Limit                                 int
 }
 
 func (q MemoryQuery) valid() bool {
@@ -22,8 +23,13 @@ func (q MemoryQuery) valid() bool {
 	if q.Limit < 1 || q.Limit > 100 || len(q.Text) > maxTextRunes*utf8.UTFMax {
 		return false
 	}
+	if q.Folder != "" && (q.Text == "" || strings.TrimSpace(q.Folder) == "" || !validMemoryRelative(q.Folder) ||
+		strings.HasPrefix(q.Folder, ".") || strings.Contains(q.Folder, "/.")) {
+		return false
+	}
 	if q.AfterPath != "" || q.AfterLineage != "" {
-		if validateMemoryPath(q.AfterPath) != nil || validateUUIDv4(q.AfterLineage) != nil {
+		if validateMemoryPath(q.AfterPath) != nil || validateUUIDv4(q.AfterLineage) != nil ||
+			q.Folder != "" && !strings.HasPrefix(q.AfterPath, q.Folder+"/") {
 			return false
 		}
 	}
@@ -66,6 +72,12 @@ func (s *Store) MemoryPage(ctx context.Context, scope MemoryScope, q MemoryQuery
 		current, err := s.memoryCurrentRows(ctx, tx, scope)
 		if err != nil || len(current) == 0 {
 			return err
+		}
+		if q.Folder != "" {
+			prefix := q.Folder + "/"
+			current = slices.DeleteFunc(current, func(o MemoryObservation) bool {
+				return !strings.HasPrefix(o.Path, prefix)
+			})
 		}
 		return s.memoryPageTx(ctx, tx, gen.ID, current, q, &page)
 	})

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -75,7 +76,10 @@ func addMemorySource(t *testing.T, s *testStore, c store.MemoryCollection, ref, 
 		CollectionID: c.CollectionID, Generation: c.Generation, IdentityDigest: testHash(ref),
 		ObservedAt: time.Date(2026, 1, 2, 3, 4, 5, 123, time.UTC), Checkpoint: true,
 	}
-	_, o, err := s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), ref, hash, size, "text/plain", ref, "", nil, capture)
+	dir, name := path.Split(ref)
+	parent, err := s.MkdirAll(ctx, dir)
+	require.NoError(t, err)
+	_, o, err := s.IngestMemoryFileExactTagged(ctx, run, parent.ID, name, hash, size, "text/plain", ref, "", nil, capture)
 	require.NoError(t, err)
 	if indexed {
 		require.NoError(t, s.RecordExtraction(ctx, store.ExtractionResult{
@@ -153,6 +157,17 @@ func TestMemorySourcesDiscovery(t *testing.T) {
 	require.Empty(t, empty.Items)
 }
 
+func TestMemorySourcesNormalizeFolder(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"", " ", "/", "ops//", "ops/..", "ops/.hidden", strings.Repeat("a", 16385)} {
+		_, ok := api.NormalizeMemorySearchFolder(raw)
+		require.False(t, ok, "%q", raw)
+	}
+	folder, ok := api.NormalizeMemorySearchFolder("Ops/Cafe\u0301 + 100%/")
+	require.True(t, ok)
+	require.Equal(t, "Ops/Cafe\u0301 + 100%", folder)
+}
+
 func TestMemorySourcesRejectInvalidQuery(t *testing.T) {
 	t.Parallel()
 	ts, s := newTestServer(t, func(d *api.Deps) { memoryHTTPWatcher(t, d, true) })
@@ -162,11 +177,49 @@ func TestMemorySourcesRejectInvalidQuery(t *testing.T) {
 		"q=", "q", "q=+%09", "q=%ff", "q=a%00b", "q=%ZZ", "q=a&%71=b", "q=a&q=b",
 		"limit=", "limit=0", "limit=101", "limit=2&limit=2", "cursor=", "cursor=x&cursor=y",
 		"cursor=bad", "path=anything", "q=a;b",
+		"folder=ops", "q=a&folder", "q=a&folder=", "q=a&folder=+", "q=a&folder=+/",
+		"q=a&folder=ops&%66older=ops", "q=a&folder=/", "q=a&folder=/ops", "q=a&folder=ops//",
+		"q=a&folder=ops//sub", "q=a&folder=ops/../sub", "q=a&folder=./ops", "q=a&folder=ops/.",
+		"q=a&folder=.hidden", "q=a&folder=ops/.hidden", "q=a&folder=C:/ops", "q=a&folder=ops%5Csub",
+		"q=a&folder=%ff", "q=a&folder=ops%00", "q=a&folder=" + strings.Repeat("a", 16385),
 	} {
 		resp, body := get(t, ts, memorySourcesURL(c.CollectionID)+"?"+query, nil)
 		require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode, "%s: %s", query, body)
 		require.NotContains(t, body, "total")
 	}
+}
+
+func TestMemorySourcesFolderPagination(t *testing.T) {
+	t.Parallel()
+	ts, s := newTestServer(t, func(d *api.Deps) { memoryHTTPWatcher(t, d, true) })
+	c := sourceCollection(t, s, "notes")
+	addMemorySource(t, s, c, "ops-old/a.md", "restore restore canary", true)
+	addMemorySource(t, s, c, "ops/a.md", "restore archive", true)
+	addMemorySource(t, s, c, "ops/sub/z.md", "restore backup", true)
+	s.SetMemoryHealth(c, true)
+
+	endpoint := memorySourcesURL(c.CollectionID) + "?q=restore&limit=1"
+	first := getMemorySources(t, ts, endpoint+"&folder=ops/")
+	require.Equal(t, 2, first.Total)
+	require.Len(t, first.Items, 1)
+	require.Equal(t, "ops/a.md", first.Items[0].Path)
+	require.NotEmpty(t, first.Next)
+	next := endpoint + "&folder=ops&cursor=" + first.Next
+	last := getMemorySources(t, ts, next)
+	require.Equal(t, 2, last.Total)
+	require.Len(t, last.Items, 1)
+	require.Equal(t, "ops/sub/z.md", last.Items[0].Path)
+	require.Empty(t, last.Next)
+
+	for _, folder := range []string{"", "&folder=ops-old", "&folder=Ops"} {
+		resp, body := get(t, ts, endpoint+folder+"&cursor="+first.Next, nil)
+		require.Equal(t, http.StatusUnprocessableEntity, resp.StatusCode, body)
+		require.NotContains(t, body, "total")
+	}
+	s.SetMemoryHealth(c, true)
+	resp, body := get(t, ts, next, nil)
+	require.Equal(t, http.StatusConflict, resp.StatusCode, body)
+	require.Contains(t, body, "memory_stale")
 }
 
 func TestMemorySourcesPagination(t *testing.T) {

@@ -59,8 +59,20 @@ func (*memoryCollectionsInput) Resolve(ctx huma.Context) []error {
 type memorySourcesInput struct {
 	CollectionID string `path:"collection_id" format:"uuid"`
 	Q            string `query:"q" maxLength:"8192" doc:"Search accepted text. Omit to list all current sources."`
+	Folder       string `query:"folder" maxLength:"16384" doc:"With q, search below this case-sensitive collection-relative folder. One trailing slash is optional."`
 	Limit        int    `query:"limit" default:"20" minimum:"1" maximum:"100"`
-	Cursor       string `query:"cursor" maxLength:"32768" doc:"Next from a page with the same collection, query and limit."`
+	Cursor       string `query:"cursor" maxLength:"32768" doc:"Next from a page with the same collection, query, folder and limit."`
+}
+
+// NormalizeMemorySearchFolder validates an explicitly supplied search folder.
+// Only omission selects the whole collection.
+func NormalizeMemorySearchFolder(raw string) (string, bool) {
+	folder := strings.TrimSuffix(raw, "/")
+	if utf8.RuneCountInString(raw) > 16<<10 || strings.TrimSpace(folder) == "" || !ValidMemorySourceRef(folder) ||
+		strings.HasPrefix(folder, ".") || strings.Contains(folder, "/.") {
+		return "", false
+	}
+	return folder, true
 }
 
 // Resolve distinguishes an omitted search from an empty one. Huma takes a
@@ -82,6 +94,12 @@ func (in *memorySourcesInput) Resolve(ctx huma.Context) []error {
 			if !utf8.ValidString(in.Q) || strings.ContainsRune(in.Q, 0) {
 				return invalid()
 			}
+		case "folder":
+			folder, ok := NormalizeMemorySearchFolder(v[0])
+			if !ok || in.Q == "" {
+				return invalid()
+			}
+			in.Folder = folder
 		case packageLimitParameter:
 			if n, err := strconv.Atoi(v[0]); err != nil || n != in.Limit {
 				return invalid()
@@ -207,7 +225,7 @@ func (service *documentQueryService) memorySources(ctx context.Context, d Deps, 
 	if err != nil {
 		return MemorySourcePage{}, err
 	}
-	q := store.MemoryQuery{Text: in.Q, Limit: in.Limit}
+	q := store.MemoryQuery{Text: in.Q, Folder: in.Folder, Limit: in.Limit}
 	var epoch string
 	if in.Cursor != "" {
 		cursor, err := service.decodeMemoryCursor(in, scope)
@@ -274,7 +292,14 @@ func (service *documentQueryService) memorySources(ctx context.Context, d Deps, 
 	return page, nil
 }
 
-const memoryCursorPurpose = "memory-sources/v1"
+func (in *memorySourcesInput) cursorBinding() (string, [sha256.Size]byte) {
+	if in.Folder == "" {
+		return "memory-sources/v1", sha256.Sum256([]byte(in.Q))
+	}
+	// The byte count fixes the boundary even when both strings contain slashes.
+	key := strconv.Itoa(len(in.Folder)) + ":" + in.Folder + in.Q
+	return "memory-sources-folder/v1", sha256.Sum256([]byte(key))
+}
 
 // The envelope authenticates but does not encrypt. Keep raw searches,
 // watch names and host paths out of the payload.
@@ -292,10 +317,11 @@ type memorySourceCursor struct {
 }
 
 func (service *documentQueryService) encodeMemoryCursor(in *memorySourcesInput, scope store.MemoryScope, last MemorySource, epoch string) (string, error) {
+	purpose, hash := in.cursorBinding()
 	payload, err := json.Marshal(memorySourceCursor{
-		Purpose: memoryCursorPurpose, IssuedAt: service.now().Unix(),
+		Purpose: purpose, IssuedAt: service.now().Unix(),
 		Vault: scope.VaultID, Collection: scope.CollectionID, Generation: scope.Generation,
-		QueryHash: sha256.Sum256([]byte(in.Q)), Limit: in.Limit, Epoch: epoch,
+		QueryHash: hash, Limit: in.Limit, Epoch: epoch,
 		Path: []byte(last.Path), Lineage: last.LineageID,
 	})
 	if err != nil {
@@ -310,11 +336,13 @@ func (service *documentQueryService) encodeMemoryCursor(in *memorySourcesInput, 
 
 func (service *documentQueryService) decodeMemoryCursor(in *memorySourcesInput, scope store.MemoryScope) (memorySourceCursor, error) {
 	var cursor memorySourceCursor
+	purpose, hash := in.cursorBinding()
 	payload, err := service.verifyCursorEnvelope(in.Cursor)
 	if err != nil || json.Unmarshal(payload, &cursor, json.RejectUnknownMembers(true)) != nil ||
-		cursor.Purpose != memoryCursorPurpose || cursor.Vault != scope.VaultID || cursor.Collection != scope.CollectionID ||
-		cursor.QueryHash != sha256.Sum256([]byte(in.Q)) || cursor.Limit != in.Limit ||
-		cursor.Epoch == "" || cursor.Lineage == "" || !ValidMemorySourceRef(string(cursor.Path)) {
+		cursor.Purpose != purpose || cursor.Vault != scope.VaultID || cursor.Collection != scope.CollectionID ||
+		cursor.QueryHash != hash || cursor.Limit != in.Limit ||
+		cursor.Epoch == "" || cursor.Lineage == "" || !ValidMemorySourceRef(string(cursor.Path)) ||
+		in.Folder != "" && !strings.HasPrefix(string(cursor.Path), in.Folder+"/") {
 		return memorySourceCursor{}, NewError(http.StatusUnprocessableEntity, "validation", "Invalid Memory cursor")
 	}
 	now, issued := service.now(), time.Unix(cursor.IssuedAt, 0)

@@ -6596,6 +6596,7 @@ func (c *Client) ListMemorySources(ctx context.Context, options *ListMemorySourc
 
 	queryEncoding := map[string]runtime.QueryEncoding{
 		"cursor": {Style: "form", Explode: &[]bool{false}[0]},
+		"folder": {Style: "form", Explode: &[]bool{false}[0]},
 		"limit":  {Style: "form", Explode: &[]bool{false}[0]},
 		"q":      {Style: "form", Explode: &[]bool{false}[0]},
 	}
@@ -32320,10 +32321,13 @@ type ListMemoryHoldsQuery struct {
 
 type ListMemorySourcesQuery struct {
 	// Q Search accepted text. Omit to list all current sources.
-	Q     *string `json:"q,omitempty"`
-	Limit *int64  `json:"limit,omitempty"`
+	Q *string `json:"q,omitempty"`
 
-	// Cursor Next from a page with the same collection, query and limit.
+	// Folder With q, search below this case-sensitive collection-relative folder. One trailing slash is optional.
+	Folder *string `json:"folder,omitempty"`
+	Limit  *int64  `json:"limit,omitempty"`
+
+	// Cursor Next from a page with the same collection, query, folder and limit.
 	Cursor *string `json:"cursor,omitempty"`
 }
 

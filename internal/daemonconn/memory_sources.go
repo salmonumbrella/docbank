@@ -87,6 +87,19 @@ func (c *Connection) MemoryCollections(ctx context.Context) (api.MemoryCollectio
 // MemorySources requests a single authorized page. An empty query lists
 // observations even when the corresponding text is still being indexed.
 func (c *Connection) MemorySources(ctx context.Context, collectionID, q, cursor string, limit int) (api.MemorySourcePage, error) {
+	return c.memorySources(ctx, collectionID, q, "", cursor, limit)
+}
+
+// SearchMemoryFolder searches a collection-relative folder and its descendants.
+func (c *Connection) SearchMemoryFolder(ctx context.Context, collectionID, q, folder, cursor string, limit int) (api.MemorySourcePage, error) {
+	folder, ok := api.NormalizeMemorySearchFolder(folder)
+	if !ok || q == "" || !utf8.ValidString(q) || strings.ContainsRune(q, 0) || utf8.RuneCountInString(q) > 8192 {
+		return api.MemorySourcePage{}, errors.New("invalid Memory folder search")
+	}
+	return c.memorySources(ctx, collectionID, q, folder, cursor, limit)
+}
+
+func (c *Connection) memorySources(ctx context.Context, collectionID, q, folder, cursor string, limit int) (api.MemorySourcePage, error) {
 	var empty api.MemorySourcePage
 	if limit == 0 {
 		limit = 20
@@ -107,6 +120,9 @@ func (c *Connection) MemorySources(ctx context.Context, collectionID, q, cursor 
 	if q != "" {
 		query.Q = &q
 	}
+	if folder != "" {
+		query.Folder = &folder
+	}
 	if cursor != "" {
 		query.Cursor = &cursor
 	}
@@ -117,7 +133,7 @@ func (c *Connection) MemorySources(ctx context.Context, collectionID, q, cursor 
 	if err != nil {
 		return empty, memoryDiscoveryError(err)
 	}
-	if !validMemorySourcePage(page, vault, collectionID, cursor, limit, q != "") {
+	if !validMemorySourcePage(page, vault, collectionID, folder, cursor, limit, q != "") {
 		return empty, &responseDecodeError{err: errors.New("invalid Memory source page")}
 	}
 	return *page, nil
@@ -125,7 +141,7 @@ func (c *Connection) MemorySources(ctx context.Context, collectionID, q, cursor 
 
 var memoryCursorEnvelope = regexp.MustCompile(`^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$`)
 
-func validMemorySourcePage(page *api.MemorySourcePage, vault, collection, cursor string, limit int, search bool) bool {
+func validMemorySourcePage(page *api.MemorySourcePage, vault, collection, folder, cursor string, limit int, search bool) bool {
 	if page == nil || page.Items == nil || len(page.Items) > limit || page.Total < len(page.Items) ||
 		page.CompleteAsOf.IsZero() || page.CompleteAsOf.Location() != time.UTC {
 		return false
@@ -151,6 +167,7 @@ func validMemorySourcePage(page *api.MemorySourcePage, vault, collection, cursor
 			item.ObservedAt.IsZero() || item.ObservedAt.Location() != time.UTC ||
 			!api.ValidMemorySourceRef(item.Path) || !strings.EqualFold(path.Ext(item.Path), ".md") ||
 			strings.HasPrefix(item.Path, ".") || strings.Contains(item.Path, "/.") ||
+			folder != "" && !strings.HasPrefix(item.Path, folder+"/") ||
 			i > 0 && page.Items[i-1].Path >= item.Path {
 			return false
 		}

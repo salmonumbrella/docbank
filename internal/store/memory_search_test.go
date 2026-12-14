@@ -1,6 +1,7 @@
 package store
 
 import (
+	"path"
 	"strings"
 	"testing"
 	"time"
@@ -64,15 +65,15 @@ func checkMemoryScopedPage(t *testing.T, s *Store) {
 func memoryPageIngest(t *testing.T, s *Store, scope MemoryScope) func(string, string) MemoryObservation {
 	t.Helper()
 	ctx := t.Context()
-	folder, err := s.NodeByPath(ctx, "/"+scope.WatchName)
-	require.NoError(t, err)
 	run, err := s.BeginIngest(ctx, "watch", scope.WatchName)
 	require.NoError(t, err)
 	return func(ref, body string) MemoryObservation {
 		t.Helper()
+		folder, err := s.MkdirAll(ctx, path.Join("/", scope.WatchName, path.Dir(ref)))
+		require.NoError(t, err)
 		capture := MemoryCapture{CollectionID: scope.CollectionID, Generation: scope.Generation,
 			IdentityDigest: testSHA256([]byte(ref)), ObservedAt: time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC)}
-		_, o, err := s.IngestMemoryFileExactTagged(ctx, run, folder.ID, ref, testSHA256([]byte(body)),
+		_, o, err := s.IngestMemoryFileExactTagged(ctx, run, folder.ID, path.Base(ref), testSHA256([]byte(body)),
 			int64(len(body)), "text/markdown", ref, "", nil, capture)
 		require.NoError(t, err)
 		return o
@@ -115,6 +116,7 @@ func checkMemoryPageOrder(t *testing.T, s *Store) {
 	require.Equal(t, last, page.Items[0].MemoryObservation)
 	require.NoError(t, s.SeedTextExtractionQueue(ctx, "plain-text", 1))
 
+	checkMemoryFolderPages(t, s)
 	for _, migrate := range []bool{false, true} {
 		if migrate {
 			_, err = s.MigrateLegacyPlainText(ctx)
@@ -158,6 +160,46 @@ func checkMemoryPageOrder(t *testing.T, s *Store) {
 		require.Empty(t, end.Items)
 		require.False(t, end.More)
 		require.Equal(t, 2, end.Total)
+	}
+}
+
+func checkMemoryFolderPages(t *testing.T, s *Store) {
+	t.Helper()
+	ctx := t.Context()
+	scope, _ := seedMemoryFor(t, s, "manual", "index.md", "index")
+	scope.Eligible = func(ref string) bool { return !strings.HasPrefix(ref, "ops/private/") }
+	add := memoryPageIngest(t, s, scope)
+	last := add("ops/sub/z.md", "restore")
+	add("ops/b.md", "unrelated")
+	first := add("ops/a.md", "restore")
+	unicode := add("cafe\u0301+%_/a.md", "restore")
+	recordMemoryText(t, s, first, "restore", 1)
+
+	const strong = "restore restore restore"
+	other, _ := seedMemoryFor(t, s, "lab", "index.md", "index")
+	memoryPageIngest(t, s, other)("ops/foreign.md", strong)
+	add("ops/private/secret.md", strong)
+	add("Ops/mixed.md", strong)
+	sibling := add("ops-old/b.md", strong)
+	recordMemoryText(t, s, sibling, strong, 1)
+
+	q := MemoryQuery{Text: "restore", Folder: "ops", Limit: 1}
+	for i, want := range []MemoryObservation{first, last} {
+		page, err := s.MemoryPage(ctx, scope, q)
+		require.NoError(t, err)
+		require.Equal(t, 2, page.Total)
+		require.Equal(t, i == 0, page.More)
+		require.Equal(t, []MemoryHit{{MemoryObservation: want, Readiness: "ready", Snippet: "restore"}}, page.Items)
+		q.AfterPath, q.AfterLineage = want.Path, want.LineageID
+	}
+	page, err := s.MemoryPage(ctx, scope, MemoryQuery{Text: "restore", Folder: "cafe\u0301+%_"})
+	require.NoError(t, err)
+	require.Equal(t, []MemoryHit{{MemoryObservation: unicode, Readiness: "ready", Snippet: "restore"}}, page.Items)
+	for _, folder := range []string{"café+%_", "ops/private"} {
+		page, err := s.MemoryPage(ctx, scope, MemoryQuery{Text: "restore", Folder: folder})
+		require.NoError(t, err)
+		require.Zero(t, page.Total)
+		require.Empty(t, page.Items)
 	}
 }
 
@@ -251,6 +293,12 @@ func TestMemoryPageQueryBounds(t *testing.T) {
 		{AfterPath: a.Path}, {AfterLineage: a.LineageID},
 		{AfterPath: "../a.md", AfterLineage: a.LineageID},
 		{AfterPath: a.Path, AfterLineage: "bad"},
+		{Folder: "ops"},
+		{Text: "restore", Folder: "ops", AfterPath: "ops-old/a.md", AfterLineage: a.LineageID},
+		{Text: "restore", Folder: " "}, {Text: "restore", Folder: "ops/"},
+		{Text: "restore", Folder: "/ops"}, {Text: "restore", Folder: "ops/../lab"},
+		{Text: "restore", Folder: ".hidden"}, {Text: "restore", Folder: "ops/.hidden"},
+		{Text: "restore", Folder: "ops//sub"}, {Text: "restore", Folder: "\xff"},
 		{Text: " "}, {Text: "\xff"}, {Text: "a\x00b"},
 		{Text: strings.Repeat("x", 8193)},
 	} {

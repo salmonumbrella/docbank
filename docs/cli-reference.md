@@ -2477,14 +2477,16 @@ Not in the latest release yet
 ```text
 docbank memory collections [--json]
 docbank memory list --collection <uuid> [--limit <n>] [--cursor <cursor>] [--json]
-docbank memory search --collection <uuid> <query> [--limit <n>] [--cursor <cursor>] [--json]
+docbank memory search --collection <uuid> <query> [--folder <dir>] [--limit <n>] [--cursor <cursor>] [--json]
 ```
 
 Use `collections` to find an accessible collection ID. List its observed
 Markdown files or search their indexed text. Quote a multiword query.
+Use `--folder ops` on search to include notes under `ops/` and its
+subfolders. Omit it to search the whole collection.
 Both commands return one page. The limit defaults to 20 and accepts
 values from 1 to 100. To continue, pass `next` to `--cursor` with the same collection,
-query and limit. An unavailable collection exits 3. A stale cursor exits 4.
+query, folder and limit. An unavailable collection exits 3. A stale cursor exits 4.
 See [scan times and indexing status](usage/search.md#search-one-memory-collection).
 
 ## docbank memory query

@@ -11313,12 +11313,17 @@ export type ListMemorySourcesParams = {
  */
 q?: string;
 /**
+ * With q, search below this case-sensitive collection-relative folder. One trailing slash is optional.
+ * @maxLength 16384
+ */
+folder?: string;
+/**
  * @minimum 1
  * @maximum 100
  */
 limit?: number;
 /**
- * Next from a page with the same collection, query and limit.
+ * Next from a page with the same collection, query, folder and limit.
  * @maxLength 32768
  */
 cursor?: string;
