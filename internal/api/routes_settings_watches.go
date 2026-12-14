@@ -14,6 +14,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/ingest"
+	"go.kenn.io/docbank/internal/store"
 )
 
 type savedWatches struct {
@@ -109,6 +110,13 @@ func registerSettingsWatches(api huma.API, d Deps) {
 			if op.action != "remove" {
 				for _, w := range cfg.Watches {
 					if w.Name == in.Body.Name {
+						if err := ingest.CheckWatchReservation(ctx, d.Store, w); err != nil {
+							if errors.Is(err, store.ErrMemoryBinding) {
+								return nil, huma.Error422UnprocessableEntity("Watch name is reserved by Memory")
+							}
+							d.Logger.ErrorContext(ctx, "Cannot check Memory watch reservation", "watch", w.Name, "error", err)
+							return nil, NewError(http.StatusServiceUnavailable, "watch_reservation_failed", "Cannot verify watch name availability. Try again.")
+						}
 						if err := d.validateSavedWatch(ctx, w, cfg.Watches); err != nil {
 							return nil, huma.Error422UnprocessableEntity(err.Error())
 						}

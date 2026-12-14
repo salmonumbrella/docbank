@@ -295,6 +295,7 @@ func watchMountForRoot(root *os.Root) (watchMount, error) {
 // Watcher scans one configured local inbox. Settled observations are in memory,
 // so a restart begins a new settle window. Prompt mode skips that delay.
 type Watcher struct {
+	memorySuspended bool
 	// AfterImport runs outside the mutation gate after a committed add or update.
 	// Failed admissions are retried on subsequent reconciliation scans.
 	AfterImport      func(context.Context, store.Node) error
@@ -307,6 +308,7 @@ type Watcher struct {
 	immediate        bool
 	ing              *Ingester
 	vaultRoot        string
+	memoryProtected  []string
 	vaultDirs        []fs.FileInfo
 	config           config.WatchConfig
 	excludes         exclusions
@@ -381,7 +383,8 @@ func NewWatcher(
 		return nil, err
 	}
 	return &Watcher{
-		ing: ing, vaultRoot: vaultRoot, config: cfg, excludes: excludes, mutate: mutate,
+		ing: ing, vaultRoot: vaultRoot, memorySuspended: cfg.Memory != "" && cfg.Memory != "preview",
+		config: cfg, excludes: excludes, mutate: mutate,
 		logger: logger, now: time.Now, observations: make(map[string]watchObservation),
 	}, nil
 }
@@ -393,6 +396,9 @@ func ValidateWatchSettings(cfg config.WatchConfig) error {
 }
 
 func validateWatchSettings(cfg config.WatchConfig) (exclusions, error) {
+	if err := cfg.ValidateMemory(); err != nil {
+		return exclusions{}, err
+	}
 	if err := validateVirtualDestination(cfg.Destination); err != nil {
 		return exclusions{}, err
 	}
@@ -405,6 +411,9 @@ func validateWatchSettings(cfg config.WatchConfig) (exclusions, error) {
 
 // Run scans immediately, then at the configured interval until cancellation.
 func (w *Watcher) Run(ctx context.Context) error {
+	if w.config.Memory != "" {
+		return errors.New("capture is not enabled for Memory")
+	}
 	jobs.ReportBusy(ctx, false)
 	root, err := w.openRoot(ctx)
 	if err != nil {
@@ -613,6 +622,30 @@ func (w *Watcher) waitForCheckoutSeparation(ctx context.Context, root string) ([
 }
 
 func (w *Watcher) openRoot(ctx context.Context) (*watchRoot, error) {
+	if w.MemorySuspended() {
+		return nil, errors.New("memory source inaccessible")
+	}
+	if w.config.Memory == "preview" {
+		return nil, errors.New("cannot run a Memory preview")
+	}
+	root, err := w.pinWatchRoot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if err := w.verifyMemoryRoot(ctx, root); err != nil {
+		_ = root.Close()
+		return nil, err
+	}
+	return root, nil
+}
+
+// pinWatchRoot separates read-only enrollment checks from runner startup.
+func (w *Watcher) pinWatchRoot(ctx context.Context) (*watchRoot, error) {
+	if w.config.Memory != "" {
+		if err := w.checkMemoryLocation(ctx); err != nil {
+			return nil, err
+		}
+	}
 	root, err := filepath.EvalSymlinks(w.config.Source)
 	if err != nil {
 		return nil, fmt.Errorf("opening watch %q source %q: %w",
@@ -641,12 +674,14 @@ func (w *Watcher) openRoot(ctx context.Context) (*watchRoot, error) {
 		return nil, fmt.Errorf("watch %q source %q overlaps the vault root %q",
 			w.config.Name, root, vaultRoot)
 	}
-	checkouts, err := w.waitForCheckoutSeparation(ctx, root)
-	if err != nil {
-		return nil, err
-	}
-	if err := ReleaseClearedCheckoutDestinations(ctx, w.ing.Store, checkouts, root); err != nil {
-		return nil, err
+	if w.config.Memory == "" {
+		checkouts, err := w.waitForCheckoutSeparation(ctx, root)
+		if err != nil {
+			return nil, err
+		}
+		if err := ReleaseClearedCheckoutDestinations(ctx, w.ing.Store, checkouts, root); err != nil {
+			return nil, err
+		}
 	}
 	vaultInfo, err := os.Stat(vaultRoot)
 	if err != nil {
@@ -691,15 +726,37 @@ func (w *Watcher) openRoot(ctx context.Context) (*watchRoot, error) {
 	if err != nil {
 		return nil, fmt.Errorf("identifying watch %q source mount: %w", w.config.Name, err)
 	}
-	containsVault, err := watchTreeContainsAnyDirectory(
-		ctx, descriptor, w.sourceMount, vaultDirs, w.excludes, "", w.beforeDescend,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("checking watch %q backing hierarchy: %w", w.config.Name, err)
-	}
-	if containsVault {
-		return nil, fmt.Errorf("watch %q source %q contains vault storage through a filesystem alias",
-			w.config.Name, root)
+	// Memory checks each directory against vaultDirs during its policy-aware
+	// traversal. A generic prewalk could enter hidden or excluded subtrees.
+	if w.config.Memory == "" {
+		containsVault, err := watchTreeContainsAnyDirectory(
+			ctx, descriptor, w.sourceMount, vaultDirs, w.excludes, "", w.beforeDescend,
+		)
+		if err != nil {
+			return nil, fmt.Errorf("checking watch %q backing hierarchy: %w", w.config.Name, err)
+		}
+		if containsVault {
+			return nil, fmt.Errorf("watch %q source %q contains vault storage through a filesystem alias",
+				w.config.Name, root)
+		}
+	} else {
+		// Protect filesystem bindings and other configured roots during the
+		// same confined traversal, including aliases under the source.
+		for _, protected := range w.memoryProtected {
+			if protected == "" {
+				continue
+			}
+			prefix, ok, err := existingDirectoryPrefix(ctx, protected)
+			if err != nil {
+				return nil, err
+			}
+			if ok {
+				vaultDirs = append(vaultDirs, prefix)
+			}
+		}
+		if matchesWatchDirectory(opened, vaultDirs) {
+			return nil, errors.New("watch root aliases protected storage")
+		}
 	}
 	w.vaultDirs = vaultDirs
 	success = true
