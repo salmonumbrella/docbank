@@ -223,7 +223,7 @@ func writeVersionPruneReport(cmd *cobra.Command, report api.VersionPruneReport) 
 	}
 	if len(report.DependencyRetained) > 0 {
 		_, _ = fmt.Fprintf(cmd.OutOrStdout(),
-			"retained %d selected source version(s) required by remaining reverts\n",
+			"retained %d selected version(s) protected by dependencies or holds\n",
 			len(report.DependencyRetained))
 	}
 	if report.CheckpointRequired {

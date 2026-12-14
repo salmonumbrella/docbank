@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 	"uuid"
 
 	"github.com/stretchr/testify/assert"
@@ -3362,6 +3363,194 @@ func TestVerifyReportsUnsupportedCoverage(t *testing.T) {
 					assert.Contains(t, problem.Detail, "loading verified backup manifest: backup: parsing snapshot "+supportedID)
 				}
 			}
+		})
+	}
+}
+
+const memoryHeldText = "# Restore\n\nTested copy A.\n"
+
+func seedMemoryHoldBackup(t *testing.T, fixture *archiveFixture) (store.MemoryHold, store.Node) {
+	t.Helper()
+	ctx, s := t.Context(), fixture.metadata
+	c := store.MemoryCollection{
+		CollectionID: "93a12748-f249-4c36-8ce6-4c6631abf242", VaultID: s.VaultID(),
+		WatchName: "notes", Generation: strings.Repeat("a1", 32),
+	}
+	policy := store.MemoryPolicy{BaseFingerprint: strings.Repeat("b2", 32), RootWitness: strings.Repeat("c3", 32)}
+	require.NoError(t, s.BindMemoryPolicy(ctx, c, policy))
+	run, err := s.BeginIngest(ctx, "watch", c.WatchName)
+	require.NoError(t, err)
+	capture := store.MemoryCapture{
+		CollectionID: c.CollectionID, Generation: c.Generation, IdentityDigest: strings.Repeat("d4", 32),
+		ObservedAt: time.Date(2026, 1, 2, 3, 4, 5, 123, time.UTC), Checkpoint: true,
+	}
+	var hold store.MemoryHold
+	var head store.Node
+	require.NoError(t, fixture.blobs.WithMutation(ctx, func() error {
+		hash, size, err := fixture.blobs.WriteContext(ctx, strings.NewReader(memoryHeldText))
+		if err != nil {
+			return err
+		}
+		_, a, err := s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "restore.md", hash, size,
+			"text/markdown", "restore.md", "", nil, capture)
+		if err != nil {
+			return err
+		}
+		scope := store.MemoryHoldScope{VaultID: c.VaultID, CollectionID: c.CollectionID, Owner: "vault-operator",
+			Eligible: func(path string) bool { return path == "restore.md" }}
+		hold, err = s.CreateMemoryHold(ctx, scope, store.MemoryHoldRequest{Observation: a, Key: "drill-01", Reason: "restore-drill"})
+		if err != nil {
+			return err
+		}
+		hash, size, err = fixture.blobs.WriteContext(ctx, strings.NewReader("# Restore\n\nNew copy B.\n"))
+		if err != nil {
+			return err
+		}
+		capture.ObservedAt = capture.ObservedAt.Add(time.Second)
+		capture.Checkpoint = false
+		head, _, _, _, err = s.SyncMemoryContent(ctx, c.WatchName, a.Path, hash, size, "text/markdown", capture)
+		return err
+	}))
+	require.NotEqual(t, hold.Observation.ContentVersionID, head.CurrentVersionID)
+	return hold, head
+}
+
+func TestMemoryHoldBackupRestore(t *testing.T) {
+	checkMemoryHoldBackupRestore(t, func(t *testing.T, repo *backup.Repo, target string) *store.Store {
+		t.Helper()
+		_, err := backupapp.Restore(t.Context(), repo, "test-version", backup.RestoreOptions{TargetDir: target})
+		require.NoError(t, err)
+		s, err := store.Open(t.Context(), filepath.Join(target, "docbank.db"))
+		require.NoError(t, err)
+		return s
+	})
+}
+
+func checkMemoryHoldBackupRestore(t *testing.T, restore func(*testing.T, *backup.Repo, string) *store.Store) {
+	t.Helper()
+	for _, placement := range []string{"loose", "packed"} {
+		t.Run(placement, func(t *testing.T) {
+			ctx, source := t.Context(), newArchiveFixture(t)
+			hold, b := seedMemoryHoldBackup(t, source)
+			a := hold.Observation
+			if placement == "packed" {
+				packed, err := source.blobs.Maintainer().Pack(ctx, packstore.PackOptions{})
+				require.NoError(t, err)
+				require.Equal(t, 4, packed.BlobsPacked)
+			}
+			t.Run("portable metadata", func(t *testing.T) {
+				data := string(exportBackupMetadata(t, source.metadata))
+				require.Contains(t, data, `"type":"memory_version_hold"`)
+				require.NotContains(t, data, strings.Repeat("c3", 32))
+				require.NotContains(t, data, strings.Repeat("d4", 32))
+				require.NotContains(t, data, source.root)
+			})
+			repo, err := backup.Init(filepath.Join(t.TempDir(), "repo"))
+			require.NoError(t, err)
+			_, err = backupapp.Create(ctx, repo, "test-version", source.metadata, source.blobs, backup.CreateOptions{})
+			require.NoError(t, err)
+			source.discard()
+
+			target := filepath.Join(t.TempDir(), "restored")
+			s := restore(t, repo, target)
+			t.Cleanup(func() { require.NoError(t, s.Close()) })
+			_, policy, err := s.MemoryCollectionByWatch(ctx, "notes")
+			require.NoError(t, err)
+			require.Empty(t, policy.RootWitness)
+			scope := store.MemoryHoldScope{VaultID: s.VaultID(), CollectionID: a.CollectionID, Owner: "vault-operator", ArchiveAdmin: true}
+			got, err := s.ListMemoryHolds(ctx, scope, a.CollectionID, "", 100)
+			require.NoError(t, err)
+			require.Equal(t, []store.MemoryHold{hold}, got)
+			head, err := s.NodeByID(ctx, a.NodeID)
+			require.NoError(t, err)
+			require.Equal(t, b.CurrentVersionID, head.CurrentVersionID)
+			selector := store.VersionPruneSelector{AllPrior: true}
+			report, err := s.PruneContentVersions(ctx, head.ID, head.Revision, selector, true)
+			require.NoError(t, err)
+			require.Empty(t, report.Candidates)
+			require.Len(t, report.DependencyRetained, 1)
+			require.Equal(t, a.ContentVersionID, report.DependencyRetained[0].ID)
+
+			version, err := s.ContentVersionByID(ctx, a.ContentVersionID)
+			require.NoError(t, err)
+			blobs, err := blob.New(store.NewPackCatalog(s), filepath.Join(target, "blobs"))
+			require.NoError(t, err)
+			t.Cleanup(func() { require.NoError(t, blobs.Close()) })
+			r, err := blobs.OpenContext(ctx, version.BlobHash)
+			require.NoError(t, err)
+			data, err := io.ReadAll(r)
+			require.NoError(t, r.Close())
+			require.NoError(t, err)
+			require.Equal(t, memoryHeldText, string(data))
+			require.Equal(t, a.Size, int64(len(data)))
+			require.Equal(t, a.SHA256, fmt.Sprintf("%x", sha256.Sum256(data)))
+
+			released, err := s.ReleaseMemoryHold(ctx, scope, a.CollectionID, hold.ID)
+			require.NoError(t, err)
+			require.NotNil(t, released.ReleasedAt)
+			report, err = s.PruneContentVersions(ctx, head.ID, head.Revision, selector, true)
+			require.NoError(t, err)
+			require.Equal(t, 1, report.DeletedVersions)
+			after, err := backup.Init(filepath.Join(t.TempDir(), "after-release"))
+			require.NoError(t, err)
+			_, err = backupapp.Create(ctx, after, "test-version", s, blobs, backup.CreateOptions{})
+			require.NoError(t, err)
+			final := restore(t, after, filepath.Join(t.TempDir(), "pruned"))
+			t.Cleanup(func() { require.NoError(t, final.Close()) })
+			got, err = final.ListMemoryHolds(ctx, scope, a.CollectionID, "", 100)
+			require.NoError(t, err)
+			require.Equal(t, []store.MemoryHold{released}, got)
+			_, err = final.ContentVersionByID(ctx, a.ContentVersionID)
+			require.ErrorIs(t, err, store.ErrNotFound)
+		})
+	}
+}
+
+func TestMemoryHoldBackupRejectsForgedReferences(t *testing.T) {
+	source := newArchiveFixture(t)
+	hold, head := seedMemoryHoldBackup(t, source)
+	metadata := exportBackupMetadata(t, source.metadata)
+	var original []byte
+	for line := range bytes.Lines(metadata) {
+		if bytes.Contains(line, []byte(`"type":"memory_version_hold"`)) {
+			original = bytes.TrimSpace(line)
+			break
+		}
+	}
+	require.NotEmpty(t, original)
+	const other = "19740bea-4ee8-4311-bf16-9365ef8d11ad"
+	for _, tc := range []struct {
+		field string
+		value any
+	}{
+		{"vault_id", other}, {"collection_id", other}, {"lineage_id", other},
+		{"path", "other.md"}, {"node_id", source.metadata.RootID()},
+		{"content_version_id", head.CurrentVersionID}, {"active_version_id", head.CurrentVersionID},
+		{"sha256", head.BlobHash}, {"size", hold.Observation.Size + 1},
+		{"observed_at", "2026-01-02T03:04:05.000000124Z"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			var fields map[string]jsontext.Value
+			require.NoError(t, json.Unmarshal(original, &fields))
+			raw, err := json.Marshal(tc.value)
+			require.NoError(t, err)
+			require.NotEqual(t, fields[tc.field], jsontext.Value(raw))
+			fields[tc.field] = raw
+			forged, err := json.Marshal(fields, json.Deterministic(true))
+			require.NoError(t, err)
+			repo, err := backup.Init(filepath.Join(t.TempDir(), "repo"))
+			require.NoError(t, err)
+			_, err = backup.Create(t.Context(), repo, backupapp.New("test-version"), backup.CreateOptions{
+				MetadataSource: overriddenMetadataSource{
+					source: backupapp.NewMetadataSource(source.metadata), metadata: bytes.Replace(metadata, original, forged, 1),
+				},
+				ContentSource: backupapp.NewContentSource(source.blobs),
+			})
+			require.NoError(t, err)
+			target := filepath.Join(t.TempDir(), "rejected")
+			_, err = backupapp.Restore(t.Context(), repo, "test-version", backup.RestoreOptions{TargetDir: target})
+			require.ErrorContains(t, err, "importing metadata JSONL")
+			require.NoFileExists(t, filepath.Join(target, "docbank.db"))
 		})
 	}
 }

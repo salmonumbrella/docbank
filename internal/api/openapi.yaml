@@ -10325,6 +10325,130 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/document/bundle
         name: bundle
+    MemoryHold:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MemoryHold.json
+          format: uri
+          readOnly: true
+          type: string
+        created_at:
+          type: string
+        hold_id:
+          type: string
+        idempotency_key:
+          type: string
+        observation:
+          $ref: "#/components/schemas/MemoryObservation"
+        owner:
+          type: string
+        reason:
+          type: string
+        released_at:
+          type: string
+      required:
+        - hold_id
+        - owner
+        - observation
+        - idempotency_key
+        - reason
+        - created_at
+      type: object
+      x-go-type: store.MemoryHold
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/store
+        name: store
+    MemoryHoldPage:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MemoryHoldPage.json
+          format: uri
+          readOnly: true
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/MemoryHold"
+          type: array
+        next_after:
+          type: string
+      required:
+        - items
+        - next_after
+      type: object
+      x-go-type: api.MemoryHoldPage
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    MemoryHoldRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/MemoryHoldRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        idempotency_key:
+          type: string
+        observation:
+          $ref: "#/components/schemas/MemoryObservation"
+        reason:
+          type: string
+      required:
+        - observation
+        - idempotency_key
+        - reason
+      type: object
+      x-go-type: store.MemoryHoldRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/store
+        name: store
+    MemoryObservation:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        content_version_id:
+          type: string
+        lineage_id:
+          type: string
+        node_id:
+          format: int64
+          type: integer
+        observed_at:
+          format: date-time
+          type: string
+        path:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+        vault_id:
+          type: string
+      required:
+        - collection_id
+        - lineage_id
+        - vault_id
+        - path
+        - content_version_id
+        - sha256
+        - node_id
+        - size
+        - observed_at
+      type: object
+      x-go-type: store.MemoryObservation
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/store
+        name: store
     MemoryWatchPreview:
       additionalProperties: false
       properties:
@@ -28384,6 +28508,325 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: Read one exact retained media transcript
+  /api/v1/memory/archive/collections/{collection_id}/holds:
+    get:
+      operationId: listArchiveMemoryHolds
+      parameters:
+        - in: path
+          name: collection_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - explode: false
+          in: query
+          name: after
+          schema:
+            format: uuid
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 100
+            format: int64
+            maximum: 250
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryHoldPage"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+      summary: List active and released Memory holds in one collection
+  /api/v1/memory/archive/collections/{collection_id}/holds/{hold_id}/release:
+    post:
+      operationId: releaseArchiveMemoryHold
+      parameters:
+        - in: path
+          name: collection_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: hold_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryHold"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+      summary: Release one Memory hold without deleting its version
+  /api/v1/memory/collections/{collection_id}/holds:
+    get:
+      operationId: listMemoryHolds
+      parameters:
+        - in: path
+          name: collection_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - explode: false
+          in: query
+          name: after
+          schema:
+            format: uuid
+            type: string
+        - explode: false
+          in: query
+          name: limit
+          schema:
+            default: 100
+            format: int64
+            maximum: 250
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryHoldPage"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+      summary: List active and released Memory holds in one collection
+    post:
+      operationId: createMemoryHold
+      parameters:
+        - in: path
+          name: collection_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MemoryHoldRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryHold"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+      summary: Retain the exact version of an accepted Memory checkpoint
+  /api/v1/memory/collections/{collection_id}/holds/{hold_id}/release:
+    post:
+      operationId: releaseMemoryHold
+      parameters:
+        - in: path
+          name: collection_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+        - in: path
+          name: hold_id
+          required: true
+          schema:
+            format: uuid
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemoryHold"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+      summary: Release one Memory hold without deleting its version
   /api/v1/memory/watches/{name}/preview:
     get:
       operationId: previewMemoryWatch

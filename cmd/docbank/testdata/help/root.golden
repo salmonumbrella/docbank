@@ -51,6 +51,7 @@ Usage:
 Documents:
   cards  Manage cards
   document  Import, browse, and maintain documents and their history
+  memory  Manage retained versions of watched Markdown files
   tag  Define tags and organize nodes with them
   trash  Inspect and empty the trash
 

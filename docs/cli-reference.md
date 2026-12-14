@@ -2470,6 +2470,34 @@ for its fields.
 This command is inspection only. To change a watch, edit `config.toml` and
 restart the daemon.
 
+## docbank memory holds
+
+```text
+docbank memory holds create --receipt <file> --key <key> --reason <text> [--json]
+docbank memory holds list --collection <uuid> [--archive-admin] [--after <cursor>] [--limit <n>] [--json]
+docbank memory holds release <hold-id> --collection <uuid> [--archive-admin] [--json]
+```
+
+Save an accepted `watch wait --json` result in a private file outside the
+watch. Use a unique key for each independent reason to retain those bytes.
+Keep the same key, reason and exact receipt for retries. Reusing the key
+with another receipt fails. A released claim stays released on replay.
+The CLI returns exit 4 for that replay and prints the released claim with
+`--json`. Stop the handoff. If a vault has audit authority, new holds and
+releases are disabled. An identical retry can still read an existing claim.
+Use a new key to request another hold while the version still exists.
+After detaching a watch or narrowing its scope, an administrator can
+use `--archive-admin` locally to list or release existing claims. This
+requires the master key and a loopback connection. Keep the administrative
+endpoint away from reverse proxies that appear local to the daemon.
+
+Use `list` to inspect active and released holds. Pass the returned
+`next_after` to `--after` until it is empty. The default page size is 100,
+with a maximum of 250. Anyone with the shared operator key can release a claim. Check who still needs it first. The last release
+makes a version eligible for ordinary cleanup. It does not delete it.
+
+See [linking retained evidence](agents/integration.md#link-retained-evidence-to-a-kata-issue).
+
 ## docbank update
 
 ```

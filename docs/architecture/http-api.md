@@ -1751,6 +1751,22 @@ It can import a file. Check `outcome` even on HTTP 200. Only `accepted`
 authorizes using the returned observation as evidence. See the
 [writer workflow](../usage/importing.md#checkpoint-an-exact-markdown-save).
 
+The master API key identifies one vault operator. On an active Memory
+watch, `POST /memory/collections/{collection_id}/holds` takes the exact
+checkpoint observation, an idempotency key and a reason. Use `GET` on the
+same path to page through claims and `POST` on its
+`/{hold_id}/release` suffix to release one claim. A receipt cannot grant
+access. Creation requires an eligible path and a retained version.
+For an eligible request, HTTP 409 with `memory_receipt_unavailable`
+means the checkpoint or its version could not be verified. An unknown,
+suspended or unauthorized collection returns HTTP 404.
+
+For a detached or narrowed collection, an administrator on loopback can
+inspect and release existing claims at
+`/memory/archive/collections/{collection_id}/holds` and its release
+suffix. This path cannot create holds. A shared operator key does not
+distinguish users. Avoid sensitive content in keys and reasons.
+
 `GET /watches` returns `{items: [...]}` sorted by stable watch name. Each item
 joins the effective machine-local source, virtual destination, settle and scan
 durations, and `exclude` and `exclude_patterns` lists with its current

@@ -106,6 +106,29 @@ dry run reports that expanded group, and `More` reports another eligible group.
 Photo and album relationships remain recoverable until permanent deletion, and
 file bytes stay in place throughout trash and restore.
 
+### Check retained roots and Memory holds
+
+If an email publication, photo checkout, or Memory hold protects a version
+anywhere in a trashed folder, `trash empty` skips the whole folder. It counts
+each protected trash root once in `retained_roots`, outside the batch limit.
+Other eligible roots can still be deleted. The `held_roots` count applies only
+to photo companions.
+
+A Memory checkpoint or citation alone does not keep a version. An active
+Memory hold protects the exact version UUID and any versions it needs for a
+revert. The hold does not extend to a different version with identical bytes.
+Pruning lists protected selections in `dependency_retained` and skips them.
+
+For detached watches or excluded paths, inspect the claims locally with
+[`docbank memory holds list --archive-admin`](../cli-reference.md#docbank-memory-holds).
+An empty ordinary listing cannot establish that all claims are gone.
+
+Before releasing a hold, check who still needs the version. Release each hold
+separately. Releasing the last one leaves the version in place. Preview
+version pruning or emptying trash again to see what you can delete. Other
+retention rules and independent backups still apply. GC can reclaim the bytes
+only after the last reference is gone.
+
 ### Release email attachment references
 
 Mailbox imports and explicit EML transfers keep their messages and attachment
@@ -114,12 +137,9 @@ containing folder, so they do not block deletion of unrelated trash. Their
 receipts cannot be released. See
 [Mailbox archives](importing.md#mailbox-archives).
 
-Published email attachments keep their source and child versions. When a
-receipt holds trashed roots, `trash empty` does not fail with an error.
-Instead, it skips the held trash roots, counts them in `retained_roots`, and
-prints `retained N trashed root(s) referenced by email publications or photo checkouts`.
-Version pruning fails with an error that names the blocking receipt's operation
-ID. Inspect a blocking receipt before you release its references:
+Published email attachments keep their source and child versions. Version
+pruning fails with an error that names the blocking receipt's operation ID.
+Inspect a blocking receipt before you release its references:
 
 ```bash
 docbank email documents show <operation-id>

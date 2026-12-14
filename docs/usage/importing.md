@@ -545,7 +545,8 @@ Keep the accepted receipt. Compare its vault, collection, path, digest and
 byte count with your intended source. Use its content version UUID even
 when the archive head later changes. Lexical indexing may still be pending.
 A receipt records a past observation. Ordinary version pruning and emptying
-trash can still remove the bytes.
+trash can still remove the bytes. If the reference must survive cleanup,
+[create a version hold](../cli-reference.md#docbank-memory-holds) before relying on it.
 
 ## Continuously ingest a local inbox
 

@@ -37,6 +37,7 @@ func (s *Store) IngestPackageFileWithReceipt(
 // discardUnreceiptedPackageFilesTx removes document authority, leaving shared
 // bytes to ordinary garbage collection. A receipt retains every representation,
 // including supplied text and pages that are not its primary content version.
+// A hold on any version protects the whole staged node from deletion.
 func (s *Store) discardUnreceiptedPackageFilesTx(ctx context.Context, tx *sql.Tx, pkg Package) error {
 	representations := `SELECT json_extract(rep.value,'$.content_version_id')
 		FROM package_import_receipts receipt,
@@ -47,6 +48,8 @@ func (s *Store) discardUnreceiptedPackageFilesTx(ctx context.Context, tx *sql.Tx
 	}
 	rows, err := tx.QueryContext(ctx, `WITH retained(version_id) AS (
 		SELECT content_version_id FROM package_import_receipts
+		UNION
+		SELECT active_version_id FROM memory_version_holds WHERE active_version_id IS NOT NULL
 		UNION
 		SELECT e.version_id FROM photo_checkout_entries e JOIN photo_checkouts c ON c.checkout_id=e.checkout_id WHERE (`+photoCheckoutHoldPredicate+`)
 		UNION

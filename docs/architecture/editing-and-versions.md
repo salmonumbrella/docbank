@@ -198,10 +198,14 @@ every request binds to the node ID and revision the client inspected. Docbank
 always keeps the current content, and ordinary selectors never select the
 current row. They also keep any source version still required by a remaining
 `content_revert` record, reporting that dependency instead of producing a
-dangling history graph. With `--all-prior`, you can release the complete older
-graph. When the current head is itself a revert, the transaction first installs
-a same-byte, source-free `content_replace` checkpoint and then removes the old
-graph, including the superseded revert head.
+dangling history graph.
+
+With `--all-prior`, Docbank can replace a current revert with a same-byte,
+source-free `content_replace` checkpoint and remove the superseded revert
+and its sources. Every selector respects
+[Memory holds](../usage/trash-and-gc.md#check-retained-roots-and-memory-holds).
+If a hold protects the current revert, Docbank keeps its UUID and its source
+versions and skips the checkpoint. Other eligible versions can still be pruned.
 
 Docbank evaluates an age selection against the wall-clock cutoff reported in
 that request. Time can advance without changing a node revision, so a later

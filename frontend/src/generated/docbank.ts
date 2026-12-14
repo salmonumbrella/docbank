@@ -4517,6 +4517,45 @@ export interface Member {
   version_id: string;
 }
 
+export interface MemoryObservation {
+  collection_id: string;
+  content_version_id: string;
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  sha256: string;
+  size: number;
+  vault_id: string;
+}
+
+export interface MemoryHold {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  created_at: string;
+  hold_id: string;
+  idempotency_key: string;
+  observation: MemoryObservation;
+  owner: string;
+  reason: string;
+  released_at?: string;
+}
+
+export interface MemoryHoldPage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  items: MemoryHold[];
+  next_after: string;
+}
+
+export interface MemoryHoldRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  idempotency_key: string;
+  observation: MemoryObservation;
+  reason: string;
+}
+
 export type MemoryWatchPreviewAction = typeof MemoryWatchPreviewAction[keyof typeof MemoryWatchPreviewAction];
 
 
@@ -10566,6 +10605,24 @@ export type GetMediaTranscriptParams = {
 content_version_id: string;
 };
 
+export type ListArchiveMemoryHoldsParams = {
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 250
+ */
+limit?: number;
+};
+
+export type ListMemoryHoldsParams = {
+after?: string;
+/**
+ * @minimum 1
+ * @maximum 250
+ */
+limit?: number;
+};
+
 export type ListMissLogParams = {
 /**
  * @minimum 1
@@ -15817,6 +15874,163 @@ export const getMediaTranscript = async (sourceId: string,
   {
     ...options,
     method: 'GET'
+
+
+  }
+);}
+
+
+
+export const getListArchiveMemoryHoldsUrl = (collectionId: string,
+    params?: ListArchiveMemoryHoldsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/memory/archive/collections/${encodeURIComponent(String(collectionId))}/holds?${stringifiedParams}` : `/api/v1/memory/archive/collections/${encodeURIComponent(String(collectionId))}/holds`
+}
+
+/**
+ * @summary List active and released Memory holds in one collection
+ */
+export const listArchiveMemoryHolds = async (collectionId: string,
+    params?: ListArchiveMemoryHoldsParams, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHoldPage> => {
+
+  return sessionJSON<MemoryHoldPage>(getListArchiveMemoryHoldsUrl(collectionId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export const getReleaseArchiveMemoryHoldUrl = (collectionId: string,
+    holdId: string,) => {
+
+
+
+
+  return `/api/v1/memory/archive/collections/${encodeURIComponent(String(collectionId))}/holds/${encodeURIComponent(String(holdId))}/release`
+}
+
+/**
+ * @summary Release one Memory hold without deleting its version
+ */
+export const releaseArchiveMemoryHold = async (collectionId: string,
+    holdId: string, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHold> => {
+
+  return sessionJSON<MemoryHold>(getReleaseArchiveMemoryHoldUrl(collectionId,holdId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+export const getListMemoryHoldsUrl = (collectionId: string,
+    params?: ListMemoryHoldsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/holds?${stringifiedParams}` : `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/holds`
+}
+
+/**
+ * @summary List active and released Memory holds in one collection
+ */
+export const listMemoryHolds = async (collectionId: string,
+    params?: ListMemoryHoldsParams, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHoldPage> => {
+
+  return sessionJSON<MemoryHoldPage>(getListMemoryHoldsUrl(collectionId,params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+export const getCreateMemoryHoldUrl = (collectionId: string,) => {
+
+
+
+
+  return `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/holds`
+}
+
+/**
+ * @summary Retain the exact version of an accepted Memory checkpoint
+ */
+export const createMemoryHold = async (collectionId: string,
+    memoryHoldRequest: MemoryHoldRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHold> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<MemoryHold>(getCreateMemoryHoldUrl(collectionId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(memoryHoldRequest)
+  }
+);}
+
+
+
+export const getReleaseMemoryHoldUrl = (collectionId: string,
+    holdId: string,) => {
+
+
+
+
+  return `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/holds/${encodeURIComponent(String(holdId))}/release`
+}
+
+/**
+ * @summary Release one Memory hold without deleting its version
+ */
+export const releaseMemoryHold = async (collectionId: string,
+    holdId: string, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHold> => {
+
+  return sessionJSON<MemoryHold>(getReleaseMemoryHoldUrl(collectionId,holdId),
+  {
+    ...options,
+    method: 'POST'
 
 
   }

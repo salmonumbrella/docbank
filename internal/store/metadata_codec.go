@@ -318,7 +318,7 @@ var metadataCodecs = indexMetadataCodecs(
 	packageMetadataTables, packageImportMetadataTables, batesMetadataTables, photoMetadataTables, photoHiddenMetadataTables, photoCheckoutMetadataTables,
 	personMetadataTables, processingMetadataTables, embeddingMetadataTables, auditMetadataTables,
 	[]metadataRecordCodec{
-		emailDocumentPublicationMetadata, exportAuthorityMetadata,
+		emailDocumentPublicationMetadata, exportAuthorityMetadata, memoryHoldMetadata,
 		currentRenditionRootMetadata, derivativePurgeSuppressionMetadata, photoFaceMetadata, photoSuggestionMetadata,
 	},
 )
