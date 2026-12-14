@@ -111,7 +111,7 @@ func setupMemoryHoldWatch(t *testing.T) (checkpoint func(string) string, detach 
 	file := filepath.Join(source, "restore.md")
 	configure := func(memory string) {
 		t.Helper()
-		config := fmt.Sprintf("[[watch]]\nname = \"notes\"\nsource = %q\ndestination = \"/notes\"\nmemory = %q\n", filepath.ToSlash(source), memory)
+		config := fmt.Sprintf("[[watch]]\nname = \"notes\"\nsource = %q\ndestination = \"/notes\"\nscan_interval = \"2s\"\nmemory = %q\n", filepath.ToSlash(source), memory)
 		require.NoError(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(config), 0o600))
 	}
 	configure("preview")

@@ -39,6 +39,7 @@ func TestOpenAPIDocumentOffline(t *testing.T) {
 		"planDerivativePurge", "runDerivativePurge", "getDocumentRendition",
 		"getDocumentProcessingCoverage", "validateDocumentSearch", "searchDocuments",
 		"getMediaTranscript",
+		"inspectMemoryBundle",
 		"search", "createNode", "moveNode", "movePath", "trashNode", "trashPath", "restoreNode",
 		"storageStatus", "storagePack", "storageRepack", "ingest", "uploadFile", "listTrash", "emptyTrash", "gc", "verify", "appendNodeProvenance",
 		"createPhotoAsset", "getPhotoAsset", "getPhotoAssetByNode", "attachPhotoFile", "detachPhotoFile",

@@ -4608,6 +4608,32 @@ export interface MemoryHoldRequest {
   reason: string;
 }
 
+export interface MemoryLogEntry {
+  date: string;
+  end: number;
+  start: number;
+  text: string;
+}
+
+export interface MemoryLogFinding {
+  code: string;
+  end: number;
+  start: number;
+}
+
+export interface MemoryLogSource {
+  collection_id: string;
+  content_version_id: string;
+  entries: MemoryLogEntry[];
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  sha256: string;
+  size: number;
+  vault_id: string;
+}
+
 export type MemoryOKFAnnotationExpiry = typeof MemoryOKFAnnotationExpiry[keyof typeof MemoryOKFAnnotationExpiry];
 
 
@@ -4678,6 +4704,114 @@ export interface MemoryOKFAnnotation {
   recorded_tier?: MemoryOKFAnnotationRecordedTier;
   review_applicability?: MemoryOKFAnnotationReviewApplicability;
   status?: MemoryOKFAnnotationStatus;
+}
+
+export interface OKFEvent {
+  at: string;
+  by: string;
+}
+
+export interface OKFSource {
+  author?: string;
+  id?: string;
+  last_modified?: string;
+  resource: string;
+  title?: string;
+}
+
+export interface OKFEvidence {
+  aliases?: string[];
+  expiry?: string;
+  generated?: OKFEvent;
+  recorded_tier?: string;
+  review_applicability?: string;
+  sources?: OKFSource[];
+  stale_after?: string;
+  stale_after_utc?: string;
+  status?: string;
+  superseded_by?: string;
+  tags?: string[];
+  verified?: OKFEvent[];
+  warnings?: string[];
+}
+
+export interface MemoryOKFItem {
+  collection_id: string;
+  content_version_id: string;
+  description?: string;
+  errors: string[];
+  evidence?: OKFEvidence;
+  excluded_reason?: string;
+  kind: string;
+  license?: string;
+  lineage_id: string;
+  log_findings?: MemoryLogFinding[];
+  node_id: number;
+  observed_at: string;
+  okf?: MemoryOKFAnnotation;
+  path: string;
+  readiness: string;
+  sha256: string;
+  size: number;
+  title?: string;
+  type?: string;
+  vault_id: string;
+  warnings: string[];
+}
+
+export type MemoryOKFReportMode = typeof MemoryOKFReportMode[keyof typeof MemoryOKFReportMode];
+
+
+export const MemoryOKFReportMode = {
+  validate: 'validate',
+  navigate: 'navigate',
+  log: 'log',
+} as const;
+
+export interface MemoryOKFReport {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  base_state: string;
+  collection_id: string;
+  concepts: number;
+  coverage: string;
+  date?: string;
+  declared_version?: string;
+  drift?: string;
+  entry_count: number;
+  folder?: string;
+  index_bytes?: string;
+  index_observation?: MemoryObservation;
+  inspected: number;
+  items: MemoryOKFItem[];
+  logs: MemoryLogSource[];
+  matched_logs: number;
+  mode: MemoryOKFReportMode;
+  origin?: string;
+  path?: string;
+  paths?: string[];
+  plain: number;
+  profile: string;
+  profile_state: string;
+  reserved: number;
+  skills: number;
+}
+
+export type MemoryOKFRequestMode = typeof MemoryOKFRequestMode[keyof typeof MemoryOKFRequestMode];
+
+
+export const MemoryOKFRequestMode = {
+  validate: 'validate',
+  navigate: 'navigate',
+  log: 'log',
+} as const;
+
+export interface MemoryOKFRequest {
+  collection_id: string;
+  date?: string;
+  folder?: string;
+  mode: MemoryOKFRequestMode;
+  path?: string;
 }
 
 export type MemoryOutlinePageSelection = typeof MemoryOutlinePageSelection[keyof typeof MemoryOutlinePageSelection];
@@ -16389,6 +16523,44 @@ return sessionJSON<MemoryHistoryPage>(getListMemoryHistoryUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(memoryHistoryRequest)
+  }
+);}
+
+
+
+export const getInspectMemoryBundleUrl = () => {
+
+
+
+
+  return `/api/v1/memory/okf`
+}
+
+/**
+ * @summary Validate current Memory Markdown, navigate a folder or read an editorial day
+ */
+export const inspectMemoryBundle = async (memoryOKFRequest: MemoryOKFRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryOKFReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<MemoryOKFReport>(getInspectMemoryBundleUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(memoryOKFRequest)
   }
 );}
 

@@ -6596,6 +6596,53 @@ func (c *Client) ListMemoryHistory(ctx context.Context, options *ListMemoryHisto
 	return responseParser(ctx, resp)
 }
 
+// InspectMemoryBundle Validate current Memory Markdown, navigate a folder or read an editorial day
+func (c *Client) InspectMemoryBundle(ctx context.Context, options *InspectMemoryBundleRequestOptions, reqEditors ...runtime.RequestEditorFn) (*InspectMemoryBundleResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/okf",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*InspectMemoryBundleResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(InspectMemoryBundleResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "InspectMemoryBundleResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[InspectMemoryBundleErrorResponse](resp, "InspectMemoryBundleErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/okf")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // GetMemoryOutline List headings in the original Memory source
 func (c *Client) GetMemoryOutline(ctx context.Context, options *GetMemoryOutlineRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetMemoryOutlineResponse, error) {
 	var err error
@@ -22541,6 +22588,34 @@ func (o *ListMemoryHistoryRequestOptions) GetHeader() (map[string]string, error)
 	return nil, nil
 }
 
+// InspectMemoryBundleRequestOptions is the options needed to make a request to InspectMemoryBundle.
+type InspectMemoryBundleRequestOptions struct {
+	Body *InspectMemoryBundleBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *InspectMemoryBundleRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *InspectMemoryBundleRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *InspectMemoryBundleRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *InspectMemoryBundleRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // GetMemoryOutlineRequestOptions is the options needed to make a request to GetMemoryOutline.
 type GetMemoryOutlineRequestOptions struct {
 	Body *GetMemoryOutlineBody
@@ -31479,6 +31554,8 @@ type CreateMemoryHoldBody = MemoryHoldRequest
 
 type ListMemoryHistoryBody = MemoryHistoryRequest
 
+type InspectMemoryBundleBody = MemoryOKFRequest
+
 type GetMemoryOutlineBody = MemoryOutlineRequest
 
 type ReadMemoryBody = MemoryReadRequest
@@ -32899,6 +32976,32 @@ type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON500 api.Error
 type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON503 api.Error
 
 type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON504 api.Error
+
+type InspectMemoryBundleResponse = api.MemoryOKFReport
+
+type InspectMemoryBundleErrorResponse api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON410 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type InspectMemoryBundleErrorResponseApplicationProblemPlusJSON504 api.Error
 
 type GetMemoryOutlineResponse = api.MemoryOutlinePage
 
@@ -34933,7 +35036,19 @@ type MemoryHoldPage = api.MemoryHoldPage
 
 type MemoryHoldRequest = store.MemoryHoldRequest
 
+type MemoryLogEntry = api.MemoryLogEntry
+
+type MemoryLogFinding = api.MemoryLogFinding
+
+type MemoryLogSource = api.MemoryLogSource
+
 type MemoryOKFAnnotation = api.MemoryOKFAnnotation
+
+type MemoryOKFItem = api.MemoryOKFItem
+
+type MemoryOKFReport = api.MemoryOKFReport
+
+type MemoryOKFRequest = api.MemoryOKFRequest
 
 type MemoryObservation = store.MemoryObservation
 
@@ -35021,6 +35136,12 @@ type NumberedRecipe = processing.NumberedRecipe
 type NumberedReservation = processing.NumberedReservation
 
 type NumberedReservationRequest = processing.NumberedReservationRequest
+
+type OKFEvent = document.OKFEvent
+
+type OKFEvidence = document.OKFEvidence
+
+type OKFSource = document.OKFSource
 
 type OriginalDownloadSelection = api.OriginalDownloadSelection
 

@@ -4,6 +4,7 @@ package mcp
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -164,6 +165,11 @@ func privateResultError(logger *slog.Logger, method string, request sdkmcp.Reque
 	failure error,
 ) (sdkmcp.Result, error) {
 	if call, ok := request.(*sdkmcp.CallToolRequest); ok && call.Params != nil {
+		if call.Params.Name == memoryOKFTool.name && errors.Is(failure, errToolResultTooLarge) {
+			if result, ok := domainToolErrorResult("memory_okf_limit", 0); ok {
+				return result, nil
+			}
+		}
 		failure = reportResultError(call.Params.Name, failure)
 	}
 	logOperationError(logger, method, failure)

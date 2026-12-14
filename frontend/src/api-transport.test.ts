@@ -223,7 +223,7 @@ it("counts only hold changes while Memory reads are pending", async () => {
     return Response.json({});
   });
   const post = (url: string) => sessionJSON(url, { method: "POST", session: "tab" });
-  const reads = ["read", "outline", "history"].map((name) => post("/api/v1/memory/" + name));
+  const reads = ["read", "outline", "history", "okf"].map((name) => post("/api/v1/memory/" + name));
   const reading = mutationsInFlight();
   const create = post(holds);
   const creating = mutationsInFlight();

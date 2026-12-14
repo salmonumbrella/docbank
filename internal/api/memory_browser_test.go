@@ -33,7 +33,7 @@ func TestMemoryBrowser(t *testing.T) {
 			assert.False(t, allowed(http.MethodPost, target), target)
 		}
 	}
-	for _, target := range []string{root + "read", root + "outline", root + "history", holds, release} {
+	for _, target := range []string{root + "read", root + "outline", root + "history", root + "okf", holds, release} {
 		assert.True(t, allowed(http.MethodPost, target), target)
 		assert.False(t, allowed(http.MethodPost, target+"?q=x"), target)
 		assert.False(t, allowed(http.MethodPut, target), target)

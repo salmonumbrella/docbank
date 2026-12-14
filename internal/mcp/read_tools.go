@@ -77,6 +77,8 @@ func executeReadTool(
 		output, err = getMemoryOutline(ctx, lease, raw)
 	case memoryHistoryTool.name:
 		output, err = listMemoryHistory(ctx, lease, raw)
+	case memoryOKFTool.name:
+		output, err = inspectMemoryBundle(ctx, lease, raw)
 	case textCitationTool.name:
 		output, err = resolveTextCitation(ctx, lease, raw)
 	case checkAnswerTool.name:
@@ -156,6 +158,9 @@ func executeReadTool(
 		return nil, err
 	}
 	result, err := boundedToolSuccess(validator, output, links)
+	if name == memoryOKFTool.name && errors.Is(err, errToolResultTooLarge) {
+		return nil, api.NewError(413, "memory_okf_limit", "")
+	}
 	if err == nil && name == "get_processing_plan" {
 		plan, ok := output.(processingPlanOutput)
 		if !ok {

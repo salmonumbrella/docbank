@@ -2515,6 +2515,62 @@ makes a version eligible for ordinary cleanup. It does not delete it.
 
 See [linking retained evidence](agents/integration.md#link-retained-evidence-to-a-kata-issue).
 
+## Reading Memory labels
+
+Memory shows [OKF annotations](architecture/http-api.md#automatic-memory-annotations)
+automatically in list, search and read results. **Plain Markdown** is an
+ordinary untyped note. **Curated** means the page passed the configured
+field checks. **Curated check failed** includes codes for fields to fix,
+such as `profile.missing_title`. You can still read the original.
+
+Check **Stale** and the author's status separately. **Recorded human
+review · applicability unknown** means the file claims a review that
+may predate an edit. **Support unchecked** means Docbank has not checked
+whether the cited sources support the text.
+
+Use `--json` for the codes. With `memory read --raw`, only the requested
+bytes go to stdout. Labels and page details go to stderr.
+
+## docbank memory okf
+
+Check the current Markdown in one collection, browse a folder or read an
+editorial log. Use the UUID from `docbank memory collections`. Omit
+`--folder` for the collection root. All paths are collection-relative.
+
+Not in the latest release yet
+
+```sh
+docbank memory okf validate --collection <uuid> [--folder <dir> | --path <file.md>] [--strict] [--json]
+docbank memory okf navigate --collection <uuid> [--folder <dir>] [--json]
+docbank memory okf log --collection <uuid> --date 2026-12-14 [--folder <dir>] [--json]
+```
+
+Validation checks authorized notes recursively, including notes still waiting
+for search indexing. The default `curated` profile checks type, title,
+description and generation details on typed pages and selected paths.
+`--path ops/restore.md` explicitly selects that current file, even if it
+has no type. The collection's `base` profile skips curated checks. Reserved
+indexes, logs and skill resources keep their own rules. The text report
+labels unselected notes **Plain Markdown** and selected pages **Curated**
+or **Curated check failed**. **Stale** describes expiry. Recorded review
+does not establish that a claim still applies.
+
+Findings are advisory. Only `validate --strict` exits 1 for a failed or
+unknown check or partial coverage. It writes the report first, then a
+diagnostic to stderr. With `--json`, stdout stays one JSON object.
+An unselected plain note or an expired date alone passes. Validation never
+blocks capture, search, holds or evidence handoff. A changed selection
+requires a fresh request. Exit 2 indicates an invalid or over-budget request,
+3 an unavailable source, 4 a changed selection, 5 a pending scan and 6 an
+integrity failure. Request failures produce no report.
+
+Navigation returns the stored index as written. Only confirmed absence
+allows a temporary listing. The log command reads matching dates in
+authorized `log.md` files below the folder. Check `coverage` before
+interpreting zero matches. These commands never create or update files.
+Keep generated views outside watched roots. Use a separate export for a
+reproducible copy.
+
 ## docbank update
 
 ```

@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { APIError, NetworkError } from "./api-transport.js";
 import MemoryReader from "./MemoryReader.svelte";
 import { current, exact, type Reading } from "./memoryClient.js";
-import { fixture } from "./memory-test-fixtures.js";
+import { fixture, staleConcept } from "./memory-test-fixtures.js";
 import { memoryPath } from "./memoryRoute.js";
 
 const button = (name: string) => screen.findByRole("button", { name });
@@ -24,6 +24,98 @@ afterEach(() => {
   document.querySelector('meta[name="docbank-base-path"]')?.remove();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+});
+
+it("clears exact OKF claims while opening an unmarked version on the same lineage", async () => {
+  const { reader, a, b, client } = fixture();
+  const next = pendingRead();
+  client.read.mockResolvedValueOnce({ ...a, okf: staleConcept }).mockReturnValueOnce(next.promise);
+  const view = render(MemoryReader, reader);
+  await screen.findByText("Stale");
+  expect(screen.getByText("Recorded human review · applicability unknown")).toBeTruthy();
+  expect(screen.getByText("Curated check failed")).toBeTruthy();
+  expect(screen.getByText("Draft")).toBeTruthy();
+  expect(screen.getByText("Support unchecked")).toBeTruthy();
+  await view.rerender({ ...reader, selection: exact(b.receipt) });
+  expect(screen.queryByText("Stale")).toBeNull();
+  await act(async () => next.resolve(b));
+  await screen.findByText("Restore B");
+  expect(screen.queryByText("Stale")).toBeNull();
+  expect(screen.queryByText("Support unchecked")).toBeNull();
+});
+
+it("keeps OKF labels with each reauthorized side of a comparison", async () => {
+  const { reader, a, b, client } = fixture();
+  client.read
+    .mockResolvedValueOnce({ ...a, okf: staleConcept })
+    .mockResolvedValueOnce(a)
+    .mockResolvedValueOnce({
+      ...b,
+      okf: {
+        ...staleConcept,
+        profile_state: "pass",
+        status: "deprecated",
+        expiry: "malformed",
+        recorded_tier: "machine-confirmed",
+        findings: ["base.invalid_expiry", "<img src=x>"],
+      },
+    });
+  render(MemoryReader, reader);
+  await screen.findByText("Stale");
+  await click("Compare with current");
+  const changes = within(await screen.findByRole("region", { name: "Differences" }));
+  const before = within(changes.getByRole("group", { name: "Exact version" }));
+  const after = within(changes.getByRole("group", { name: "Current · observed" }));
+  expect(screen.queryByText("Stale")).toBeNull();
+  expect(before.queryByRole("group", { name: "OKF advisories" })).toBeNull();
+  expect(after.getByText("Curated")).toBeTruthy();
+  expect(after.getByText("Deprecated")).toBeTruthy();
+  expect(after.getByText("Malformed expiry")).toBeTruthy();
+  expect(after.getByText("Recorded machine confirmation · applicability unknown")).toBeTruthy();
+  expect(after.queryByText("Fresh")).toBeNull();
+  expect(after.getByText(/<img src=x>/)).toBeTruthy();
+  expect(document.querySelector("img")).toBeNull();
+
+  const pending = pendingRead();
+  client.read.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(b);
+  await click("Compare with current");
+  expect(screen.queryByText("Stale")).toBeNull();
+  expect(screen.queryByText("Deprecated")).toBeNull();
+  await act(async () => pending.resolve(a));
+  await screen.findByRole("region", { name: "Differences" });
+  expect(screen.queryByText("Support unchecked")).toBeNull();
+});
+
+it("uses the section's own assessment and distinguishes base concepts from plain notes", async () => {
+  const { reader, b, client } = fixture();
+  client.read
+    .mockResolvedValueOnce({
+      ...b,
+      okf: staleConcept,
+      outline: [{ label: "Restore", start: 0, end: b.receipt.size }],
+    })
+    .mockResolvedValueOnce({
+      ...b,
+      okf: {
+        kind: "concept",
+        profile_state: "ordinary",
+        status: "unknown",
+        expiry: "missing",
+        recorded_tier: "unverified",
+        review_applicability: "unknown",
+        findings: [],
+      },
+    });
+  render(MemoryReader, { ...reader, selection: current(b.receipt) });
+  await screen.findByText("Stale");
+  await click("Restore");
+  await screen.findByText("Status unknown");
+  expect(screen.getByText("No expiry")).toBeTruthy();
+  expect(screen.getByText("Unverified")).toBeTruthy();
+  expect(screen.queryByText(/Plain Markdown|Stable|Fresh|Stale|Recorded/)).toBeNull();
+  await click("Show whole note");
+  await screen.findByText("Stale");
+  expect(screen.queryByText("Status unknown")).toBeNull();
 });
 
 it("opens Current by lineage once and pins the observed version for History and Exact", async () => {
@@ -133,7 +225,8 @@ it("preserves the requested UUID across A → B → A and ignores late answers",
   await screen.findByText("Restore B");
   await view.rerender({ ...reader, selection: exact(a.receipt) });
   await screen.findByText("Restore A");
-  await act(async () => old.resolve({ ...a, text: "discarded" }));
+  await act(async () => old.resolve({ ...a, okf: staleConcept, text: "discarded" }));
+  expect(screen.queryByText("Stale")).toBeNull();
   expect(read.mock.calls[0]![1].aborted).toBe(true);
   expect(screen.queryByText("discarded")).toBeNull();
   expect(read.mock.calls.map((call) => call[0])).toEqual([

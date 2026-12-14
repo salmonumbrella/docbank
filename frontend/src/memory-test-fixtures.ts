@@ -2,6 +2,16 @@ import { vi } from "vite-plus/test";
 import { exact, type MemoryClient, type Reading, type Hold, type Page } from "./memoryClient.js";
 import type { Selection, Target } from "./memoryRoute.js";
 
+export const staleConcept = {
+  kind: "concept",
+  profile_state: "fail",
+  status: "draft",
+  expiry: "stale",
+  recorded_tier: "human-reviewed",
+  review_applicability: "unknown",
+  findings: ["profile.missing_title"],
+} satisfies NonNullable<Reading["okf"]>;
+
 export function fixture() {
   const ops = { v: "west", c: "ops" };
   const lab = { v: "west", c: "lab" };

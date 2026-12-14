@@ -83,6 +83,7 @@ var readToolDefinitions = []toolDefinition{
 	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool,
 	memoryCollectionsTool, memoryListTool, memorySearchTool,
 	memoryReadTool, memoryOutlineTool, memoryHistoryTool,
+	memoryOKFTool,
 	kataContextTool,
 	exportPlanTool, exportProblemsTool,
 	reportSummaryTool, reportDatesTool,
@@ -683,6 +684,8 @@ func stableDomainError(err error) (string, int) {
 		"kata_evidence_unsupported", "kata_evidence_limit", "kata_timeout", "kata_request_failed", "kata_unauthorized", "kata_forbidden", "kata_issue_unavailable",
 		"kata_token_invalid", "kata_evidence_integrity", "kata_idempotency_deleted":
 		return facts.Code, 0
+	case "memory_okf_limit":
+		return facts.Code, 0
 	case "reranking_unavailable", "reranking_failed":
 		return facts.Code, 0
 	case "invalid_text_navigation", "text_navigation_limit",
@@ -736,6 +739,9 @@ func stableDomainError(err error) (string, int) {
 func domainErrorMessage(code string) string {
 	if message, ok := memoryReadMessages[code]; ok {
 		return message
+	}
+	if code == "memory_okf_limit" {
+		return "The Memory report exceeds the response limit. Please narrow the folder or validate one path."
 	}
 	if message, ok := preparationMessages[code]; ok {
 		return message

@@ -214,6 +214,7 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `POST /memory/watches/{name}/wait` | check one expected Markdown digest and record an exact accepted version | Implemented |
 | `GET /memory/collections` | list accessible vault and collection IDs | Implemented |
 | `GET /memory/collections/{collection_id}/sources` | list or search observed Markdown sources within one collection | Implemented |
+| `POST /memory/okf` | validate current Markdown, navigate a folder or read an editorial day | Implemented |
 | `GET /watches` | inspect effective watched-inbox configuration and runner state | Implemented |
 | `GET\|PUT /settings` · `POST /settings/restart` · `GET\|POST\|PUT\|DELETE /settings/watches` | read or update machine-local settings (backup folder, date-search time zone, photo map provider), restart Docbank after settings changes (an optional `{"open_window": false}` body restarts without opening a browser window; a missing body or field opens one), or manage saved watched folders (backup folder, map provider, watched folders, and restart are loopback-only). `map_provider` is `off`, `geoapify`, `usgs`, or `custom` for a hand-written `[web.map_tiles]`; `PUT` accepts `off`, `geoapify` with `map_key`, or `usgs`. The key and tile address are never returned, and `map_restart_required` reports a saved map that differs from the running one | Implemented |
 | `GET /providers` · `GET /providers/{name}/vaults` · `POST /providers/{name}/vaults/{vault_id}/cancel-upload` | list configured hosted vault providers, discover vaults on demand, or cancel a pending upload-widening approval | Implemented |
@@ -1798,6 +1799,65 @@ to machine-local watch configuration. Scanner failures stay in the job's own
 `error` field. The job is omitted only when no runner has been registered,
 which does not happen in an ordinary live daemon. Configuration stays
 file-owned: this endpoint does not create, edit, or restart watches.
+
+### Automatic Memory annotations
+
+`GET /memory/collections/{collection_id}/sources` includes an optional
+`okf` object on each list or search result. `POST /memory/read` includes
+the same object on the page. Memory reads Open Knowledge Format (OKF)
+v0.3 without a flag or a root declaration. Older daemons can omit the
+object. Clear any previous labels when it is absent.
+
+| Field | Interpretation |
+| --- | --- |
+| `kind` | Only `concept` counts as a typed page. Other values are `untyped`, `index`, `log`, `malformed` and `unavailable`. |
+| `profile_state` | `pass`, `fail`, `ordinary`, `exempt` or `unknown`. The default curated profile checks typed pages and selected paths. Base mode skips those checks and returns `ordinary`. |
+| `findings` | Up to eight codes prefixed by `base.`, `profile.` or `coverage.`. |
+| `status` | Concepts default to `stable`. Other values are `draft`, `deprecated` and `unknown`. |
+| `expiry` | A concept's `stale_after` yields `fresh`, `stale`, `missing` or `malformed`. A date alone expires at midnight UTC on that day. |
+| `recorded_tier`, `review_applicability` | Concepts report `unverified`, `machine-confirmed` or `human-reviewed`. Whether the review covers these exact bytes remains `unknown`. |
+
+Reads assess the entire verified original even for a one-byte window or
+heading. A version read uses its saved path and bytes. If skill ownership
+cannot be established for that observation, the profile remains unknown.
+Status, expiry and review fields appear only on concepts.
+
+After selecting a page, the daemon checks at most 20 originals, 4 MiB
+per original and 8 MiB in total. It probes metadata for at most 32 ancestor
+skill files. Annotations take at most 1 KiB per item and 48 KiB per page.
+`coverage.budget` marks an incomplete assessment. Findings leave order,
+snippets, totals, indexing readiness and pagination intact. If a receipt
+or scan changes during the request, discard the stale page and start again.
+The daemon keeps these assessments local and sends none to providers.
+
+### Inspect a Memory bundle
+
+Send an authenticated, query-free `POST /api/v1/memory/okf`
+(`inspectMemoryBundle`) with a JSON body up to 16 KiB. Supply
+`collection_id`, `mode` and optionally a collection-relative `folder`.
+Omit the folder for the collection root. The daemon chooses the watch,
+access rules and profile. Unknown fields, absolute paths and traversal are
+invalid. Responses use `Cache-Control: no-store`.
+
+| Mode | Selection and result |
+| --- | --- |
+| `validate` | Recursively check authorized observations, or supply `path` instead of `folder` to check one freshly verified file. A named file counts as selected for the default curated profile even when untyped. Each item carries the original observation, indexing readiness, annotation and findings. |
+| `navigate` | `origin=stored` includes `index_observation` and the original base64 `index_bytes`, even with structural findings. `drift` is `unlisted`, `none_observed` or `unknown`. Only confirmed absence permits `origin=synthesized` with sorted immediate `paths` and no index receipt. |
+| `log` | Require `date` as a literal YYYY-MM-DD heading. Read authorized current `log.md` files recursively. Each matching source in `logs` has a receipt and ordered `entries` with text and half-open original byte offsets. `matched_logs` counts files and `entry_count` counts entries. |
+
+HTTP 200 includes both `base_state` and `profile_state` (`pass`, `fail` or
+`unknown`). `coverage` is `complete` or `partial`. Unavailable originals
+and undatable log groups can leave gaps. A healthy scan with no logs gives
+zero matches. Search readiness, expiry and recorded reviews are separate
+from these checks. Only the CLI offers a strict exit.
+
+An unavailable collection or denied file returns 404. On 409, discard the
+old selection and request a fresh one. On 503, wait for a healthy scan.
+Invalid selectors return 422. On 413, narrow the folder or validate a
+single file. A request covers at most 4,096 files and 64 MiB of input,
+with a 4 MiB original read limit. Day matches are limited to 4,096
+entries and 4 MiB of encoded log sources. Inspection never writes a
+projection or certifies a folder snapshot.
 
 ### Path resolution: a query parameter, not a URL segment
 

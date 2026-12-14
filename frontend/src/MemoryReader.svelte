@@ -17,6 +17,7 @@
   import { webURL } from "./web-path.js";
   import MemoryDifference from "./MemoryDifference.svelte";
   import MemoryHolds from "./MemoryHolds.svelte";
+  import MemoryOKF from "./MemoryOKF.svelte";
 
   interface Props {
     client: MemoryClient;
@@ -213,6 +214,7 @@
         <time datetime={r.observed_at}>{r.observed_at}</time>
         {#if note.indexing.lexical === "pending"}<span>Search indexing in progress</span>{/if}
       </div>
+      {#if !comparison && busy !== "compare"}<MemoryOKF okf={shown.okf} />{/if}
       <dl>
         <dt>Version</dt>
         <dd><code>{r.content_version_id}</code></dd>

@@ -68,7 +68,7 @@ export interface SessionOptions extends RequestInit {
 // Reads that use POST for their request body, so scrolling or typing a search never defers a pass.
 // A missed entry only delays one refresh pass.
 const readOnlyPosts =
-  /^(?:\/hosted\/[^/]+\/[^/]+)?\/api\/v1\/(memory\/(read|outline|history)|photos\/(assets\/(query|timeline|flags|[^/]+\/preview)|authored\/prepare|rejects\/preflight|stacks\/group|checkouts\/estimate)|queries\/parse|redaction\/(prepare|resolve|previews|recipient-packages)|nodes\/\d+\/verify)$/;
+  /^(?:\/hosted\/[^/]+\/[^/]+)?\/api\/v1\/(memory\/(read|outline|history|okf)|photos\/(assets\/(query|timeline|flags|[^/]+\/preview)|authored\/prepare|rejects\/preflight|stacks\/group|checkouts\/estimate)|queries\/parse|redaction\/(prepare|resolve|previews|recipient-packages)|nodes\/\d+\/verify)$/;
 
 let mutations = 0;
 

@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/svelte";
 import { APIError } from "./api-transport.js";
-import { fixture } from "./memory-test-fixtures.js";
+import { fixture, staleConcept } from "./memory-test-fixtures.js";
 import { current, exact, type Page } from "./memoryClient.js";
 import MemoryWorkspace from "./MemoryWorkspace.svelte";
 
@@ -21,6 +21,65 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it("shows OKF advisories for list and search results and drops them on a scope switch", async () => {
+  const { props, client, opsPage, lab, a } = fixture();
+  const row = { ...a.receipt, readiness: "pending", okf: staleConcept };
+  const search = pendingPage();
+  client.page
+    .mockResolvedValueOnce({ ...opsPage, rows: [row] })
+    .mockReturnValueOnce(search.promise);
+  const view = render(MemoryWorkspace, props);
+  await screen.findByText("Stale");
+  expect(screen.getByText("Curated check failed")).toBeTruthy();
+  expect(screen.getByText("Draft")).toBeTruthy();
+  expect(screen.getByText("Recorded human review · applicability unknown")).toBeTruthy();
+  expect(screen.getByText("Support unchecked")).toBeTruthy();
+  expect(screen.getByText("pending")).toBeTruthy();
+  await fireEvent.input(screen.getByLabelText("Search notes"), { target: { value: "restore" } });
+  await click("Search");
+  expect(screen.queryByText("Stale")).toBeNull();
+  await act(async () => search.resolve({ ...opsPage, rows: [{ ...row, snippet: "Restore A" }] }));
+  await screen.findByText("Stale");
+  expect(screen.getByText("Restore A")).toBeTruthy();
+  await view.rerender({ ...props, selection: { kind: "list", ...lab } });
+  await screen.findByText("sample.md");
+  expect(screen.queryByText("Stale")).toBeNull();
+  expect(screen.queryByText("Support unchecked")).toBeNull();
+  expect(client.read).not.toHaveBeenCalled();
+});
+
+it("keeps plain, reserved and unavailable rows readable without concept claims", async () => {
+  const { props, client, opsPage, b } = fixture();
+  const row = opsPage.rows[0]!;
+  client.page.mockResolvedValue({
+    ...opsPage,
+    total: 3,
+    rows: [
+      { ...row, okf: { kind: "untyped", profile_state: "ordinary", findings: [] } },
+      {
+        ...row,
+        lineage_id: "two",
+        path: "index.md",
+        okf: { kind: "index", profile_state: "exempt", findings: [] },
+      },
+      {
+        ...row,
+        lineage_id: "three",
+        path: "large.md",
+        okf: { kind: "unavailable", profile_state: "unknown", findings: ["coverage.budget"] },
+      },
+    ],
+  });
+  render(MemoryWorkspace, props);
+  await screen.findByText("Plain Markdown");
+  expect(screen.getByText("OKF index")).toBeTruthy();
+  expect(screen.getByText("OKF unavailable")).toBeTruthy();
+  expect(screen.getByText("3 results")).toBeTruthy();
+  expect(screen.queryByText(/Stable|Fresh|Recorded|Curated/)).toBeNull();
+  await click(b.receipt.path);
+  expect(props.navigate).toHaveBeenCalledWith(current(b.receipt));
+});
+
 it("drops the previous scope even when abort is ignored", async () => {
   const { props, lab, opsPage, labPage } = fixture();
   const old = pendingPage();
@@ -34,8 +93,14 @@ it("drops the previous scope even when abort is ignored", async () => {
   await screen.findByText("sample.md");
   expect(page.mock.calls[0]![3].aborted).toBe(true);
   await act(async () => {
-    old.resolve({ ...opsPage, total: 77, next: "secret" });
+    old.resolve({
+      ...opsPage,
+      rows: [{ ...opsPage.rows[0]!, okf: staleConcept }],
+      total: 77,
+      next: "secret",
+    });
   });
+  expect(screen.queryByText("Stale")).toBeNull();
   expect(screen.queryByText("restore.md")).toBeNull();
   expect(screen.getByText("1 result")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();

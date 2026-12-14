@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { APIError } from "./api-transport.js";
-import { fixture } from "./memory-test-fixtures.js";
+import { fixture, staleConcept } from "./memory-test-fixtures.js";
 import { current, exact, memoryClient, type Reading } from "./memoryClient.js";
 
 const api = vi.hoisted(() => ({
@@ -40,7 +40,7 @@ describe("Memory discovery", () => {
     expect(await client.collections(signal)).toEqual([ops, lab]);
     expect(api.listMemoryCollections).toHaveBeenCalledWith(options);
     const { rows, ...metadata } = opsPage;
-    const hit = { ...rows[0]!, snippet: "<b>restore</b>" };
+    const hit = { ...rows[0]!, okf: staleConcept, snippet: "<b>restore</b>" };
     api.listMemorySources.mockResolvedValue({ items: [hit], ...metadata, next: "second" });
     expect(await client.page(ops, " restore ", "first", signal)).toEqual({
       rows: [hit],
@@ -267,6 +267,18 @@ describe("Memory selection and history", () => {
 });
 
 describe("Memory byte and outline streams", () => {
+  it("keeps the opening OKF assessment separate from the receipt and historical continuations", async () => {
+    const { b } = fixture();
+    api.readMemory
+      .mockResolvedValueOnce({ ...chunk(b, 0, 4), selection: "current", okf: staleConcept })
+      .mockResolvedValueOnce({
+        ...chunk(b, 4),
+        okf: { ...staleConcept, profile_state: "unknown" },
+      });
+    api.getMemoryOutline.mockResolvedValue(outline(b));
+    expect(await client.read(current(b.receipt), signal)).toEqual({ ...b, okf: staleConcept });
+  });
+
   it("pins an initially untimed exact selection to only the nine evidence fields", async () => {
     const { a } = fixture();
     const target = exact(a.receipt);

@@ -7,8 +7,9 @@ import * as generated from "./generated/docbank.js";
 import type { Scope, Current, Exact, Target } from "./memoryRoute.js";
 
 export type Receipt = generated.MemoryObservation;
+type ReadPage = Awaited<ReturnType<typeof generated.readMemory>>;
 export interface Page {
-  rows: (Receipt & { readiness: string; snippet?: string })[];
+  rows: (Receipt & { readiness: string; snippet?: string; okf?: ReadPage["okf"] })[];
   total: number;
   next?: string;
   complete_as_of: string;
@@ -32,6 +33,7 @@ export interface Heading {
 }
 export interface Reading {
   receipt: Receipt;
+  okf?: ReadPage["okf"];
   text: string;
   complete: boolean;
   outline: Heading[];
@@ -160,7 +162,6 @@ async function verifyVault(scope: Scope, session: string, signal: AbortSignal) {
 }
 
 const maxBytes = 65536;
-type ReadPage = Awaited<ReturnType<typeof generated.readMemory>>;
 
 function verifyFirstPage(page: ReadPage, t: Target) {
   const r: Receipt = page.observation;
@@ -314,6 +315,8 @@ async function readNote(
     text,
     complete: true,
     outline,
+    // Continuations are historical even when the opening assessment was live.
+    okf: first.okf,
     indexing: first.indexing,
     is_current: first.is_current,
   };

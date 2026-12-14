@@ -680,7 +680,7 @@ func memoryBrowserRequestAllowed(r *http.Request, path string) bool {
 	switch path {
 	case "collections":
 		return r.Method == http.MethodGet && r.URL.RawQuery == ""
-	case "read", "outline", "history":
+	case "read", "outline", "history", "okf":
 		return r.Method == http.MethodPost && r.URL.RawQuery == ""
 	}
 	rest, ok := strings.CutPrefix(path, "collections/")

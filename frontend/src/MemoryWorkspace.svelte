@@ -17,6 +17,7 @@
     type Receipt,
   } from "./memoryClient.js";
   import { memoryPath, type Scope, type Selection } from "./memoryRoute.js";
+  import MemoryOKF from "./MemoryOKF.svelte";
   import MemoryReader from "./MemoryReader.svelte";
 
   let {
@@ -363,6 +364,7 @@
                     }}>{row.path}</button
                   >
                   {#if row.snippet}<p>{row.snippet}</p>{/if}
+                  <MemoryOKF okf={row.okf} />
                 </div>
                 <div class="metadata">
                   <span

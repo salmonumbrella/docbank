@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "@kenn-io/kit-ui";
-  import type { Reading, Receipt } from "./memoryClient.js";
+  import type { Reading } from "./memoryClient.js";
+  import MemoryOKF from "./MemoryOKF.svelte";
   import { difference } from "./memoryDifference.js";
 
   let { before, after }: { before: Reading; after: Reading } = $props();
@@ -15,20 +16,22 @@
   }
 </script>
 
-{#snippet identity(label: string, receipt: Receipt)}
-  <div>
+{#snippet identity(label: string, reading: Reading)}
+  {@const receipt = reading.receipt}
+  <div role="group" aria-label={label}>
     <h4>{label}</h4>
     <bdi>{receipt.path}</bdi>
     <code>{receipt.content_version_id}</code>
     <time datetime={receipt.observed_at}>{receipt.observed_at}</time>
+    <MemoryOKF okf={reading.okf} />
   </div>
 {/snippet}
 
 <section aria-label="Differences">
   <h3>Differences</h3>
   <div class="identities">
-    {@render identity("Exact version", before.receipt)}
-    {@render identity("Current · observed", after.receipt)}
+    {@render identity("Exact version", before)}
+    {@render identity("Current · observed", after)}
   </div>
   {#if changes === "incomplete"}
     <p>At least one reading is incomplete. A full comparison needs both files.</p>

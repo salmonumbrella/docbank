@@ -25,7 +25,9 @@ func memoryScopeProperties() schema {
 	return schema{memoryReadCollectionField: memoryIDSchema(), memoryLineageField: memoryIDSchema(), schemaPathField: path}
 }
 
-func memoryObservationSchema() schema {
+func memoryObservationSchema() schema { return observedSchema(nil) }
+
+func observedSchema(extra schema, required ...string) schema {
 	p := memoryScopeProperties()
 	p[schemaVaultIDField] = memoryIDSchema()
 	p[versionField] = memoryIDSchema()
@@ -33,8 +35,9 @@ func memoryObservationSchema() schema {
 	p[schemaSHA256Field] = sha256Schema()
 	p[schemaSizeField] = integerSchema(0, 0)
 	p[memoryTimeField] = dateTimeSchema()
-	return objectSchema(p, memoryReadCollectionField, memoryLineageField, schemaPathField, schemaVaultIDField,
-		versionField, schemaNodeIDField, schemaSHA256Field, schemaSizeField, memoryTimeField)
+	maps.Copy(p, extra)
+	return objectSchema(p, append([]string{memoryReadCollectionField, memoryLineageField, schemaPathField, schemaVaultIDField,
+		versionField, schemaNodeIDField, schemaSHA256Field, schemaSizeField, memoryTimeField}, required...)...)
 }
 
 func memoryPageInput(maxOffset int64, fields schema, required ...string) schema {

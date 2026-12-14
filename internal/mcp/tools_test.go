@@ -42,8 +42,8 @@ func TestToolSchemas(t *testing.T) {
 // Budgets fit the current catalog exactly; a larger catalog needs a reviewed
 // raise.
 const (
-	defaultToolCatalogBudget  = 185_348
-	allWriteToolCatalogBudget = 283_431
+	defaultToolCatalogBudget  = 194_670
+	allWriteToolCatalogBudget = 292_753
 )
 
 func listCatalogThroughClient(t *testing.T, server *Server) *sdkmcp.ListToolsResult {
@@ -152,6 +152,7 @@ func TestDefaultToolCatalogIsFixedBoundedAndReadOnly(t *testing.T) {
 		"resolve_text_citation", "check_answer", "get_text_outline", "read_text_section",
 		"list_memory_collections", "list_memory_sources", "search_memory_sources",
 		"read_memory", "get_memory_outline", "list_memory_history",
+		"inspect_memory_bundle",
 		"get_kata_context",
 		"get_export_plan", "get_export_problems",
 		"get_report_summary", "get_report_dates",
