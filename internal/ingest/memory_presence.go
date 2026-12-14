@@ -33,3 +33,12 @@ func (m *memoryRunner) requestScan() {
 	default:
 	}
 }
+
+// A failed checkpoint withdraws discovery. If no quiet timer remains,
+// arrange one coalesced inventory pass instead of waiting for the ticker.
+func (w *Watcher) memoryPointFailed() {
+	w.memoryReadFailed()
+	if len(w.memory.quiet) == 0 {
+		w.memory.requestScan()
+	}
+}

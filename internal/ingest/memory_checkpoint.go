@@ -178,7 +178,7 @@ func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expec
 	}
 	defer func() {
 		if retErr != nil {
-			w.memoryReadFailed()
+			w.memoryPointFailed()
 		}
 	}()
 	if err := w.checkpointRoot(ctx, root); err != nil {
@@ -333,11 +333,15 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 	delete(w.memory.missing, ref)
 	delete(w.memory.gaps, ref)
 	delete(w.memory.mismatch, ref)
+	_, pending := w.memory.quiet[ref]
 	delete(w.memory.quiet, ref)
 	if len(w.memory.quiet) == 0 {
-		// A checkpoint can satisfy the last pending quiet read. Its
-		// cancelled timer must not trigger a scan of unrelated files.
 		w.memory.next = time.Time{}
+		if pending && checkpoint {
+			// The last settling file just lost its timer. Queue the same
+			// inventory retry as timer expiry, outside the point read.
+			w.memory.requestScan()
+		}
 	}
 	w.finishWatchImport(ctx, ref, state, watchObservation{fingerprint: state.fingerprint, stableSince: receipt.ObservedAt, digest: receipt.SHA256}, result)
 	w.observations[ref].accepted.lineageID = receipt.LineageID

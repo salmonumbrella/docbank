@@ -1306,6 +1306,12 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 			inventory.markKnown(rel)
 			if hints.matches(rel) {
 				if w.config.Memory != "" {
+					// processMemory rehashes dirty files. Preserve a settled
+					// identity until then so a late hint for the exact same
+					// bytes cannot restart its quiet interval.
+					if observation.processed && observation.accepted != nil {
+						continue
+					}
 					observation.settlingInterrupted = true
 				}
 				observation.processed = false

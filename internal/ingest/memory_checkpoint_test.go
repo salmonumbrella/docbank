@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -184,7 +185,8 @@ func TestMemoryCheckpointDeadline(t *testing.T) {
 		entered, release := make(chan struct{}), make(chan struct{})
 		ctx, cancel := context.WithCancel(t.Context())
 		done := make(chan error, 1)
-		go func() { done <- w.run(ctx, root, func() { close(entered); <-release }) }()
+		blockStartup := sync.OnceFunc(func() { close(entered); <-release })
+		go func() { done <- w.run(ctx, root, blockStartup) }()
 		<-entered
 		busy, stop := context.WithTimeout(ctx, time.Second)
 		defer stop()
@@ -363,6 +365,7 @@ func TestMemoryPollingRename(t *testing.T) {
 		require.Equal(t, "polling", w.CaptureMode())
 		before, err := w.Checkpoint(ctx, "a.md", memoryTestHash("A"))
 		require.NoError(t, err)
+		synctest.Wait() // Finish startup reconciliation before the unannounced move.
 		require.NoError(t, os.Rename(filepath.Join(root.path, "a.md"), filepath.Join(root.path, "b.md")))
 		_, err = w.Checkpoint(ctx, "b.md", memoryTestHash("A"))
 		require.ErrorIs(t, err, ErrMemoryUnobserved)

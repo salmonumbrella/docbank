@@ -197,8 +197,11 @@ func (w *Watcher) serveMemory(ctx context.Context, root *watchRoot, req memoryRe
 		changed := true
 		if known {
 			current, err := w.memoryObserve(work, root, req.ref)
-			if err != nil {
-				w.memoryReadFailed()
+			// A poll that confirms the same absence adds no new evidence.
+			// Withdrawing a fresh inventory here would block unrelated
+			// readers for the entire wait on a future file.
+			if err != nil && (prior.info != nil || !errors.Is(err, ErrMemoryMissing)) {
+				w.memoryPointFailed()
 			}
 			if prior.info == nil {
 				changed = !errors.Is(err, ErrMemoryMissing)

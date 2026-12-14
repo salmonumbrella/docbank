@@ -93,7 +93,11 @@ func (w *Watcher) processMemory(ctx context.Context, root *watchRoot, ref string
 			}
 			return err
 		}
-		if !changed && !dirty && prior.processed && digest == prior.digest {
+		// A delayed hint still requires a digest. An identical accepted
+		// file needs no second quiet period. Preserve retries for rejected
+		// bindings and for paths whose identity became uncertain.
+		_, gap := w.memory.gaps[ref]
+		if !changed && prior.processed && digest == prior.digest && (!dirty || prior.accepted != nil && !gap) {
 			return nil
 		}
 		w.deferMemory(ref, state, digest, w.now())
