@@ -42,7 +42,7 @@ func TestMemoryStartupCannotActivate(t *testing.T) {
 	preview := config.WatchConfig{Name: "draft", Source: filepath.Join(parent, "draft"), Destination: "/draft", Profile: "preview", Memory: "preview"}
 	live := config.WatchConfig{Name: "ordinary", Source: filepath.Join(parent, "ordinary"), Destination: "/inbox", Profile: "active"}
 	cfg := config.Config{Watches: []config.WatchConfig{missing, preview, live}}
-	watches, err := prepareDaemonWatches(ctx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
+	watches, err := prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.Equal(t, []config.WatchConfig{live}, watches.running)
 	require.Equal(t, []string{"active"}, watchProfileNames(watches.running))
@@ -58,7 +58,7 @@ func TestMemoryStartupCannotActivate(t *testing.T) {
 	require.NotEmpty(t, result.Activation)
 	require.True(t, handle.MemorySuspended())
 	cfg.Watches[0].Memory = result.Activation
-	watches, err = prepareDaemonWatches(ctx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
+	watches, err = prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.True(t, watches.memory["notes"].MemorySuspended())
 	require.Equal(t, []config.WatchConfig{live}, watches.running)

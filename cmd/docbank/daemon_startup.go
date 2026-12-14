@@ -381,7 +381,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 		}
 	}
 
-	watches, err := prepareDaemonWatches(sigCtx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, operationGate, logger)
+	watches, err := prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, operationGate, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -868,7 +868,7 @@ type daemonWatches struct {
 
 // Keep every Memory watch inert. No worker may start or bind a root
 // before this daemon can verify and checkpoint observed content.
-func prepareDaemonWatches(ctx context.Context, cfg config.Config, ing *ingest.Ingester, vaultRoot string, gate *api.OperationGate, logger *slog.Logger) (daemonWatches, error) {
+func prepareDaemonWatches(cfg config.Config, ing *ingest.Ingester, vaultRoot string, gate *api.OperationGate, logger *slog.Logger) (daemonWatches, error) {
 	out := daemonWatches{runners: make(map[string]*ingest.Watcher), memory: make(map[string]*ingest.Watcher)}
 	for _, watch := range cfg.Watches {
 		w, err := ingest.NewWatcher(ing, vaultRoot, watch, gate.MutateContext, logger)
