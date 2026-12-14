@@ -4785,6 +4785,7 @@ export interface MemoryOKFReport {
   inspected: number;
   items: MemoryOKFItem[];
   logs: MemoryLogSource[];
+  malformed: number;
   matched_logs: number;
   mode: MemoryOKFReportMode;
   origin?: string;

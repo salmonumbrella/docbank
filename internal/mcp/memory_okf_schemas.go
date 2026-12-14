@@ -33,12 +33,12 @@ func memoryOKFSchemas() (schema, schema) {
 	source := observedSchema(schema{"entries": arraySchema(entry, 4096)}, "entries")
 	maps.Copy(fields, schema{
 		"profile": enumSchema("base", "curated"), "coverage": enumSchema("complete", "partial"), "base_state": state, "profile_state": state,
-		"declared_version": text, "inspected": count, "concepts": count, "plain": count, "skills": count, "reserved": count,
+		"declared_version": text, "inspected": count, "concepts": count, "plain": count, "skills": count, "reserved": count, "malformed": count,
 		memoryItemsField: arraySchema(item, 4096), "origin": enumSchema("stored", "synthesized"), "drift": enumSchema("unknown", "unlisted", "none_observed"),
 		"index_observation": memoryObservationSchema(), "index_bytes": text, "paths": arraySchema(selector, 4096),
 		"logs": arraySchema(source, 4096), "matched_logs": count, "entry_count": count,
 	})
-	out := rootObjectSchema(withPrivateCache(fields), cacheRequired("collection_id", "mode", "profile", "coverage", "base_state", "profile_state", "inspected", "concepts", "plain", "skills", "reserved", memoryItemsField, "logs", "matched_logs", "entry_count")...)
+	out := rootObjectSchema(withPrivateCache(fields), cacheRequired("collection_id", "mode", "profile", "coverage", "base_state", "profile_state", "inspected", "concepts", "plain", "skills", "reserved", "malformed", memoryItemsField, "logs", "matched_logs", "entry_count")...)
 	out["$defs"] = schema{"id": uuidSchema()}
 	return in, out
 }

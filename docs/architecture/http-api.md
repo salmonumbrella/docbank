@@ -1832,6 +1832,11 @@ The daemon keeps these assessments local and sends none to providers.
 
 ### Inspect a Memory bundle
 
+The five counts sum to `inspected`. Typed concepts, plain Markdown,
+untyped skill instructions, reserved indexes and logs, and malformed
+notes each have one bucket. An unreadable file lowers coverage and
+does not increment `inspected`. A malformed note remains readable.
+
 Send an authenticated, query-free `POST /api/v1/memory/okf`
 (`inspectMemoryBundle`) with a JSON body up to 16 KiB. Supply
 `collection_id`, `mode` and optionally a collection-relative `folder`.

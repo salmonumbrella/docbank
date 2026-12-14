@@ -82,8 +82,8 @@ func writeMemoryOKF(w io.Writer, r api.MemoryOKFReport, asJSON bool) error {
 		return writeCLIJSON(w, r)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "profile=%s coverage=%s base=%s profile_state=%s inspected=%d concepts=%d plain=%d skills=%d reserved=%d\n",
-		r.Profile, r.Coverage, r.BaseState, r.ProfileState, r.Inspected, r.Concepts, r.Plain, r.Skills, r.Reserved)
+	fmt.Fprintf(&b, "profile=%s coverage=%s base=%s profile_state=%s inspected=%d concepts=%d plain=%d skills=%d reserved=%d malformed=%d\n",
+		r.Profile, r.Coverage, r.BaseState, r.ProfileState, r.Inspected, r.Concepts, r.Plain, r.Skills, r.Reserved, r.Malformed)
 	switch r.Mode {
 	case "navigate":
 		fmt.Fprintf(&b, "origin=%s drift=%q\n", r.Origin, r.Drift)

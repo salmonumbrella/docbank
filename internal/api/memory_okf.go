@@ -71,6 +71,7 @@ type MemoryOKFReport struct {
 	BaseState        string                   `json:"base_state"`
 	ProfileState     string                   `json:"profile_state"`
 	DeclaredVersion  string                   `json:"declared_version,omitzero"`
+	Malformed        int                      `json:"malformed"`
 	Inspected        int                      `json:"inspected"`
 	Concepts         int                      `json:"concepts"`
 	Plain            int                      `json:"plain"`
@@ -511,6 +512,8 @@ func (r *MemoryOKFReport) inspectFile(ctx context.Context, f okfFile, now time.T
 			r.Concepts++
 		case n.Kind == "index" || n.Kind == okfLog:
 			r.Reserved++
+		case n.Kind == "malformed":
+			r.Malformed++
 		case path.Base(name) == "SKILL.md":
 			r.Skills++
 		case n.Kind == "untyped":

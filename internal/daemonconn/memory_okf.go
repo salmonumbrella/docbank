@@ -105,6 +105,16 @@ func validOKFReport(q api.MemoryOKFRequest, vault string, r api.MemoryOKFReport)
 		r.Inspected < 0 || r.Inspected > len(r.Items) {
 		return false
 	}
+	total := 0
+	for _, count := range []int{r.Concepts, r.Plain, r.Skills, r.Reserved, r.Malformed} {
+		if count < 0 || count > r.Inspected-total {
+			return false
+		}
+		total += count
+	}
+	if total != r.Inspected {
+		return false
+	}
 	prefix := ""
 	if q.Folder != "" {
 		prefix = q.Folder + "/"

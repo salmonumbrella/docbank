@@ -10818,6 +10818,9 @@ components:
           items:
             $ref: "#/components/schemas/MemoryLogSource"
           type: array
+        malformed:
+          format: int64
+          type: integer
         matched_logs:
           format: int64
           type: integer
@@ -10855,6 +10858,7 @@ components:
         - coverage
         - base_state
         - profile_state
+        - malformed
         - inspected
         - concepts
         - plain

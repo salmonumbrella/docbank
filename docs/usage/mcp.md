@@ -313,8 +313,8 @@ rejects unknown fields. Every successful tool result includes both structured
 content and its JSON text representation, with the complete result, including
 resource links, capped at 1 MiB.
 
-Tests cap the default catalog at 194,670 bytes and the catalog with all write
-flags enabled at 292,753 bytes.
+Tests cap the default catalog at 194,740 bytes and the catalog with all write
+flags enabled at 292,823 bytes.
 They measure compact JSON of the complete client-decoded `tools/list` result
 with HTML escaping disabled to match the SDK, including output schemas,
 metadata, and cache fields; a larger catalog requires a reviewed budget edit.

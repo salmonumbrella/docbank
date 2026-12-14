@@ -429,3 +429,15 @@ func TestMemoryOKFProfileCounts(t *testing.T) {
 	require.Equal(t, "exempt", r.Items[2].OKF.ProfileState)
 	require.Equal(t, "stale", r.Items[2].OKF.Expiry)
 }
+
+func TestMemoryOKFMalformedCounts(t *testing.T) {
+	t.Parallel()
+	files := []okfFile{fileOKF("bad.md", "---\ntype: [\n---\n"), fileOKF("sub/SKILL.md", "---\ntype: [\n---\n"), fileOKF("good.md", "plain")}
+	report, err := buildOKF(t.Context(), files, MemoryOKFRequest{Mode: "validate"}, time.Unix(1700000000, 0))
+	require.NoError(t, err)
+	require.Equal(t, 3, report.Inspected)
+	require.Equal(t, 2, report.Malformed)
+	require.Equal(t, 1, report.Plain)
+	require.Equal(t, report.Inspected, report.Concepts+report.Reserved+report.Skills+report.Plain+report.Malformed)
+	require.Equal(t, "fail", report.BaseState)
+}

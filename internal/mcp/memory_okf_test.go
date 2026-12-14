@@ -62,6 +62,7 @@ func TestMemoryOKFMCP(t *testing.T) {
 			}
 			assert.Equal(t, "ops/log.md", q.Path)
 			report.Inspected = 1
+			report.Reserved = 1
 			report.Items = []api.MemoryOKFItem{{MemoryObservation: obs, Kind: "log", Readiness: "ready", OKF: &api.MemoryOKFAnnotation{Kind: "log", ProfileState: "exempt"}}}
 		case "navigate":
 			report.Origin = "synthesized"
