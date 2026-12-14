@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,17 +16,24 @@ import (
 
 func TestPreviewMemoryWatch(t *testing.T) {
 	t.Parallel()
+	const id = "11111111-1111-4111-8111-111111111111"
 	for _, tc := range []struct {
-		name    string
-		polling bool
-		valid   bool
+		name, action, collection string
+		polling                  bool
+		valid                    bool
 	}{
-		{"over the subscription limit", true, true},
-		{"inconsistent polling forecast", false, false},
+		{"over the subscription limit", "enroll", id, true, true},
+		{"resume", "resume", id, true, true},
+		{"reattach", "reattach", id, true, true},
+		{"narrow", "narrow", id, true, true},
+		{"unknown action", "unknown", id, true, false},
+		{"wrong collection", "enroll", "22222222-2222-4222-8222-222222222222", true, false},
+		{"inconsistent polling forecast", "enroll", id, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			preview := api.MemoryWatchPreview{
-				Destination: "/notes", Included: []string{"runbook.md"}, Excluded: []string{},
+				Action: tc.action, CollectionID: tc.collection, Activation: id + ":" + strings.Repeat("a", 64), Retention: "Pruning applies",
+				Destination: "/notes", Profiles: map[string]string{}, Included: []string{"runbook.md"}, Excluded: []string{},
 				EntryLimit: 1, EntryUnits: 2, PollingExpected: tc.polling,
 			}
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

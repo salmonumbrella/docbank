@@ -260,7 +260,8 @@ type StoreBindingConfig struct {
 // source path form the stable, portable source identity; Source itself is a
 // machine-local location and is intentionally not archive metadata.
 type WatchConfig struct {
-	Memory          string        `toml:"memory"` // "preview" inventories Markdown without running a watch.
+	// Memory is empty for ordinary watches, "preview" for an inert root or a confirmed activation.
+	Memory          string        `toml:"memory"`
 	Profiles        WatchProfiles `toml:"profiles"`
 	Profile         string        `toml:"profile"`
 	Tags            []string      `toml:"tags"`
@@ -840,6 +841,18 @@ func resolveWatches(c *Config) error {
 					prior, watch.Name, watch.Source)
 			}
 			sources[watch.Source] = watch.Name
+		}
+		if watch.Memory != "" {
+			watch.CaptureOnChange = true
+			if watch.ScanInterval.Std() == 0 {
+				watch.ScanInterval = Duration(15 * time.Minute)
+			}
+			if watch.MinimumAge.Std() == 0 {
+				watch.MinimumAge = Duration(5 * time.Second)
+			}
+			if watch.SettleTime.Std() == 0 {
+				watch.SettleTime = Duration(5 * time.Second)
+			}
 		}
 		if watch.SettleTime.Std() == 0 {
 			watch.SettleTime = Duration(defaultWatchSettleTime)
@@ -1869,17 +1882,28 @@ func validateStoreBindings(bindings map[string]StoreBindingConfig) error {
 	return nil
 }
 
+var memoryActivation = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}:[a-f0-9]{64}$`)
+
+// ValidateMemory rejects malformed activations even for programmatically built watches.
+func (w WatchConfig) ValidateMemory() error {
+	if w.Memory == "" {
+		return nil
+	}
+	if w.Name == "." || w.Name == ".." {
+		return fmt.Errorf("[[watch]] %q is not a valid Memory watch name", w.Name)
+	}
+	if w.Memory != "preview" && !memoryActivation.MatchString(w.Memory) {
+		return fmt.Errorf("[[watch]] %q memory requires preview or a valid activation", w.Name)
+	}
+	if w.DefaultExcludes != nil && !*w.DefaultExcludes {
+		return fmt.Errorf("[[watch]] %q Memory requires default exclusions", w.Name)
+	}
+	return nil
+}
+
 func validateWatch(watch WatchConfig) error {
-	if watch.Memory != "" {
-		if watch.Name == "." || watch.Name == ".." {
-			return fmt.Errorf("[[watch]] %q is not a valid preview name", watch.Name)
-		}
-		if watch.Memory != "preview" {
-			return fmt.Errorf("[[watch]] %q memory must be preview", watch.Name)
-		}
-		if watch.DefaultExcludes != nil && !*watch.DefaultExcludes {
-			return fmt.Errorf("[[watch]] %q Markdown preview requires default exclusions", watch.Name)
-		}
+	if err := watch.ValidateMemory(); err != nil {
+		return err
 	}
 	if watch.Name == "" || len(watch.Name) > 64 {
 		return errors.New("[[watch]] name must contain 1-64 characters")

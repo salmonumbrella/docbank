@@ -485,7 +485,7 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 
 	persistent := os.Getenv(daemonconn.EnvPersistentDaemon) == "true"
 	var idleTimeout time.Duration
-	hasRunner := slices.ContainsFunc(cfg.Watches, func(w config.WatchConfig) bool { return w.Memory == "" })
+	hasRunner := slices.ContainsFunc(cfg.Watches, func(w config.WatchConfig) bool { return w.Memory != "preview" })
 	if background && !persistent && cfg.Server.IdleTimeout.Std() > 0 && !hasRunner && cfg.Storage.PackInterval.Std() == 0 && drainMCP == nil {
 		idleTimeout = cfg.Server.IdleTimeout.Std()
 	}

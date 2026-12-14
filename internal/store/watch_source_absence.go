@@ -75,7 +75,8 @@ func (e watchPresenceEvidence) state(ref string) (present, gone bool) {
 
 // watchPresenceChanges returns marks the scan clears and records.
 func watchPresenceChanges(ctx context.Context, q rowsQuerier, watchName string, scan WatchPresenceScan, postgres bool) (cleared, recorded []string, err error) {
-	rows, err := q.QueryContext(ctx, `SELECT ws.source_ref, a.source_ref IS NOT NULL
+	rows, err := q.QueryContext(ctx, `SELECT ws.source_ref, a.source_ref IS NOT NULL,
+ EXISTS (SELECT 1 FROM memory_collections c WHERE c.watch_name=$1)
  FROM watch_sources ws LEFT JOIN watch_source_absences a
  ON a.watch_name=ws.watch_name AND a.source_ref=ws.source_ref
  WHERE ws.watch_name=$1`, storedString(postgres, watchName))
@@ -86,12 +87,12 @@ func watchPresenceChanges(ctx context.Context, q rowsQuerier, watchName string, 
 	evidence := newWatchPresenceEvidence(scan)
 	for rows.Next() {
 		var ref string
-		var marked bool
-		if err := rows.Scan(&ref, &marked); err != nil {
+		var marked, memory bool
+		if err := rows.Scan(&ref, &marked, &memory); err != nil {
 			return nil, nil, err
 		}
 		present, gone := evidence.state(ref)
-		if marked && present {
+		if marked && present && !memory {
 			cleared = append(cleared, ref)
 		} else if !marked && gone {
 			recorded = append(recorded, ref)
@@ -110,7 +111,23 @@ func (s *Store) WatchSourcePresenceChanged(ctx context.Context, watchName string
 // ReconcileWatchSourcePresence records first-observed absence without changing
 // archived documents or metadata. Callers must supply a complete inventory.
 func (s *Store) ReconcileWatchSourcePresence(ctx context.Context, watchName string, scan WatchPresenceScan, now time.Time) error {
+	return s.reconcileSourcePresence(ctx, watchName, "", "", scan, now)
+}
+
+// ReconcileMemoryPresence rejects a scan from a replaced or detached root.
+// Check its generation in the transaction that publishes the absence marks.
+func (s *Store) ReconcileMemoryPresence(ctx context.Context, watchName, collectionID, generation string, scan WatchPresenceScan, now time.Time) error {
+	if collectionID == "" || generation == "" {
+		return ErrMemoryBinding
+	}
+	return s.reconcileSourcePresence(ctx, watchName, collectionID, generation, scan, now)
+}
+
+func (s *Store) reconcileSourcePresence(ctx context.Context, watchName, collectionID, generation string, scan WatchPresenceScan, now time.Time) error {
 	return s.withStorageTx(ctx, func(tx *sql.Tx) error {
+		if err := s.checkMemoryGenerationTx(ctx, tx, watchName, collectionID, generation); err != nil {
+			return err
+		}
 		cleared, recorded, err := watchPresenceChanges(ctx, tx, watchName, scan, s.postgresSchema != "")
 		if err != nil {
 			return err
@@ -143,10 +160,12 @@ func watchPresenceStrings(rows *sql.Rows) ([]string, error) {
 }
 
 // DeleteWatchSourceAbsencesExcept clears observations belonging to watches
-// no longer configured, before the daemon starts any watch jobs.
+// no longer configured, before the daemon starts any watch jobs. Memory
+// retains confirmed absence across disabled watches and reappearance.
 func (s *Store) DeleteWatchSourceAbsencesExcept(ctx context.Context, configured []string) error {
 	return s.withStorageTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT watch_name FROM watch_source_absences`)
+		rows, err := tx.QueryContext(ctx, `SELECT DISTINCT a.watch_name FROM watch_source_absences a
+ WHERE NOT EXISTS (SELECT 1 FROM memory_collections c WHERE c.watch_name=a.watch_name)`)
 		if err != nil {
 			return err
 		}

@@ -173,7 +173,9 @@ func (s *Store) PushCursors(ctx context.Context, name, after string, limit int) 
 		UNION ALL
 		SELECT w.source_ref, w.node_id, w.blob_hash, w.size, n.trashed_at IS NOT NULL, ''
 		FROM watch_sources w JOIN nodes n ON n.id=w.node_id
-		WHERE w.watch_name=$3 AND w.source_ref>$4 AND NOT EXISTS (
+		WHERE w.watch_name=$3 AND w.source_ref>$4
+		  AND NOT EXISTS (SELECT 1 FROM memory_collections c WHERE c.watch_name=$3)
+		  AND NOT EXISTS (
 			SELECT 1 FROM push_sources p WHERE `+watchDuplicate+`)
 		ORDER BY 1 LIMIT $5`, name, pushAfter, storedString(s.postgresSchema != "", name), storedString(s.postgresSchema != "", after), limit)
 	if err != nil {
@@ -229,6 +231,9 @@ func (s *Store) AcceptPush(
 	var node Node
 	var outcome string
 	err = s.withStorageTx(ctx, func(tx *sql.Tx) error {
+		if err := s.checkMemoryCaptureTx(ctx, tx, source.Name, nil); err != nil {
+			return err
+		}
 		run, err := pushRunTx(ctx, tx, content.RunID, source.Name)
 		if err != nil {
 			return err

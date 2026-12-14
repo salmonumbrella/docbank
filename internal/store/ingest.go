@@ -436,6 +436,7 @@ func (s *Store) IngestFileExactWithReceipt(
 }
 
 type ingestFileOptions struct {
+	memory            *memoryCaptureWrite
 	tags              []string
 	exact             bool
 	completeReceipt   bool
@@ -484,6 +485,11 @@ func (s *Store) ingestFileTx(
 	}
 	if err := validateIngestRecord(run.record); err != nil {
 		return ContentWriteReceipt{}, false, IngestDirectoryResolution{}, fmt.Errorf("validating ingest run: %w", err)
+	}
+	if run.operationalWatch || run.record.SourceKind == "push" {
+		if err := s.checkMemoryCaptureTx(ctx, tx, run.record.SourceDesc, options.memory); err != nil {
+			return ContentWriteReceipt{}, false, IngestDirectoryResolution{}, err
+		}
 	}
 	if options.directoryPlan != nil {
 		if err := validateIngestDirectoryPlan(*options.directoryPlan); err != nil {
@@ -666,6 +672,13 @@ func (s *Store) ingestFileTx(
 			receipt.Node.ID, blobHash, size, s.postgresSchema != "",
 		); err != nil {
 			return ContentWriteReceipt{}, false, IngestDirectoryResolution{}, err
+		}
+		if options.memory != nil {
+			accepted := MemoryObservation{Path: provenance.OriginalPath, NodeID: receipt.Node.ID,
+				ContentVersionID: version.ID, SHA256: blobHash, Size: size}
+			if err := s.recordMemoryCaptureTx(ctx, tx, run.record.SourceDesc, accepted, options.memory); err != nil {
+				return ContentWriteReceipt{}, false, IngestDirectoryResolution{}, err
+			}
 		}
 	}
 	if run.record.SourceKind == "push" {

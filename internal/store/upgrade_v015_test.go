@@ -168,6 +168,23 @@ func TestUpgradeReleasedV0160KeepsPhotoCheckoutState(t *testing.T) {
 	}
 }
 
+// Seed the released cursor explicitly. Current operational watches check a
+// reservation table that does not exist in the released schema.
+func seedReleasedWatchAbsence(t *testing.T, legacy *Store) {
+	t.Helper()
+	ctx := t.Context()
+	run, err := legacy.beginIngest(ctx, "watch", "archive", false)
+	require.NoError(t, err)
+	n, err := legacy.IngestFileExact(ctx, run, legacy.RootID(), "note.txt", fakeHash("c1"), 4, "text/plain", "note.txt", "")
+	require.NoError(t, err)
+	_, err = legacy.db.ExecContext(ctx, `INSERT INTO watch_sources(watch_name,source_ref,node_id,blob_hash,size)
+  VALUES('archive','note.txt',$1,$2,4)`, n.ID, fakeHash("c1"))
+	require.NoError(t, err)
+	_, err = legacy.db.ExecContext(ctx, `INSERT INTO watch_source_absences(watch_name,source_ref,absent_since)
+ VALUES('archive','note.txt','2026-10-30T09:00:00Z')`)
+	require.NoError(t, err)
+}
+
 // A v0.17.0 vault keeps the state that metadata JSONL leaves out: watch
 // absence marks, pending description text, face scan markers, description jobs
 // with their explicit start, and the change feed position.
@@ -181,12 +198,7 @@ func TestUpgradeReleasedV0170KeepsLocalState(t *testing.T) {
 			ctx := t.Context()
 			path := filepath.Join(t.TempDir(), "docbank.db")
 			db, legacy := newReleasedFixtureStore(t, path, driver.driver, schemaV0170SQL, 48)
-			run, err := legacy.BeginIngest(ctx, "watch", "archive")
-			require.NoError(t, err)
-			_, err = legacy.IngestFileExact(ctx, run, legacy.RootID(), "note.txt", fakeHash("c1"), 4, "text/plain", "note.txt", "")
-			require.NoError(t, err)
-			gone := WatchPresenceScan{ListedDirs: []string{""}}
-			require.NoError(t, legacy.ReconcileWatchSourcePresence(ctx, "archive", gone, time.Date(2026, 10, 30, 9, 0, 0, 0, time.UTC)))
+			seedReleasedWatchAbsence(t, legacy)
 
 			pending := albumAsset(t, legacy, "pending.jpg")
 			putPhotoSuggestion(t, legacy, pending, document.PhotoDescription{Caption: "A harbor at dusk."})

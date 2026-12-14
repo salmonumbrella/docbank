@@ -2429,6 +2429,7 @@ Not in the latest release yet
 
 ```
 docbank watch preview <name> [--json]
+docbank watch wait <name> <relative-path> --sha256 <digest> [--timeout 30s] [--json]
 ```
 
 List included and excluded relative paths for a
@@ -2436,6 +2437,11 @@ List included and excluded relative paths for a
 daemon machine. The report includes the destination and estimated notification
 cost. If `entry_units` exceeds `entry_limit`, `polling_expected` is true.
 A preview appears as inactive in the watch list.
+
+Use `wait` on an enrolled watch with the lowercase SHA-256 of the original
+Markdown bytes. A zero timeout requests one attempt. Save the receipt only
+on acceptance and check readiness separately. See
+[exact Markdown saves](usage/importing.md#checkpoint-an-exact-markdown-save).
 
 ## docbank update
 

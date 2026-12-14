@@ -312,6 +312,9 @@ func TestEnsureDiscoveryRejectsProtocolMismatch(t *testing.T) {
 	rec.Metadata[metaProtocolVersion] = "143"
 	assert.False(t, discoverOptions(true).Accept(rec, info), "replace daemons without Markdown watch previews")
 	assert.True(t, discoverOptions(false).Accept(rec, info), "status/stop retain access")
+	rec.Metadata[metaProtocolVersion] = "144"
+	assert.False(t, discoverOptions(true).Accept(rec, info), "replace daemons without Memory checkpoints")
+	assert.True(t, discoverOptions(false).Accept(rec, info), "status/stop retain access to preview-only daemons")
 	rec.Metadata[metaProtocolVersion] = daemonProtocolVersion
 	assert.True(t, discoverOptions(true).Accept(rec, info), "the current protocol must be accepted")
 	rec.Metadata[metaProtocolVersion] = daemonProtocolVersion + "-other"

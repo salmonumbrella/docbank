@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -22,14 +23,20 @@ const MaxMemoryPreviewBytes = 8 << 20
 // ErrMemoryPreviewTooLarge indicates that the caller must narrow the watch.
 var ErrMemoryPreviewTooLarge = errors.New("watch preview exceeds the response limit")
 
-// MemoryPreview describes relative names and the notification cost of watching them.
+// MemoryPreview is an inventory, never an acceptance or retention receipt.
 type MemoryPreview struct {
-	Destination     string   `json:"destination"`
-	Included        []string `json:"included"`
-	Excluded        []string `json:"excluded"`
-	EntryUnits      int      `json:"entry_units"`
-	EntryLimit      int      `json:"entry_limit"`
-	PollingExpected bool     `json:"polling_expected"`
+	Action          string            `json:"action" enum:"enroll,resume,narrow,reattach"`
+	CollectionID    string            `json:"collection_id"`
+	Destination     string            `json:"destination"`
+	Profile         string            `json:"profile"`
+	Profiles        map[string]string `json:"profiles"`
+	Included        []string          `json:"included"`
+	Excluded        []string          `json:"excluded"`
+	Retention       string            `json:"retention"`
+	Activation      string            `json:"activation"`
+	EntryUnits      int               `json:"entry_units"`
+	EntryLimit      int               `json:"entry_limit"`
+	PollingExpected bool              `json:"polling_expected"`
 }
 
 // ProtectMemoryPaths registers other configured roots before the daemon
@@ -38,52 +45,70 @@ func (w *Watcher) ProtectMemoryPaths(paths ...string) {
 	w.memoryProtected = append(w.memoryProtected, paths...)
 }
 
-// PreviewMemory inspects directory entries only. Each request owns its root
-// handles and traversal state, even when several previews run concurrently.
+// PreviewMemory pins only directories. Concurrent previews have independent
+// traversal state and do not modify the daemon's watcher or the catalog.
 func (w *Watcher) PreviewMemory(ctx context.Context) (MemoryPreview, error) {
-	if w.config.Memory != "preview" {
-		return MemoryPreview{}, errors.New("watch is not configured for Memory preview")
+	if w.config.Memory != "preview" && !w.MemorySuspended() {
+		return MemoryPreview{}, errors.New("cannot preview a Memory watch unless it is inert or suspended")
 	}
-	if err := checkMemoryPath(ctx, w.config.Source); err != nil {
-		return MemoryPreview{}, err
-	}
-	reader := &Watcher{ing: w.ing, config: w.config, vaultRoot: w.vaultRoot,
-		excludes: w.excludes, beforeDescend: w.beforeDescend}
-	root, err := reader.openRoot(ctx)
+	reader := &Watcher{ing: w.ing, config: w.config, vaultRoot: w.vaultRoot, memoryProtected: w.memoryProtected, excludes: w.excludes, beforeDescend: w.beforeDescend}
+	// Only a catalog binding may supply an existing collection ID. A stale
+	// token on a suspended, unbound watch is not authority to reuse its UUID.
+	reader.config.Memory = "preview"
+	root, err := reader.pinWatchRoot(ctx)
 	if err != nil {
 		return MemoryPreview{}, err
 	}
 	defer func() { _ = root.Close() }()
-	// Recheck the configured spelling, even if an ancestor was substituted
-	// while openRoot was resolving links.
-	root.path = w.config.Source
-	if err := root.verify(); err != nil {
-		return MemoryPreview{}, err
-	}
-	if err := reader.checkPreviewRoots(ctx, root, w.memoryProtected); err != nil {
+	enrollment, err := reader.memoryEnrollment(ctx, root)
+	if err != nil {
 		return MemoryPreview{}, err
 	}
 	p := memoryInventory{
-		Destination: w.config.Destination, EntryLimit: maxWatchEntryUnits,
-		Included: []string{}, Excluded: []string{},
-		// Leave room for the schema URL, field names and integer values.
+		EntryLimit: maxWatchEntryUnits,
+		// Leave room for the schema URL, fixed fields and retention text.
 		remaining: MaxMemoryPreviewBytes - 4096,
+		Action:    "enroll", CollectionID: enrollment.collection.CollectionID,
+		Destination: w.config.Destination, Profile: w.config.Profile, Profiles: maps.Clone(w.config.Profiles),
+		Included: []string{}, Excluded: []string{},
+		Retention: "Ordinary pruning and trash cleanup apply. Removed secrets can survive in history and backups.",
 	}
-	if err := p.charge(p.Destination); err != nil {
-		return MemoryPreview{}, err
+	for _, name := range []string{p.Destination, p.Profile} {
+		if err := p.charge(name); err != nil {
+			return MemoryPreview{}, err
+		}
+	}
+	for family, profile := range p.Profiles {
+		if err := p.charge(family); err != nil {
+			return MemoryPreview{}, err
+		}
+		if err := p.charge(profile); err != nil {
+			return MemoryPreview{}, err
+		}
 	}
 	if err := reader.previewDirectory(ctx, root.root, "", &p); err != nil {
 		return MemoryPreview{}, err
 	}
-	if err := checkMemoryPath(ctx, w.config.Source); err != nil {
+	if err := enrollment.recheck(ctx, root); err != nil {
 		return MemoryPreview{}, err
 	}
-	if err := root.verify(); err != nil {
-		return MemoryPreview{}, err
+	switch {
+	case enrollment.reattach:
+		p.Action = "reattach"
+		p.Retention += " Reattachment breaks proof of source continuity. Check the mounted folder before confirming."
+	case enrollment.narrow:
+		p.Action = "narrow"
+		p.Retention += " New exclusions stop future capture. Previously captured versions can remain in history."
+	case enrollment.bound:
+		p.Action = "resume"
 	}
 	slices.Sort(p.Included)
 	slices.Sort(p.Excluded)
 	p.PollingExpected = p.EntryUnits > p.EntryLimit
+	if p.PollingExpected {
+		p.Retention += " Notification budget exceeded. Expect polling instead of prompt capture."
+	}
+	p.Activation = enrollment.activation()
 	return p.MemoryPreview, nil
 }
 
@@ -108,16 +133,16 @@ func checkMemoryPath(ctx context.Context, source string) error {
 	}
 }
 
-// Unlike a runner, a preview must neither wait for a checkout nor release
-// its destination. Check aliases under the source in the preview walk itself.
-func (w *Watcher) checkPreviewRoots(ctx context.Context, root *watchRoot, protected []string) error {
+// Memory must neither wait for a checkout nor release its destination.
+// Check aliases under the source during the policy-aware walk.
+func (w *Watcher) checkMemoryRoots(ctx context.Context, root *watchRoot) error {
 	checkouts, err := w.ing.Store.ListPhotoCheckouts(ctx)
 	if err != nil {
 		return err
 	}
 	// CheckoutPathOverlap also scans the source without exclusions. Instead
 	// compare protected identities as the preview visits eligible directories.
-	paths := slices.Clone(protected)
+	paths := slices.Clone(w.memoryProtected)
 	for _, checkout := range checkouts {
 		if checkoutPathProtection(checkout, root.path) {
 			paths = append(paths, checkout.Destination)
@@ -132,7 +157,7 @@ func (w *Watcher) checkPreviewRoots(ctx context.Context, root *watchRoot, protec
 			return err
 		}
 		if overlap {
-			return errors.New("preview source overlaps another configured root")
+			return errors.New("memory source overlaps another configured root")
 		}
 		prefix, ok, err := existingDirectoryPrefix(ctx, other)
 		if err != nil {
@@ -143,7 +168,7 @@ func (w *Watcher) checkPreviewRoots(ctx context.Context, root *watchRoot, protec
 		}
 	}
 	if matchesWatchDirectory(root.identity, w.vaultDirs) {
-		return errors.New("preview source aliases protected storage")
+		return errors.New("memory source aliases protected storage")
 	}
 	return nil
 }
@@ -205,16 +230,9 @@ func (w *Watcher) previewDirectory(ctx context.Context, dir *os.Root, parent str
 	}
 }
 
-// Ancestors already passed these checks before descent.
 func (w *Watcher) previewEntry(ctx context.Context, dir *os.Root, f *os.File, name, ref string, p *memoryInventory) error {
-	lower := strings.ToLower(name)
-	excluded := strings.ContainsAny(name, "\\:") || !filepath.IsLocal(name) ||
-		name[0] == '.' || name[0] == '~' || name[0] == '#' ||
-		strings.HasSuffix(name, "~") || strings.HasSuffix(name, "#") ||
-		strings.HasSuffix(lower, ".tmp.md") || strings.HasSuffix(lower, ".bak.md") ||
-		w.excludes.matchRelative(filepath.FromSlash(ref))
 	include := false
-	if !excluded {
+	if w.MemoryEligible(ref, true) {
 		info, err := dir.Lstat(name)
 		if err != nil {
 			return err

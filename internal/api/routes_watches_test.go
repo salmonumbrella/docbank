@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -20,6 +21,7 @@ import (
 	"go.kenn.io/docbank/internal/ingest"
 	"go.kenn.io/docbank/internal/jobs"
 	"go.kenn.io/docbank/internal/processing"
+	"go.kenn.io/docbank/internal/store"
 	"go.kenn.io/docbank/sqlite"
 )
 
@@ -199,26 +201,18 @@ func TestWatchProcessingRoutes(t *testing.T) {
 
 func TestMemoryWatchPreview(t *testing.T) {
 	t.Parallel()
-	const endpoint = "/api/v1/memory/watches/notes/preview"
-	src, err := filepath.EvalSymlinks(t.TempDir())
-	require.NoError(t, err)
-	for _, name := range []string{"draft.md", "private.md"} {
-		require.NoError(t, os.WriteFile(filepath.Join(src, name), []byte("unpublished"), 0600))
-	}
 	server, key := newTestAPIServer(t, func(d *api.Deps) {
-		cfg := config.WatchConfig{Name: "notes", Memory: "preview", Source: src, Destination: "/notes", Exclude: []string{"private.md"}}
-		d.Gate = api.NewOperationGate()
-		w, err := ingest.NewWatcher(&ingest.Ingester{Store: d.Store, Blobs: d.Blobs}, d.VaultRoot, cfg, d.Gate.MutateContext, nil)
-		require.NoError(t, err)
-		d.Cfg.Watches = []config.WatchConfig{cfg, {Name: "regular"}}
-		d.MemoryWatches = map[string]*ingest.Watcher{cfg.Name: w}
+		memoryHTTPWatcher(t, d, false)
+		cfg := d.Cfg.Watches[0]
+		require.NoError(t, os.WriteFile(filepath.Join(cfg.Source, "draft.md"), []byte("unpublished"), 0600))
+		d.Cfg.Watches = append(d.Cfg.Watches, config.WatchConfig{Name: "regular"})
 	})
 	handler := server.Server.Handler()
 	ctx := t.Context()
 	auth := map[string]string{"X-Api-Key": key}
-	unauthorized := serveLoopback(ctx, handler, http.MethodGet, endpoint, nil, nil)
+	unauthorized := serveLoopback(ctx, handler, http.MethodGet, memoryPreviewEndpoint, nil, nil)
 	require.Equal(t, http.StatusUnauthorized, unauthorized.Code)
-	remote := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1"+endpoint, nil)
+	remote := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1"+memoryPreviewEndpoint, nil)
 	remote.RemoteAddr = "192.0.2.45:12345"
 	remote.Header.Set("X-Api-Key", key)
 	remote.Header.Set("X-Forwarded-For", "127.0.0.1")
@@ -226,17 +220,23 @@ func TestMemoryWatchPreview(t *testing.T) {
 	handler.ServeHTTP(denied, remote)
 	require.Equal(t, http.StatusForbidden, denied.Code)
 	require.NotContains(t, denied.Body.String(), "draft.md")
+	require.NotContains(t, denied.Body.String(), "activation")
 	ordinary := serveLoopback(ctx, handler, http.MethodGet, "/api/v1/memory/watches/regular/preview", auth, nil)
 	require.Equal(t, http.StatusNotFound, ordinary.Code)
-	resp := serveLoopback(ctx, handler, http.MethodGet, endpoint, auth, nil)
+	resp := serveLoopback(ctx, handler, http.MethodGet, memoryPreviewEndpoint, auth, nil)
 	require.Equal(t, http.StatusOK, resp.Code, resp.Body.String())
 	require.Equal(t, "no-store", resp.Header().Get("Cache-Control"))
 	require.NotContains(t, resp.Body.String(), "unpublished")
 	var preview api.MemoryWatchPreview
 	require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &preview))
-	require.Equal(t, []string{"draft.md"}, preview.Included)
+	require.Equal(t, []string{"draft.md", "empty.md"}, preview.Included)
 	require.Equal(t, []string{"private.md"}, preview.Excluded)
 	require.Equal(t, "/notes", preview.Destination)
+	require.Equal(t, "enroll", preview.Action)
+	require.NotEmpty(t, preview.CollectionID)
+	require.Contains(t, preview.Activation, preview.CollectionID+":")
+	_, _, err := server.MemoryCollectionByWatch(ctx, "notes")
+	require.ErrorIs(t, err, store.ErrNotFound)
 	status := serveLoopback(ctx, handler, http.MethodGet, "/api/v1/watches", auth, nil)
 	var list api.WatchedInboxList
 	require.NoError(t, json.Unmarshal(status.Body.Bytes(), &list))
@@ -244,4 +244,28 @@ func TestMemoryWatchPreview(t *testing.T) {
 	require.Equal(t, "preview", list.Items[0].CaptureMode)
 	require.Nil(t, list.Items[0].Job)
 	require.Empty(t, list.Items[1].CaptureMode)
+}
+
+func TestListWatchedInboxesReportsActualPollingDespitePromptConfig(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var w *ingest.Watcher
+		ts, _ := newBubbleTestServer(t, func(d *api.Deps) {
+			w = memoryHTTPWatcher(t, d, true)
+			// Model the observable state after falling back to polling.
+			d.Cfg.Watches[0].CaptureOnChange = true
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- w.Run(ctx) }()
+		defer func() { cancel(); require.ErrorIs(t, <-done, context.Canceled) }()
+		synctest.Wait()
+		resp, body := get(t, ts, "/api/v1/watches", nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, body)
+		var got api.WatchedInboxList
+		require.NoError(t, json.Unmarshal([]byte(body), &got))
+		require.Len(t, got.Items, 1)
+		require.True(t, got.Items[0].CaptureOnChange)
+		require.Equal(t, "polling", got.Items[0].CaptureMode)
+	})
 }

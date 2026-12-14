@@ -57,7 +57,7 @@ type PublishEmailDocumentsFunc func(context.Context, *store.Store, *blob.Store, 
 
 // Deps assembles everything a Server needs to build its routes.
 type Deps struct {
-	// MemoryWatches holds inert Markdown previews by configured watch name.
+	// MemoryWatches holds enrolled runners and inert previews by configured watch name.
 	MemoryWatches         map[string]*ingest.Watcher
 	Settings              *LiveSettings
 	LocalTextStatus       func(context.Context) (LocalTextStatus, error)

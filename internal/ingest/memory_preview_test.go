@@ -34,6 +34,7 @@ func TestMemoryPreview(t *testing.T) {
 		"b.tmp.md": "b", "c.sync-conflict-1.md": "c",
 	})
 	w := memoryPreviewWatcher(t, root)
+	w.config.Profiles = config.WatchProfiles{"document": "docs"}
 	w.beforeDescend = func(rel string) { require.Equal(t, "ops", rel) }
 	p, err := w.PreviewMemory(t.Context())
 	require.NoError(t, err)
@@ -44,6 +45,13 @@ func TestMemoryPreview(t *testing.T) {
 	require.Equal(t, maxWatchEntryUnits, p.EntryLimit)
 	require.False(t, p.PollingExpected)
 	require.Equal(t, "/notes", p.Destination)
+	require.Equal(t, "docs", p.Profiles["document"])
+	require.NotEmpty(t, p.Retention)
+	require.Len(t, p.Activation, 101)
+	require.Equal(t, "enroll", p.Action)
+	require.Equal(t, p.Activation[:36], p.CollectionID)
+	_, _, err = w.ing.Store.MemoryCollectionByWatch(t.Context(), w.config.Name)
+	require.ErrorIs(t, err, store.ErrNotFound)
 	require.Error(t, w.Run(t.Context()))
 	w.config.Memory = ""
 	_, err = w.PreviewMemory(t.Context())

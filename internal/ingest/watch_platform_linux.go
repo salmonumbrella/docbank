@@ -98,3 +98,13 @@ func previewRootsOverlap(ctx context.Context, source, protected string) (bool, e
 	}
 	return a.Dev_major == b.Dev_major && a.Dev_minor == b.Dev_minor && a.Mnt_id != b.Mnt_id, nil
 }
+
+// Linux mount IDs may be recycled or change after a remount. Use the
+// filesystem device for persisted identity and compare mount IDs only live.
+func memoryRootDevice(info fs.FileInfo, _ watchMount) (uint64, error) {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, errors.New("missing Memory root device")
+	}
+	return st.Dev, nil
+}

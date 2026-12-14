@@ -4539,15 +4539,33 @@ export interface Member {
   version_id: string;
 }
 
+export type MemoryWatchPreviewAction = typeof MemoryWatchPreviewAction[keyof typeof MemoryWatchPreviewAction];
+
+
+export const MemoryWatchPreviewAction = {
+  enroll: 'enroll',
+  resume: 'resume',
+  narrow: 'narrow',
+  reattach: 'reattach',
+} as const;
+
+export type MemoryWatchPreviewProfiles = {[key: string]: string};
+
 export interface MemoryWatchPreview {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
+  action: MemoryWatchPreviewAction;
+  activation: string;
+  collection_id: string;
   destination: string;
   entry_limit: number;
   entry_units: number;
   excluded: string[];
   included: string[];
   polling_expected: boolean;
+  profile: string;
+  profiles: MemoryWatchPreviewProfiles;
+  retention: string;
 }
 
 export interface MergePersonRequest {
@@ -9887,9 +9905,10 @@ export interface VersionPruneRequest {
 }
 
 export interface WatchedInbox {
-  /** Set to preview for a read-only Markdown inventory without a runner. */
+  /** Observed Memory runner mode, independent of configured prompt capture. */
   capture_mode?: string;
   capture_on_change: boolean;
+  collection_id?: string;
   destination: string;
   exclude: string[];
   exclude_patterns: string[];
@@ -9913,6 +9932,76 @@ export interface WatchedInboxList {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   items: WatchedInbox[];
+}
+
+export type WatchedSourceIndexingLexical = typeof WatchedSourceIndexingLexical[keyof typeof WatchedSourceIndexingLexical];
+
+
+export const WatchedSourceIndexingLexical = {
+  ready: 'ready',
+  partial: 'partial',
+  pending: 'pending',
+  not_indexed: 'not_indexed',
+  not_current: 'not_current',
+} as const;
+
+export interface WatchedSourceIndexing {
+  lexical: WatchedSourceIndexingLexical;
+}
+
+export type WatchedSourceWaitOutcome = typeof WatchedSourceWaitOutcome[keyof typeof WatchedSourceWaitOutcome];
+
+
+export const WatchedSourceWaitOutcome = {
+  accepted: 'accepted',
+  source_changed: 'source_changed',
+  source_missing: 'source_missing',
+  source_retired: 'source_retired',
+  inaccessible: 'inaccessible',
+  unavailable: 'unavailable',
+  unobserved: 'unobserved',
+  timeout: 'timeout',
+} as const;
+
+export interface WatchedSourceWait {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id?: string;
+  content_version_id?: string;
+  expected_sha256: string;
+  indexing?: WatchedSourceIndexing;
+  /** @nullable */
+  is_current?: boolean | null;
+  lineage_id?: string;
+  node_id?: number;
+  observed_at?: string;
+  observed_sha256?: string;
+  /** @nullable */
+  observed_size?: number | null;
+  outcome: WatchedSourceWaitOutcome;
+  path: string;
+  sha256?: string;
+  /** @nullable */
+  size?: number | null;
+  vault_id?: string;
+  watch: string;
+}
+
+export interface WatchedSourceWaitRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  /** @minLength 1 */
+  path: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  sha256: string;
+  /**
+     * Defaults to 30 seconds. Zero requests one bounded attempt.
+     * @minimum 0
+     * @maximum 50
+     * @nullable
+     */
+  timeout_seconds?: number | null;
 }
 
 export interface WebSignInRecord {
@@ -15776,6 +15865,45 @@ export const previewMemoryWatch = async (name: string, options?: Parameters<type
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export const getWaitWatchedSourceUrl = (name: string,) => {
+
+
+
+
+  return `/api/v1/memory/watches/${encodeURIComponent(String(name))}/wait`
+}
+
+/**
+ * @summary Check one Memory source and capture the expected bytes
+ */
+export const waitWatchedSource = async (name: string,
+    watchedSourceWaitRequest: WatchedSourceWaitRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<WatchedSourceWait> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<WatchedSourceWait>(getWaitWatchedSourceUrl(name),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(watchedSourceWaitRequest)
   }
 );}
 

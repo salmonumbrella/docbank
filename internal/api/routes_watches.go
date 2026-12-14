@@ -15,6 +15,7 @@ import (
 )
 
 func registerWatchRoutes(api huma.API, d Deps) {
+	registerWatchWait(api, d)
 	type output struct {
 		Body WatchedInboxList
 	}
@@ -45,8 +46,11 @@ func registerWatchRoutes(api huma.API, d Deps) {
 				Exclude:         append([]string{}, watch.Exclude...),
 				ExcludePatterns: append([]string{}, watch.EffectiveExcludePatterns()...),
 			}
-			if watch.Memory == "preview" {
-				item.CaptureMode = "preview"
+			if runner := d.MemoryWatches[watch.Name]; runner != nil && watch.Memory != "" && runner.MemoryVaultID() == d.Store.VaultID() {
+				item.CaptureMode = runner.CaptureMode()
+				if item.CaptureMode != "suspended" {
+					item.CollectionID = runner.MemoryCollectionID()
+				}
 			}
 			item.Processing = watchProcessingStatus(ctx, d, watch.Profile)
 			item.ProcessingRoutes = watchProcessingRoutes(ctx, d, watch.Profiles)
@@ -73,8 +77,8 @@ func registerWatchRoutes(api huma.API, d Deps) {
 			return nil, err
 		}
 		w := d.MemoryWatches[in.Name]
-		if w == nil {
-			return nil, NewError(http.StatusNotFound, "memory_watch_unavailable", "Markdown preview unavailable")
+		if w == nil || (!w.MemorySuspended() && w.CaptureMode() != "preview") || w.MemoryVaultID() != d.Store.VaultID() {
+			return nil, memoryWatchNotFound()
 		}
 		preview, err := w.PreviewMemory(ctx)
 		if errors.Is(err, ingest.ErrMemoryPreviewTooLarge) {

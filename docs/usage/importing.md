@@ -524,7 +524,68 @@ non-Markdown files are excluded. Default exclusions must stay enabled.
 If the inventory exceeds the response limit, choose a smaller source or
 exclude more directories. Edit or remove the entire preview entry in
 `config.toml` and restart to apply changes. Removing only the `memory` line
-turns it into an ordinary watch that can import other file types.
+turns an unenrolled preview into an ordinary watch that can import other
+file types. After enrollment, the watch name is reserved. The daemon
+refuses to start if you reuse that name for an ordinary watch.
+
+## Checkpoint an exact Markdown save
+
+For an agent that needs to cite the runbook it just tested, use a dedicated
+Memory watch. The daemon reads a local source folder. Editors keep writing
+ordinary files there. No Git checkout or separate notes service is required.
+
+[Preview the folder](#preview-a-markdown-folder) and check the included
+paths, exclusions, notification budget and retention warning. A reader with
+archive access may see retained content even after a later exclusion.
+To enroll, replace `"preview"` with the returned quoted activation value and
+restart. Check the active collection and capture mode in
+`docbank watch list --json`. Keep the root
+separate from other watches and managed output. Never rely on a folder
+name alone to identify a replaced or restored source.
+
+Use local storage with stable directory and file identities. A removable
+disk, a network share or a virtual filesystem may report a different
+device after restart. If Docbank cannot verify the enrolled root, that
+watch is suspended and other watches keep running. Inspect the mount and
+the files before previewing a reattachment locally. Restoring a backup
+also requires a new preview. Confirm the proposed action, collection,
+destination and processing settings before installing a new activation.
+Reattachment cannot establish that a file is the same physical file.
+
+A quiet period reduces partial reads. It cannot prove a writer has finished.
+A scan can miss a save overwritten before the daemon reads it. On the
+writing machine, compute SHA-256 over the raw bytes you tested. Wait for
+the configured daemon to acknowledge that save **before** overwriting it.
+
+Not in the latest release yet
+
+```bash
+digest=$(shasum -a 256 "$HOME/notes/runbooks/restore.md" | cut -d ' ' -f 1)
+docbank watch wait notes runbooks/restore.md --sha256 "$digest" --timeout 30s --json
+```
+
+Use a canonical slash-separated path relative to the watch. On another
+machine, allow the source to arrive there first. If the read fails or the
+digest differs, check the mount, synchronization and expected bytes. Never
+take a version from a search by path or digest as a substitute. Two
+revisions may contain identical bytes.
+
+If a scan confirms a file is absent, Docbank retires its path. A single
+scan can do this when at most half the tracked paths disappear. A larger
+loss requires a second scan. A recreated file at the same path returns
+`source_retired` even if the bytes match. Save it at a new, eligible path
+and checkpoint that path to start a separate history.
+
+A receipt confirms the bytes the daemon saw. If a changed file matches
+the current archive version, the receipt can name that version even if
+someone created it manually. Each accepted wait records an observation.
+Avoid polling an unchanged file with repeated successful requests.
+
+Keep the accepted receipt. Compare its vault, collection, path, digest and
+byte count with your intended source. Use its content version UUID even
+when the archive head later changes. Lexical indexing may still be pending.
+A receipt records a past observation. Ordinary version pruning and emptying
+trash can still remove the bytes.
 
 ## Continuously ingest a local inbox
 

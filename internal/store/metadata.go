@@ -604,6 +604,11 @@ func exportMetadataSnapshotWithVaultIdentity(
 	if err := exportWatchSources(ctx, tx, write); err != nil {
 		return err
 	}
+	if layout.schemaVersion >= memoryStorageSchemaVersion {
+		if err := exportMetadataTables(ctx, tx, write, memorySourceMetadataTables); err != nil {
+			return err
+		}
+	}
 	if layout.hasPushSources() {
 		if err := exportPushSources(ctx, tx, write); err != nil {
 			return err
@@ -1712,6 +1717,11 @@ func validateMetadataStateWithVaultIdentity(
 	}
 	if err := validateWatchSourceRelations(ctx, tx); err != nil {
 		return err
+	}
+	if layout.schemaVersion >= memoryStorageSchemaVersion {
+		if err := validateMemorySourceMetadataState(ctx, tx, vaultID, layout.postgres); err != nil {
+			return err
+		}
 	}
 	if layout.hasPostV3Metadata() {
 		if err := validateCollectionLabelMetadataState(ctx, tx, layout.postgres); err != nil {

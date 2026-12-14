@@ -10349,6 +10349,17 @@ components:
           format: uri
           readOnly: true
           type: string
+        action:
+          enum:
+            - enroll
+            - resume
+            - narrow
+            - reattach
+          type: string
+        activation:
+          type: string
+        collection_id:
+          type: string
         destination:
           type: string
         entry_limit:
@@ -10367,10 +10378,24 @@ components:
           type: array
         polling_expected:
           type: boolean
+        profile:
+          type: string
+        profiles:
+          additionalProperties:
+            type: string
+          type: object
+        retention:
+          type: string
       required:
+        - action
+        - collection_id
         - destination
+        - profile
+        - profiles
         - included
         - excluded
+        - retention
+        - activation
         - entry_units
         - entry_limit
         - polling_expected
@@ -23799,10 +23824,13 @@ components:
       additionalProperties: false
       properties:
         capture_mode:
-          description: Set to preview for a read-only Markdown inventory without a runner.
+          description: Observed Memory runner mode, independent of configured prompt capture.
           type: string
         capture_on_change:
           type: boolean
+        collection_id:
+          format: uuid
+          type: string
         destination:
           type: string
         exclude:
@@ -23875,6 +23903,135 @@ components:
         - items
       type: object
       x-go-type: api.WatchedInboxList
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    WatchedSourceIndexing:
+      additionalProperties: false
+      properties:
+        lexical:
+          enum:
+            - ready
+            - partial
+            - pending
+            - not_indexed
+            - not_current
+          type: string
+      required:
+        - lexical
+      type: object
+      x-go-type: api.WatchedSourceIndexing
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    WatchedSourceWait:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/WatchedSourceWait.json
+          format: uri
+          readOnly: true
+          type: string
+        collection_id:
+          format: uuid
+          type: string
+        content_version_id:
+          format: uuid
+          type: string
+        expected_sha256:
+          type: string
+        indexing:
+          $ref: "#/components/schemas/WatchedSourceIndexing"
+        is_current:
+          type:
+            - boolean
+            - "null"
+        lineage_id:
+          format: uuid
+          type: string
+        node_id:
+          format: int64
+          type: integer
+        observed_at:
+          format: date-time
+          type: string
+        observed_sha256:
+          type: string
+        observed_size:
+          format: int64
+          type:
+            - integer
+            - "null"
+        outcome:
+          enum:
+            - accepted
+            - source_changed
+            - source_missing
+            - source_retired
+            - inaccessible
+            - unavailable
+            - unobserved
+            - timeout
+          type: string
+        path:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type:
+            - integer
+            - "null"
+        vault_id:
+          format: uuid
+          type: string
+        watch:
+          type: string
+      required:
+        - outcome
+        - watch
+        - path
+        - expected_sha256
+      type: object
+      x-go-type: api.WatchedSourceWait
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    WatchedSourceWaitRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/WatchedSourceWaitRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        collection_id:
+          format: uuid
+          type: string
+        path:
+          minLength: 1
+          type: string
+        sha256:
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        timeout_seconds:
+          description: Defaults to 30 seconds. Zero requests one bounded attempt.
+          format: int64
+          maximum: 50
+          minimum: 0
+          type:
+            - integer
+            - "null"
+      required:
+        - collection_id
+        - path
+        - sha256
+      type: object
+      x-go-type: api.WatchedSourceWaitRequest
       x-go-type-import:
         path: go.kenn.io/docbank/internal/api
         name: api
@@ -28298,6 +28455,75 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Internal Server Error
       summary: List included and excluded paths for a local Markdown preview
+  /api/v1/memory/watches/{name}/wait:
+    post:
+      operationId: waitWatchedSource
+      parameters:
+        - in: path
+          name: name
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WatchedSourceWaitRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatchedSourceWait"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+      summary: Check one Memory source and capture the expected bytes
   /api/v1/miss-log:
     delete:
       operationId: deleteMissLog

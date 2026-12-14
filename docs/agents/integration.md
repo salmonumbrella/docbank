@@ -51,6 +51,11 @@ this machine. To select and confirm another independently owned archive without
 changing a global profile or opening its database directly, run
 `DOCBANK_HOME=/path/to/another/vault docbank vault info --json`.
 
+When a runbook is evidence, [checkpoint the exact save](../usage/importing.md#checkpoint-an-exact-markdown-save)
+before editing again. Preserve the receipt and verify the version ID and
+digest separately from search readiness. A later path lookup can select a
+different revision.
+
 If your workflow depends on watched ingestion, inspect the daemon's active
 configuration and runner state rather than assuming the local file is active:
 

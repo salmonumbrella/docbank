@@ -230,16 +230,23 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := validateConfiguredWatchStores(sigCtx, cfg, catalogStores); err != nil {
-		return nil, err
-	}
-	var runningWatches []config.WatchConfig
+	// Ordinary watches retain startup-wide storage checks. Memory checks
+	// protected paths while pinning each root so failures suspend only that watch.
+	ordinary := cfg
+	ordinary.Watches = nil
 	watchNames := make([]string, 0, len(cfg.Watches))
 	for _, watch := range cfg.Watches {
-		watchNames = append(watchNames, watch.Name)
-		if watch.Memory == "" {
-			runningWatches = append(runningWatches, watch)
+		if err := ingest.CheckWatchReservation(sigCtx, s, watch); err != nil {
+			return nil, err
 		}
+		if watch.Memory == "" {
+			ordinary.Watches = append(ordinary.Watches, watch)
+		}
+		// Preserve the absence history of disabled bindings during preview.
+		watchNames = append(watchNames, watch.Name)
+	}
+	if err := validateConfiguredWatchStores(sigCtx, ordinary, catalogStores); err != nil {
+		return nil, err
 	}
 	if err := s.DeleteWatchSourceAbsencesExcept(sigCtx, watchNames); err != nil {
 		return nil, err
@@ -377,7 +384,11 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 		}
 	}
 
-	for _, watch := range runningWatches {
+	watches, err := prepareDaemonWatches(sigCtx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, operationGate, logger)
+	if err != nil {
+		return nil, err
+	}
+	for _, watch := range watches.running {
 		for _, name := range watchProfileNames([]config.WatchConfig{watch}) {
 			if _, ok := processingProfiles[name]; !ok {
 				return nil, fmt.Errorf("watch %q profile %q has no executable runtime", watch.Name, name)
@@ -426,7 +437,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	if err != nil {
 		return nil, fmt.Errorf("configuring media origins: %w", err)
 	}
-	watchProfiles := watchProfileNames(runningWatches)
+	watchProfiles := watchProfileNames(watches.running)
 	processingService, err := processing.NewService(sigCtx, processing.ServiceConfig{
 		Catalog: s, Blobs: blobs, Gate: operationGate, Profiles: processingProfiles,
 		WatchProfiles:     watchProfiles,
@@ -530,27 +541,8 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 		return nil, fmt.Errorf("checking face vector heads: %w", err)
 	}
 
-	type configuredWatch struct {
-		name    string
-		watcher *ingest.Watcher
-	}
-	previews := make(map[string]*ingest.Watcher)
-	configuredWatches := make([]configuredWatch, 0, len(cfg.Watches))
-	for _, watchConfig := range cfg.Watches {
-		watcher, err := ingest.NewWatcher(
-			&ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, watchConfig,
-			operationGate.MutateContext, logger,
-		)
-		if err != nil {
-			return nil, fmt.Errorf("configuring watch %q: %w", watchConfig.Name, err)
-		}
-		if watchConfig.Memory == "preview" {
-			watcher.ProtectMemoryPaths(memoryProtectedPaths(cfg, watchConfig.Name)...)
-			previews[watchConfig.Name] = watcher
-			continue
-		}
-		watcher.AfterImport = watchImportAdmission(watchConfig, processingService.AdmitImportedRendition)
-		configuredWatches = append(configuredWatches, configuredWatch{name: watchConfig.Name, watcher: watcher})
+	for _, watch := range watches.running {
+		watches.runners[watch.Name].AfterImport = watchImportAdmission(watch, processingService.AdmitImportedRendition)
 	}
 	textWorker, err := processing.NewTextExtractWorker(s, blobs, operationGate.MutateContext)
 	if err != nil {
@@ -589,7 +581,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	})
 	restartForSettings := settingsRestartLauncher(layout.Root, kitdaemon.StartDetached)
 	srv := api.NewServer(api.Deps{
-		MemoryWatches: previews,
+		MemoryWatches: watches.memory,
 		Hosted:        hostedVaults, EnforceLocalWebListener: true,
 		Store: s, Blobs: blobs, VaultRoot: layout.Root, Cfg: cfg, Logger: logger,
 		Settings:           liveSettings,
@@ -756,9 +748,9 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	if err := placementRunner.Resume(sigCtx, jobSupervisor); err != nil {
 		return nil, fmt.Errorf("resuming durable storage operations: %w", err)
 	}
-	for _, watch := range configuredWatches {
-		if err := jobSupervisor.StartWorker("watch:"+watch.name, watch.watcher.Run); err != nil {
-			return nil, fmt.Errorf("starting watch %q: %w", watch.name, err)
+	for _, watch := range watches.running {
+		if err := jobSupervisor.StartWorker("watch:"+watch.Name, watches.runners[watch.Name].Run); err != nil {
+			return nil, fmt.Errorf("starting watch %q: %w", watch.Name, err)
 		}
 	}
 	if err := jobSupervisor.StartWorker("extract:plain-text", textWorker.Run); err != nil {
@@ -826,7 +818,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	}
 	for _, name := range watchProfiles {
 		coveredByLocalText := name == choice.Profile || slices.Contains(selectedProfiles, name)
-		if setup := processingService.WatchEmbeddings(name, runningWatches, coveredByLocalText); setup != nil {
+		if setup := processingService.WatchEmbeddings(name, watches.running, coveredByLocalText); setup != nil {
 			if err := jobSupervisor.StartWorker("embed:watch:"+name, func(ctx context.Context) error { return setup.Backfill(ctx, logger) }); err != nil {
 				return nil, err
 			}
@@ -877,10 +869,48 @@ func memoryProtectedPaths(cfg config.Config, name string) []string {
 	return paths
 }
 
+type daemonWatches struct {
+	running []config.WatchConfig
+	runners map[string]*ingest.Watcher
+	memory  map[string]*ingest.Watcher
+}
+
+// Keep preview and suspended handles reachable by the local API. Only
+// successfully activated watches participate in processing or start workers.
+func prepareDaemonWatches(ctx context.Context, cfg config.Config, ing *ingest.Ingester, vaultRoot string, gate *api.OperationGate, logger *slog.Logger) (daemonWatches, error) {
+	out := daemonWatches{runners: make(map[string]*ingest.Watcher), memory: make(map[string]*ingest.Watcher)}
+	for _, watch := range cfg.Watches {
+		w, err := ingest.NewWatcher(ing, vaultRoot, watch, gate.MutateContext, logger)
+		if err != nil {
+			return daemonWatches{}, fmt.Errorf("configuring watch %q: %w", watch.Name, err)
+		}
+		if watch.Memory != "" {
+			w.ProtectMemoryPaths(memoryProtectedPaths(cfg, watch.Name)...)
+			out.memory[watch.Name] = w
+			if watch.Memory == "preview" {
+				continue
+			}
+			if err := w.ActivateMemory(ctx); err != nil {
+				if ctx.Err() != nil {
+					return daemonWatches{}, ctx.Err()
+				}
+				logger.Warn("Memory watch suspended during enrollment", "watch", watch.Name, "error", err)
+				continue
+			}
+		}
+		out.running = append(out.running, watch)
+		out.runners[watch.Name] = w
+	}
+	return out, nil
+}
+
 // watchProfileNames returns the effective routed profiles once, in stable order.
 func watchProfileNames(watches []config.WatchConfig) []string {
 	names := make(map[string]bool)
 	for _, watch := range watches {
+		if watch.Memory == "preview" {
+			continue
+		}
 		if watch.Profile != "" {
 			names[watch.Profile] = true
 		}
