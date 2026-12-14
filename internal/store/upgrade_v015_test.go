@@ -401,6 +401,9 @@ func TestEveryReleasedSchemaFixtureUpgrades(t *testing.T) {
 				var absenceCount int
 				require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM watch_source_absences`).Scan(&absenceCount))
 				require.Zero(t, absenceCount)
+				var holdCount int
+				require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM memory_version_holds`).Scan(&holdCount))
+				require.Zero(t, holdCount)
 				require.NoError(t, err)
 				face, _, err := s.CreatePhotoFace(t.Context(), currentNode.CurrentVersionID, uuid.New().String(), document.FaceBox{Width: 0.2, Height: 0.2}, person.PersonID)
 				require.NoError(t, err)

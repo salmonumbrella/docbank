@@ -353,3 +353,22 @@ func TestBackupRestoresRenditionBytesAndSearchPostgres(t *testing.T) {
 		return restored
 	})
 }
+
+func TestMemoryHoldBackupRestorePostgres(t *testing.T) {
+	pgtest.ServerConfig(t)
+	checkMemoryHoldBackupRestore(t, func(t *testing.T, repo *backup.Repo, target string) *store.Store {
+		t.Helper()
+		setup, owner := pgtest.NewDatabase(t)
+		cfg := pgschema.Config{Schema: "documents", SchemaOwner: owner}
+		runtime := pgstoretest.RuntimeConfig(t, setup, cfg)
+		release := pgtest.ReserveSchemaInstall(t)
+		_, err := backupapp.RestorePostgres(t.Context(), repo, "test-version", store.DefaultSQLiteDriver(),
+			backupapp.PostgresRestoreTarget{Owner: setup, Runtime: runtime, Schema: cfg},
+			backup.RestoreOptions{TargetDir: target})
+		release()
+		require.NoError(t, err)
+		s, err := store.OpenPostgres(t.Context(), runtime, cfg, target)
+		require.NoError(t, err)
+		return s
+	})
+}

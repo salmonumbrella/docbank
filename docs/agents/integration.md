@@ -93,6 +93,63 @@ Human readers view the rendered documentation at directory routes such as
 `/agents/integration/`, while agents can fetch the same maintained source at the
 sibling `/agents/integration.md` URL.
 
+## Link retained evidence to a Kata issue
+
+Use a Kata workspace connected to this Docbank vault with permission to
+link the watched destination. Before overwriting a runbook, save the
+accepted JSON from `watch wait` privately. Check the vault, collection,
+relative path, byte count and raw SHA-256 against what you tested.
+
+Keep a private journal (mode `0600`) outside the source folder. Record the
+Kata origin, project, full issue UID, receipt and intended request before
+each call. Record its verified result before continuing. Use the key
+`kata:<full-issue-uid>:<content-version-uuid>` and never share a key
+across issues. The variables below hold the full UID and version UUID.
+
+Not in the latest release yet
+
+```bash
+docbank memory holds create --receipt receipt.json --key "kata:$issue_uid:$version" \
+  --reason "Restore drill" --json
+```
+
+Verify that the response names the same observation and an active hold.
+Save its ID and the request key. Keep the hold for the lifetime of the
+citation. A later edit or deletion of the source does not release it.
+A digest alone cannot prevent cleanup.
+
+With a Kata version that supports versioned attachments, use the receipt's
+numeric `node_id` and exact `content_version_id`. The current version may
+already be different.
+
+```bash
+kata docbank attachments link "$issue" "$node" --version "$version" --reuse-existing --json
+kata docbank attachments ls "$issue" --json
+kata show "$issue" --json
+```
+
+Check the attachment origin, node, version, SHA-256 and byte count, then
+confirm the hold is still active. Save the full attachment ID, the issue
+revision **after** linking and a separate close key before closing.
+
+```bash
+kata close "$issue" --done --evidence "attachment:$attachment" --if-match "$revision" \
+  --message "Tested the retained restore procedure on a clean synthetic system." \
+  --idempotency-key "$closeKey" --json
+kata docbank attachments get "$issue" "$attachment" -o recovered.md
+```
+
+Verify the downloaded bytes against the original digest. An attachment
+records a reference. Keep an independent, tested backup of the vault.
+
+| Interruption | Recovery |
+| --- | --- |
+| Hold reply lost | Replay the identical receipt, reason and key. Stop if the version is unavailable. |
+| Link reply lost | Inspect the issue attachments and repeat the exact link with reuse enabled. |
+| Close reply lost | Check status and history. Replay the identical arguments and key only if the outcome is still unknown. |
+| Issue changed or reopened | Recheck the work and its evidence. Leave a reopened issue open. |
+| Link or close abandoned | Review the unused hold before releasing it. Other citations may still depend on it. |
+
 ## Search transcripts for exact recordings
 
 To match a transcript back to a particular recording, such as an audio message,

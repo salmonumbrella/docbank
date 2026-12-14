@@ -614,6 +614,11 @@ func exportMetadataSnapshotWithVaultIdentity(
 			return err
 		}
 	}
+	if layout.schemaVersion >= memoryHoldsStorageSchemaVersion {
+		if err := memoryHoldMetadata.export(ctx, tx, write); err != nil {
+			return err
+		}
+	}
 	if err := tagMetadata.export(ctx, tx, write); err != nil {
 		return err
 	}
@@ -1808,6 +1813,11 @@ func validateMetadataStateWithVaultIdentity(
 			return err
 		}
 		if err := validateBatesArtifactState(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if layout.schemaVersion >= memoryHoldsStorageSchemaVersion {
+		if err := validateMemoryHoldReferences(ctx, tx, vaultID); err != nil {
 			return err
 		}
 	}

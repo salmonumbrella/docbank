@@ -68,8 +68,8 @@ type pruneBlobStats struct {
 
 // PruneContentVersions previews or removes selected non-current history under
 // an optimistic node revision. A run that changes history advances the node
-// revision once. Revert-source dependencies remain retained unless AllPrior
-// creates a new source-free checkpoint head in the same transaction.
+// revision once. Holds protect the exact version and its revert sources.
+// AllPrior can checkpoint an unheld revert head to release its sources.
 func (s *Store) PruneContentVersions(
 	ctx context.Context, nodeID, ifRev int64, selector VersionPruneSelector, run bool,
 ) (VersionPruneResult, error) {
@@ -307,6 +307,8 @@ func retainMediaAuthorityVersionsWithBatchSizeTx(ctx context.Context, tx *sql.Tx
 		WHERE content_version_id IN (`+numberedPlaceholders(len(batch), 0)+`)
 		UNION SELECT content_version_id FROM media_input_artifacts
 		WHERE content_version_id IN (`+numberedPlaceholders(len(batch), 0)+`)
+		UNION SELECT active_version_id FROM memory_version_holds
+		WHERE active_version_id IN (`+numberedPlaceholders(len(batch), 0)+`)
 		UNION SELECT e.version_id FROM photo_checkout_entries e JOIN photo_checkouts c ON c.checkout_id=e.checkout_id WHERE (`+photoCheckoutHoldPredicate+`)
 		AND e.version_id IN (`+numberedPlaceholders(len(batch), 0)+`)`, args...)
 			if err != nil {
@@ -316,7 +318,7 @@ func retainMediaAuthorityVersionsWithBatchSizeTx(ctx context.Context, tx *sql.Tx
 			for rows.Next() {
 				var id string
 				if err := rows.Scan(&id); err != nil {
-					return fmt.Errorf("reading retained media content version: %w", err)
+					return fmt.Errorf("reading retained content version: %w", err)
 				}
 				delete(candidates, id)
 				retained[id] = true
@@ -324,7 +326,7 @@ func retainMediaAuthorityVersionsWithBatchSizeTx(ctx context.Context, tx *sql.Tx
 			return rows.Err()
 		}()
 		if err != nil {
-			return fmt.Errorf("checking media authority before version pruning: %w", err)
+			return fmt.Errorf("checking version retention before pruning: %w", err)
 		}
 	}
 	return nil

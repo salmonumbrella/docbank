@@ -991,6 +991,32 @@ CREATE INDEX IF NOT EXISTS content_versions_source ON content_versions(source_ve
 CREATE INDEX IF NOT EXISTS content_versions_photo_size ON content_versions(printf('%020d',size));
 CREATE INDEX IF NOT EXISTS content_versions_photo_media_type ON content_versions(substr(COALESCE(mime_type,''),1,1024));
 
+-- Only the active reference prevents reclamation. The original request
+-- survives release and pruning so a delayed retry cannot create another pin.
+CREATE TABLE IF NOT EXISTS memory_version_holds (
+    hold_id            TEXT NOT NULL PRIMARY KEY,
+    vault_id           TEXT NOT NULL,
+    collection_id      TEXT NOT NULL,
+    owner              TEXT NOT NULL,
+    idempotency_key    TEXT NOT NULL,
+    reason             TEXT NOT NULL,
+    lineage_id         TEXT NOT NULL,
+    path               TEXT NOT NULL,
+    node_id            INTEGER NOT NULL,
+    content_version_id TEXT NOT NULL,
+    sha256             TEXT NOT NULL,
+    size               INTEGER NOT NULL,
+    observed_at        TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    released_at        TEXT,
+    active_version_id  TEXT REFERENCES content_versions(version_id) DEFERRABLE INITIALLY IMMEDIATE,
+    UNIQUE (vault_id, collection_id, owner, idempotency_key)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS memory_version_holds_active
+    ON memory_version_holds(active_version_id) WHERE active_version_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS memory_version_holds_collection
+    ON memory_version_holds(collection_id, hold_id);
+
 -- Media source authority separates an immutable recording identity and its
 -- exact revisions from each caller's independently revocable occurrence.
 CREATE TABLE IF NOT EXISTS media_sources (

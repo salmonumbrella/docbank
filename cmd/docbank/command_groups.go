@@ -54,6 +54,17 @@ restore brings them back. Select nodes by absolute virtual path or id:N.`,
 	RunE:        commandGroupHelp,
 }
 
+var memoryCmd = &cobra.Command{
+	Use:   "memory",
+	Short: "Manage retained versions of watched Markdown files",
+	Long: `Use watch wait to confirm a save in an enrolled Markdown collection.
+Use holds to protect that exact version, inspect existing holds, or release
+one after checking who still needs it.`,
+	GroupID:     groupDocuments,
+	Annotations: map[string]string{helpOnlyAnnotation: helpOnlyMarker},
+	RunE:        commandGroupHelp,
+}
+
 var vaultCmd = &cobra.Command{
 	Example: `  docbank vault info --json
   docbank vault verify
@@ -81,7 +92,7 @@ pdf renders one exact retained EML content version as a verified local PDF.`,
 }
 
 func init() {
-	rootCmd.AddCommand(documentCmd, vaultCmd, emailCmd)
+	rootCmd.AddCommand(documentCmd, memoryCmd, vaultCmd, emailCmd)
 }
 
 // Register after the owning init has installed all flags and children. Keep the

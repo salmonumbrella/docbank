@@ -513,7 +513,8 @@ func (s *Store) TrashEmpty(ctx context.Context, olderThan time.Duration, run boo
 
 // TrashEmptyBounded finishes the last complete photo group even if it exceeds maxRoots.
 // More reports whether another deletable root existed beyond this batch.
-// Retained counts all age-matching roots retained by email publications or photo checkouts, outside the batch limit.
+// Retained counts age-matching roots protected by email publications, photo
+// checkouts, or Memory holds once each, outside the batch limit.
 // Held counts photo-held roots that the batch reached before it stopped.
 func (s *Store) TrashEmptyBounded(
 	ctx context.Context, olderThan time.Duration, maxRoots int, run bool,
@@ -568,6 +569,7 @@ func (s *Store) trashEmpty(
 		SELECT v.node_id FROM content_versions v
 		WHERE EXISTS(SELECT 1 FROM email_document_publications p WHERE p.parent_version_id=v.version_id)
 		   OR EXISTS(SELECT 1 FROM email_document_relations r WHERE r.child_version_id=v.version_id)
+		   OR EXISTS(SELECT 1 FROM memory_version_holds h WHERE h.active_version_id=v.version_id)
 		   OR EXISTS(SELECT 1 FROM photo_checkout_entries e JOIN photo_checkouts c ON c.checkout_id=e.checkout_id WHERE e.version_id=v.version_id AND (` + photoCheckoutHoldPredicate + `))
 		UNION
 		SELECT n.parent_id FROM nodes n JOIN retained r ON n.id=r.id WHERE n.parent_id IS NOT NULL

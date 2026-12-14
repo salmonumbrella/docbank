@@ -2102,6 +2102,6 @@ func TestTrashEmptyReportsHeldRoots(t *testing.T) {
 	})
 	out, err := runCLI(t, "trash", "empty", "--run")
 	require.NoError(t, err, out)
-	assert.Contains(t, out, "retained 1 trashed root(s) referenced by email publications or photo checkouts")
+	assert.Contains(t, out, "retained 1 trashed root(s) referenced by email publications, photo checkouts, or Memory holds")
 	assert.Contains(t, out, "held 2 trashed root(s) whose photo companions are live, newer, or retained")
 }

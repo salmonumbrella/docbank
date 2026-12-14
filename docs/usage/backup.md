@@ -34,6 +34,20 @@ Use `backup forget` to remove selected recovery points and `backup prune` to
 reclaim their storage. Embedded applications can use the
 [same cleanup operations](../embedding.md#remove-recovery-points-and-reclaim-storage).
 
+## Recover a held Memory version
+
+A snapshot preserves each active Memory hold and the exact version it protects,
+even if a newer save is current. Restore checks the hold against the vault,
+checkpoint receipt and version before publishing the recovered vault. You can
+read the held version by its ID with the restored vault’s permissions. Restore
+leaves the source folder disconnected until you verify and reattach it.
+
+Releasing a hold and pruning the version in the live vault leaves earlier
+snapshots unchanged. Restoring one of those snapshots also restores the hold
+as it stood then. A snapshot taken after release keeps the release record
+even if the version has since been pruned. Review backup retention separately
+when removing sensitive content.
+
 ## Quick start
 
 In the web app, open **Settings → Backups**, enter a folder such as

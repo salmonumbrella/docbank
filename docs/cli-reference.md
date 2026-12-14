@@ -2443,6 +2443,37 @@ Markdown bytes. A zero timeout requests one attempt. Save the receipt only
 on acceptance and check readiness separately. See
 [exact Markdown saves](usage/importing.md#checkpoint-an-exact-markdown-save).
 
+## docbank memory holds
+
+Not in the latest release yet
+
+```text
+docbank memory holds create --receipt <file> --key <key> --reason <text> [--json]
+docbank memory holds list --collection <uuid> [--archive-admin] [--after <cursor>] [--limit <n>] [--json]
+docbank memory holds release <hold-id> --collection <uuid> [--archive-admin] [--json]
+```
+
+Save an accepted `watch wait --json` result in a private file outside the
+watch. Use a unique key for each independent reason to retain those bytes.
+Keep the same key, reason and exact receipt for retries. Reusing the key
+with another receipt fails. A released claim stays released on replay.
+The CLI returns exit 4 for that replay and prints the released claim with
+`--json`. Stop the handoff. If a vault has audit authority, new holds and
+releases are disabled. An identical retry can still read an existing claim.
+Use a new key to request another hold while the version still exists.
+After detaching a watch or narrowing its scope, an administrator can
+use `--archive-admin` locally to list or release existing claims. This
+requires the master key and a loopback connection. Keep the administrative
+endpoint away from reverse proxies that appear local to the daemon.
+
+Use `list` to inspect active and released holds. Pass the returned
+`next_after` to `--after` until it is empty. The default page size is 100,
+with a maximum of 250. Anyone with the shared operator key can release a claim.
+Pages can miss claims created during a listing. Start a new listing and
+check who still needs the version before release. The last release makes a version eligible for ordinary cleanup. It does not delete it.
+
+See [linking retained evidence](agents/integration.md#link-retained-evidence-to-a-kata-issue).
+
 ## docbank update
 
 ```

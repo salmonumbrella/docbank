@@ -6208,6 +6208,249 @@ func (c *Client) GetMediaTranscript(ctx context.Context, options *GetMediaTransc
 	return responseParser(ctx, resp)
 }
 
+// ListArchiveMemoryHolds List active and released Memory holds in one collection
+func (c *Client) ListArchiveMemoryHolds(ctx context.Context, options *ListArchiveMemoryHoldsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListArchiveMemoryHoldsResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"after": {Style: "form", Explode: &[]bool{false}[0]},
+		"limit": {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/memory/archive/collections/{collection_id}/holds",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListArchiveMemoryHoldsResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListArchiveMemoryHoldsResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListArchiveMemoryHoldsResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListArchiveMemoryHoldsErrorResponse](resp, "ListArchiveMemoryHoldsErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/archive/collections/{collection_id}/holds")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ReleaseArchiveMemoryHold Release one Memory hold without deleting its version
+func (c *Client) ReleaseArchiveMemoryHold(ctx context.Context, options *ReleaseArchiveMemoryHoldRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ReleaseArchiveMemoryHoldResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/memory/archive/collections/{collection_id}/holds/{hold_id}/release",
+		Method:     "POST",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ReleaseArchiveMemoryHoldResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ReleaseArchiveMemoryHoldResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ReleaseArchiveMemoryHoldResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ReleaseArchiveMemoryHoldErrorResponse](resp, "ReleaseArchiveMemoryHoldErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/archive/collections/{collection_id}/holds/{hold_id}/release")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ListMemoryHolds List active and released Memory holds in one collection
+func (c *Client) ListMemoryHolds(ctx context.Context, options *ListMemoryHoldsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListMemoryHoldsResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"after": {Style: "form", Explode: &[]bool{false}[0]},
+		"limit": {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/memory/collections/{collection_id}/holds",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListMemoryHoldsResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListMemoryHoldsResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListMemoryHoldsResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListMemoryHoldsErrorResponse](resp, "ListMemoryHoldsErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections/{collection_id}/holds")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// CreateMemoryHold Retain the exact version of an accepted Memory checkpoint
+func (c *Client) CreateMemoryHold(ctx context.Context, options *CreateMemoryHoldRequestOptions, reqEditors ...runtime.RequestEditorFn) (*CreateMemoryHoldResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/collections/{collection_id}/holds",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*CreateMemoryHoldResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(CreateMemoryHoldResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "CreateMemoryHoldResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[CreateMemoryHoldErrorResponse](resp, "CreateMemoryHoldErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections/{collection_id}/holds")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ReleaseMemoryHold Release one Memory hold without deleting its version
+func (c *Client) ReleaseMemoryHold(ctx context.Context, options *ReleaseMemoryHoldRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ReleaseMemoryHoldResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/memory/collections/{collection_id}/holds/{hold_id}/release",
+		Method:     "POST",
+		Options:    options,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ReleaseMemoryHoldResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ReleaseMemoryHoldResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ReleaseMemoryHoldResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ReleaseMemoryHoldErrorResponse](resp, "ReleaseMemoryHoldErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections/{collection_id}/holds/{hold_id}/release")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // PreviewMemoryWatch List included and excluded paths for a local Markdown preview
 func (c *Client) PreviewMemoryWatch(ctx context.Context, options *PreviewMemoryWatchRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PreviewMemoryWatchResponse, error) {
 	var err error
@@ -21820,6 +22063,179 @@ func (o *GetMediaTranscriptRequestOptions) GetHeader() (map[string]string, error
 	return nil, nil
 }
 
+// ListArchiveMemoryHoldsRequestOptions is the options needed to make a request to ListArchiveMemoryHolds.
+type ListArchiveMemoryHoldsRequestOptions struct {
+	PathParams *ListArchiveMemoryHoldsPath
+	Query      *ListArchiveMemoryHoldsQuery
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ListArchiveMemoryHoldsRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *ListArchiveMemoryHoldsRequestOptions) GetQuery() (map[string]any, error) {
+	encoded, err := json.Marshal(o.Query, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ListArchiveMemoryHoldsRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ListArchiveMemoryHoldsRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// ReleaseArchiveMemoryHoldRequestOptions is the options needed to make a request to ReleaseArchiveMemoryHold.
+type ReleaseArchiveMemoryHoldRequestOptions struct {
+	PathParams *ReleaseArchiveMemoryHoldPath
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ReleaseArchiveMemoryHoldRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *ReleaseArchiveMemoryHoldRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ReleaseArchiveMemoryHoldRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ReleaseArchiveMemoryHoldRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// ListMemoryHoldsRequestOptions is the options needed to make a request to ListMemoryHolds.
+type ListMemoryHoldsRequestOptions struct {
+	PathParams *ListMemoryHoldsPath
+	Query      *ListMemoryHoldsQuery
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ListMemoryHoldsRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *ListMemoryHoldsRequestOptions) GetQuery() (map[string]any, error) {
+	encoded, err := json.Marshal(o.Query, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ListMemoryHoldsRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ListMemoryHoldsRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// CreateMemoryHoldRequestOptions is the options needed to make a request to CreateMemoryHold.
+type CreateMemoryHoldRequestOptions struct {
+	PathParams *CreateMemoryHoldPath
+	Body       *CreateMemoryHoldBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *CreateMemoryHoldRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *CreateMemoryHoldRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *CreateMemoryHoldRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *CreateMemoryHoldRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// ReleaseMemoryHoldRequestOptions is the options needed to make a request to ReleaseMemoryHold.
+type ReleaseMemoryHoldRequestOptions struct {
+	PathParams *ReleaseMemoryHoldPath
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ReleaseMemoryHoldRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *ReleaseMemoryHoldRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ReleaseMemoryHoldRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ReleaseMemoryHoldRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // PreviewMemoryWatchRequestOptions is the options needed to make a request to PreviewMemoryWatch.
 type PreviewMemoryWatchRequestOptions struct {
 	PathParams *PreviewMemoryWatchPath
@@ -30027,6 +30443,28 @@ type GetMediaTranscriptPath struct {
 	SourceVersionID string `json:"source_version_id"`
 }
 
+type ListArchiveMemoryHoldsPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+}
+
+type ReleaseArchiveMemoryHoldPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+	HoldID       uuid.UUID `json:"hold_id"`
+}
+
+type ListMemoryHoldsPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+}
+
+type CreateMemoryHoldPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+}
+
+type ReleaseMemoryHoldPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+	HoldID       uuid.UUID `json:"hold_id"`
+}
+
 type PreviewMemoryWatchPath struct {
 	Name string `json:"name"`
 }
@@ -30672,6 +31110,8 @@ type ImportMediaArtifactBody struct {
 
 type RetryMediaSourceBody = MediaRetryBody
 
+type CreateMemoryHoldBody = MemoryHoldRequest
+
 type WaitWatchedSourceBody = WatchedSourceWaitRequest
 
 type RecordMissBody = MissLogRequest
@@ -31110,6 +31550,16 @@ type ListMediaSourcesQuery struct {
 
 type GetMediaTranscriptQuery struct {
 	ContentVersionID string `json:"content_version_id"`
+}
+
+type ListArchiveMemoryHoldsQuery struct {
+	After *uuid.UUID `json:"after,omitempty"`
+	Limit *int64     `json:"limit,omitempty"`
+}
+
+type ListMemoryHoldsQuery struct {
+	After *uuid.UUID `json:"after,omitempty"`
+	Limit *int64     `json:"limit,omitempty"`
 }
 
 type ListMissLogQuery struct {
@@ -31957,6 +32407,70 @@ type RetryMediaSourceErrorResponse = Error
 type GetMediaTranscriptResponse = api.MediaTranscript
 
 type GetMediaTranscriptErrorResponse = Error
+
+type ListArchiveMemoryHoldsResponse = api.MemoryHoldPage
+
+type ListArchiveMemoryHoldsErrorResponse api.Error
+
+type ListArchiveMemoryHoldsErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListArchiveMemoryHoldsErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ListArchiveMemoryHoldsErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ReleaseArchiveMemoryHoldResponse = store.MemoryHold
+
+type ReleaseArchiveMemoryHoldErrorResponse api.Error
+
+type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON api.Error
+
+type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ListMemoryHoldsResponse = api.MemoryHoldPage
+
+type ListMemoryHoldsErrorResponse api.Error
+
+type ListMemoryHoldsErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListMemoryHoldsErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ListMemoryHoldsErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type CreateMemoryHoldResponse = store.MemoryHold
+
+type CreateMemoryHoldErrorResponse api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type CreateMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ReleaseMemoryHoldResponse = store.MemoryHold
+
+type ReleaseMemoryHoldErrorResponse api.Error
+
+type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON api.Error
+
+type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
 
 type PreviewMemoryWatchResponse = api.MemoryWatchPreview
 
@@ -33920,6 +34434,14 @@ type MediaTranscriptEvidence = api.MediaTranscriptEvidence
 type MediaTranscriptUnit = api.MediaTranscriptUnit
 
 type Member = bundle.Member
+
+type MemoryHold = store.MemoryHold
+
+type MemoryHoldPage = api.MemoryHoldPage
+
+type MemoryHoldRequest = store.MemoryHoldRequest
+
+type MemoryObservation = store.MemoryObservation
 
 type MemoryWatchPreview = api.MemoryWatchPreview
 
