@@ -561,6 +561,10 @@ func TestOpenRejectsCurrentDatabaseWithMissingExtendedTableColumn(t *testing.T) 
 		{name: "embedding_jobs", column: "receipt_json"},
 		{name: "document_people_builds", column: "target_epoch"},
 		{name: "photo_suggestions", column: "rotation"},
+		{name: "memory_collections", column: "generation"},
+		{name: "memory_sources", column: "observed_at"},
+		{name: "memory_history", column: "sha256"},
+		{name: "memory_receipts", column: "size"},
 	} {
 		for _, test := range v090UpgradeDrivers() {
 			t.Run(table.name+"/"+test.name, func(t *testing.T) {

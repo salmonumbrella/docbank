@@ -10,6 +10,21 @@ import (
 
 // RebindWatchedSource changes the operational cursor without changing archived content or placement.
 func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newRef string, expectedNodeID int64) (Node, error) {
+	return s.rebindWatchedSource(ctx, watchName, oldRef, newRef, expectedNodeID, nil)
+}
+
+// RebindMemorySource carries an accepted cursor across a proven native rename.
+// The move time belongs to path history only. A move cannot issue a checkpoint.
+func (s *Store) RebindMemorySource(ctx context.Context, watchName, oldRef, newRef string,
+	expectedNodeID int64, capture MemoryCapture) (Node, error) {
+	if validateMemoryPath(oldRef) != nil || validateMemoryPath(newRef) != nil {
+		return Node{}, ErrMemoryBinding
+	}
+	return s.rebindWatchedSource(ctx, watchName, oldRef, newRef, expectedNodeID, &memoryCaptureWrite{MemoryCapture: capture})
+}
+
+func (s *Store) rebindWatchedSource(ctx context.Context, watchName, oldRef, newRef string,
+	expectedNodeID int64, memory *memoryCaptureWrite) (Node, error) {
 	for _, ref := range []string{oldRef, newRef} {
 		if err := validateWatchSourceRecord(metadataWatchSource{
 			Type: metadataWatchSourceType, WatchName: watchName, SourceRef: ref,
@@ -23,6 +38,9 @@ func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newR
 	}
 	var node Node
 	err := s.withStorageTx(ctx, func(tx *sql.Tx) error {
+		if err := s.checkMemoryCaptureTx(ctx, tx, watchName, memory); err != nil {
+			return err
+		}
 		var owned, occupied bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM push_sources WHERE node_id=$1)`, expectedNodeID).Scan(&owned); err != nil {
 			return err
@@ -60,10 +78,31 @@ func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newR
 			return err
 		}
 		if node.TrashedAt != nil {
+			if memory != nil {
+				return ErrMemoryTrashed
+			}
 			return fmt.Errorf("watched node %d is trashed", expectedNodeID)
 		}
 		if node.IsDir() {
 			return fmt.Errorf("watched node %d: %w", node.ID, ErrNotFile)
+		}
+		var prior MemoryObservation
+		if memory != nil {
+			var digest string
+			ref, cursor := oldRef, old
+			if retry {
+				ref, cursor = newRef, destination
+			}
+			prior, digest, err = s.memoryCaptureCursorTx(ctx, tx, watchName, ref, memory.CollectionID, cursor)
+			if err != nil {
+				return err
+			}
+			if digest != memory.IdentityDigest {
+				return ErrMemoryBinding
+			}
+			if retry {
+				return nil
+			}
 		}
 		if retry {
 			_, err := tx.ExecContext(ctx, `DELETE FROM watch_source_absences WHERE watch_name=$1 AND source_ref=$2`, storedString(s.postgresSchema != "", watchName), storedString(s.postgresSchema != "", newRef))
@@ -79,6 +118,14 @@ func (s *Store) RebindWatchedSource(ctx context.Context, watchName, oldRef, newR
 		}
 		if count != 1 {
 			return fmt.Errorf("rebinding watched source: %w", ErrNotFound)
+		}
+		if memory != nil {
+			// The FK cascades the cursor key and retains its observation time.
+			prior.Path, prior.ObservedAt = newRef, memory.ObservedAt.UTC()
+			if err := validateMemoryObservation(prior); err != nil {
+				return err
+			}
+			return s.recordMemoryEvidenceTx(ctx, tx, prior, false)
 		}
 		_, err = tx.ExecContext(ctx, `DELETE FROM watch_source_absences WHERE watch_name=$1 AND source_ref=$2`, storedString(s.postgresSchema != "", watchName), storedString(s.postgresSchema != "", newRef))
 		return err

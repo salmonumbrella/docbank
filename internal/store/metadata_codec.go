@@ -314,7 +314,7 @@ func pristineMetadataTableSum(codecs map[string]metadataRecordCodec, postgres bo
 }
 
 var metadataCodecs = indexMetadataCodecs(
-	coreMetadataTables, emailMetadataTables, mailboxMetadataTables, pageMetadataTables,
+	coreMetadataTables, memorySourceMetadataTables, emailMetadataTables, mailboxMetadataTables, pageMetadataTables,
 	packageMetadataTables, packageImportMetadataTables, batesMetadataTables, photoMetadataTables, photoHiddenMetadataTables, photoCheckoutMetadataTables,
 	personMetadataTables, processingMetadataTables, embeddingMetadataTables, auditMetadataTables,
 	[]metadataRecordCodec{

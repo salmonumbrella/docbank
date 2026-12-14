@@ -461,6 +461,13 @@ func (s *Store) SyncWatchedContent(
 	ctx context.Context, watchName, sourceRef, blobHash string, size int64, mimeType string,
 	physical ...BlobPhysical,
 ) (Node, ContentVersion, bool, error) {
+	return s.syncWatchedContent(ctx, watchName, sourceRef, blobHash, size, mimeType, nil, physical...)
+}
+
+func (s *Store) syncWatchedContent(
+	ctx context.Context, watchName, sourceRef, blobHash string, size int64, mimeType string,
+	memory *memoryCaptureWrite, physical ...BlobPhysical,
+) (Node, ContentVersion, bool, error) {
 	if err := validateWatchSourceRecord(metadataWatchSource{
 		Type: metadataWatchSourceType, WatchName: watchName, SourceRef: sourceRef,
 		NodeID: 1, BlobHash: blobHash, Size: size,
@@ -476,11 +483,36 @@ func (s *Store) SyncWatchedContent(
 		changed bool
 	)
 	err := s.withStorageTx(ctx, func(tx *sql.Tx) error {
-		cursor, n, err := watchTargetTx(ctx, tx, watchName, sourceRef, s.postgresSchema != "")
+		if err := s.checkMemoryCaptureTx(ctx, tx, watchName, memory); err != nil {
+			return err
+		}
+		postgres := s.postgresSchema != ""
+		cursor, n, err := watchTargetTx(ctx, tx, watchName, sourceRef, postgres)
 		if err != nil {
 			return err
 		}
-		if cursor.blobHash == blobHash && cursor.size == size {
+		unchanged := cursor.blobHash == blobHash && cursor.size == size
+		matchesHead := n.BlobHash == blobHash && n.Size == size
+		acceptedID := n.CurrentVersionID
+		var lineage string
+		if memory != nil {
+			prior, digest, err := s.memoryCaptureCursorTx(ctx, tx, watchName, sourceRef, memory.CollectionID, cursor)
+			if err != nil {
+				return err
+			}
+			if digest == memory.IdentityDigest {
+				lineage = prior.LineageID
+			}
+			// Repeated bytes never promote a manual version into source evidence.
+			if unchanged {
+				acceptedID = prior.ContentVersionID
+			} else if !matchesHead && prior.ContentVersionID != n.CurrentVersionID {
+				return ErrMemoryDiverged
+			}
+		}
+		updated = n
+		switch {
+		case unchanged:
 			if err := s.EnsureBlobTx(ctx, tx, blobHash, size, physical...); err != nil {
 				return fmt.Errorf("reconciling unchanged watched content: %w", err)
 			}
@@ -489,26 +521,28 @@ func (s *Store) SyncWatchedContent(
 					return fmt.Errorf("checking unchanged watched content: %w", err)
 				}
 			}
-			updated = n
-			return nil
-		}
-		if n.BlobHash == blobHash && n.Size == size {
+		case matchesHead:
 			if err := s.EnsureBlobTx(ctx, tx, blobHash, size, physical...); err != nil {
 				return fmt.Errorf("checking unchanged watched content: %w", err)
 			}
-			updated = n
-			return updateWatchSourceTx(ctx, tx, watchName, sourceRef, blobHash, size, s.postgresSchema != "")
+		default:
+			updated, version, err = s.replaceContentTx(ctx, tx, n, UnconditionalRev, blobHash, size, mimeType, physical...)
+			if err != nil {
+				return err
+			}
+			changed = true
+			acceptedID = version.ID
 		}
-		updated, version, err = s.replaceContentTx(
-			ctx, tx, n, UnconditionalRev, blobHash, size, mimeType, physical...,
-		)
-		if err != nil {
-			return err
+		if !unchanged {
+			if err := updateWatchSourceTx(ctx, tx, watchName, sourceRef, blobHash, size, postgres); err != nil {
+				return err
+			}
 		}
-		if err := updateWatchSourceTx(ctx, tx, watchName, sourceRef, blobHash, size, s.postgresSchema != ""); err != nil {
-			return err
+		if memory != nil {
+			accepted := MemoryObservation{Path: sourceRef, NodeID: n.ID, LineageID: lineage,
+				ContentVersionID: acceptedID, SHA256: blobHash, Size: size}
+			return s.recordMemoryCaptureTx(ctx, tx, watchName, accepted, memory)
 		}
-		changed = true
 		return nil
 	})
 	if err != nil {
@@ -543,7 +577,7 @@ func watchTargetTx(ctx context.Context, q rowQuerier, watchName, sourceRef strin
 		return watchSourceState{}, Node{}, err
 	}
 	if n.TrashedAt != nil {
-		return watchSourceState{}, Node{}, fmt.Errorf("watched source %q/%q maps to trashed node %d", watchName, sourceRef, n.ID)
+		return watchSourceState{}, Node{}, fmt.Errorf("watched source %q/%q maps to trashed node %d: %w", watchName, sourceRef, n.ID, ErrMemoryTrashed)
 	}
 	return cursor, n, validateContentReplacementTarget(n, UnconditionalRev)
 }

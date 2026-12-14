@@ -1183,6 +1183,70 @@ CREATE TABLE IF NOT EXISTS watch_source_absences (
         ON UPDATE CASCADE ON DELETE CASCADE
 ) WITHOUT ROWID;
 
+-- Enrollment policy is portable. Root and file witnesses stay on this host.
+CREATE TABLE IF NOT EXISTS memory_collections (
+    collection_id         TEXT NOT NULL PRIMARY KEY,
+    vault_id              TEXT NOT NULL,
+    watch_name            TEXT NOT NULL UNIQUE,
+    generation            TEXT NOT NULL,
+    previous_generation   TEXT NOT NULL DEFAULT '',
+    base_fingerprint      TEXT NOT NULL DEFAULT '',
+    exclude_json          TEXT NOT NULL DEFAULT '[]',
+    exclude_patterns_json TEXT NOT NULL DEFAULT '[]',
+    root_witness          TEXT NOT NULL DEFAULT '',
+    UNIQUE (collection_id, watch_name)
+) WITHOUT ROWID;
+
+-- A cursor can outlive its accepted version. Never pin the version here.
+CREATE TABLE IF NOT EXISTS memory_sources (
+    watch_name         TEXT NOT NULL,
+    source_ref         TEXT NOT NULL,
+    collection_id      TEXT NOT NULL,
+    lineage_id         TEXT NOT NULL,
+    identity_digest    TEXT NOT NULL DEFAULT '',
+    content_version_id TEXT NOT NULL,
+    observed_at        TEXT NOT NULL,
+    PRIMARY KEY (watch_name, source_ref),
+    FOREIGN KEY (watch_name, source_ref) REFERENCES watch_sources(watch_name, source_ref)
+        ON UPDATE CASCADE ON DELETE CASCADE,
+    FOREIGN KEY (collection_id, watch_name) REFERENCES memory_collections(collection_id, watch_name)
+) WITHOUT ROWID;
+
+-- Automatic history and explicit receipts survive path changes, but neither
+-- prevents pruning. Keep one first observation per distinct path and version.
+CREATE TABLE IF NOT EXISTS memory_history (
+    collection_id      TEXT NOT NULL REFERENCES memory_collections(collection_id),
+    lineage_id         TEXT NOT NULL,
+    vault_id           TEXT NOT NULL,
+    path               TEXT NOT NULL,
+    node_id            INTEGER NOT NULL,
+    content_version_id TEXT NOT NULL REFERENCES content_versions(version_id) ON DELETE CASCADE,
+    sha256             TEXT NOT NULL,
+    size               INTEGER NOT NULL,
+    observed_at        TEXT NOT NULL,
+    PRIMARY KEY (collection_id, lineage_id, path, content_version_id)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS memory_history_version ON memory_history(content_version_id);
+
+CREATE TABLE IF NOT EXISTS memory_receipts (
+    collection_id      TEXT NOT NULL REFERENCES memory_collections(collection_id),
+    lineage_id         TEXT NOT NULL,
+    vault_id           TEXT NOT NULL,
+    path               TEXT NOT NULL,
+    node_id            INTEGER NOT NULL,
+    content_version_id TEXT NOT NULL REFERENCES content_versions(version_id) ON DELETE CASCADE,
+    sha256             TEXT NOT NULL,
+    size               INTEGER NOT NULL,
+    observed_at        TEXT NOT NULL,
+    PRIMARY KEY (collection_id, lineage_id, path, content_version_id, observed_at)
+) WITHOUT ROWID;
+
+CREATE INDEX IF NOT EXISTS memory_receipts_version ON memory_receipts(content_version_id);
+
+CREATE INDEX IF NOT EXISTS memory_history_recovery
+    ON memory_history(collection_id, path, observed_at, content_version_id);
+
 -- A pushed source remembers its last accepted digest independently of its
 -- prunable content-version history. Each source owns its node. The digest is
 -- identity evidence, not a physical-byte reference; pruning can release the
