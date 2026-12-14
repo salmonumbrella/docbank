@@ -44,7 +44,7 @@ func memoryPageInput(maxOffset int64, fields schema, required ...string) schema 
 	fields[schemaOffsetField] = integerSchema(0, maxOffset)
 	in := rootObjectSchema(fields, append(required, memoryReadCollectionField, schemaOffsetField)...)
 	in["$defs"] = schema{"id": uuidSchema()}
-	// Current reads accept a path or lineage. Continuations need both immutable IDs.
+	// A lineage can guard a path against reuse. Continuations need both immutable IDs.
 	in["if"] = schema{jsonSchemaRequired: []string{versionField}}
 	in["then"] = schema{
 		memoryNotKeyword: schema{jsonSchemaRequired: []string{schemaPathField}},
@@ -54,7 +54,7 @@ func memoryPageInput(maxOffset int64, fields schema, required ...string) schema 
 	in["else"] = schema{
 		"properties":     schema{schemaOffsetField: schema{jsonSchemaConst: 0}},
 		memoryNotKeyword: schema{jsonSchemaRequired: []string{memoryTimeField}},
-		"oneOf":          []schema{{jsonSchemaRequired: []string{schemaPathField}}, {jsonSchemaRequired: []string{memoryLineageField}}},
+		"anyOf":          []schema{{jsonSchemaRequired: []string{schemaPathField}}, {jsonSchemaRequired: []string{memoryLineageField}}},
 	}
 	return in
 }

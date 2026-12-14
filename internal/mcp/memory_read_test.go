@@ -70,6 +70,7 @@ func TestMCPMemoryTransports(t *testing.T) {
 			start, end := 0, 65536
 			if q["offset"] == float64(0) {
 				assert.Equal(t, obs.Path, q["path"])
+				assert.Equal(t, obs.LineageID, q["lineage_id"])
 				p["complete"], p["next_offset"] = false, end
 			} else {
 				assert.EqualValues(t, 65536, q["offset"])
@@ -123,7 +124,7 @@ func TestMCPMemoryTransports(t *testing.T) {
 				require.EqualValues(t, 0, out["ttlMs"])
 				return out
 			}
-			first := call("read_memory", map[string]any{"path": obs.Path, "heading_start": 0, "offset": 0, "max_bytes": 65536})
+			first := call("read_memory", map[string]any{"path": obs.Path, "lineage_id": obs.LineageID, "heading_start": 0, "offset": 0, "max_bytes": 65536})
 			require.Equal(t, base64.StdEncoding.EncodeToString([]byte(body[:65536])), first["data_base64"])
 			require.Equal(t, false, first["complete"])
 			last := call("read_memory", map[string]any{"content_version_id": obs.ContentVersionID, "lineage_id": obs.LineageID,
