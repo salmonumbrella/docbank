@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-10-31
+last_edited: 2026-12-14
 title: Organizing and tagging
 description: Browse, move, rename, and tag documents in the virtual tree.
 ---
@@ -50,6 +50,103 @@ Live-tree commands such as `document list`, `document tree`, `document move`,
 pruning, and tag assignment reject a trashed selector. You can still read a
 trashed node's content, versions, and audit history by stable ID. To change a
 trashed node again, restore it first with `docbank document restore id:N`.
+
+## Read a watched Markdown file
+
+Use the collection ID from `memory collections` or an accepted watch receipt.
+Give the path relative to the enrolled folder. Docbank checks the watched
+file against its accepted observation before returning a current page.
+These reads never write to the watched folder.
+
+Not in the latest release yet.
+
+```bash
+docbank memory read --collection "$collection" --path runbooks/restore.md --heading Restore --json
+docbank memory outline --collection "$collection" --path runbooks/restore.md --json
+```
+
+Use the exact, case-sensitive Markdown title. If several headings match,
+choose one from the outline by its absolute `start` byte. Even zero is a valid
+start. Outline titles are previews of up to 160 characters. The outline lists
+up to 50 headings per page, and its offset counts headings.
+
+Copy `content_version_id`, `lineage_id` and `observed_at` from the outline's
+`observation` into the variables below. This pins the read to that observation
+even if another file has since taken its place. Here the chosen heading
+starts at byte 128.
+
+Not in the latest release yet.
+
+```bash
+docbank memory read --collection "$collection" --version "$version" \
+  --lineage-id "$lineage" --observed-at "$observed" --heading-start 128 --json
+```
+
+Each read returns at most 65,536 bytes. Lower that with `--max-bytes`.
+The section includes the heading and its subsections. The byte bounds
+`[section_start, section_end)` and `[start, end)` count from the beginning
+of the original file. The end is exclusive. The read offset counts bytes
+from the start of the selected section, or from byte zero for a whole file.
+
+While `complete` is false, repeat the command with `--offset` set to
+`next_offset`. Keep the collection, version, lineage, observation time and
+section selector fixed. When the first page used a path, replace it with
+the returned version, lineage and observation time before continuing.
+Decode each `data_base64` separately and join the bytes before decoding
+UTF-8. A page can end inside a character. A failed continuation leaves a
+partial result. Only a complete file can be checked against the observation's
+`size` and `sha256`.
+
+Without `--json`, the CLI escapes the content for display. `--raw` writes one
+decoded page to stdout and sends the identity, bounds and continuation to
+stderr. Redirect raw output away from the terminal. Treat paths, headings
+and file contents as untrusted data. The [Memory MCP tools](mcp.md#read-original-memory-markdown)
+provide the same pages.
+
+## Recover an earlier Memory version
+
+Look up a former path even if the file has been deleted. To follow one
+lineage across paths, use its ID instead.
+
+Not in the latest release yet.
+
+```bash
+docbank memory history --collection "$collection" --path runbooks/restore.md --json
+docbank memory history --collection "$collection" --lineage-id "$lineage" --json
+```
+
+History lists surviving observations newest first. To continue, pass
+`next_cursor` as `--cursor` with the same selector and `--limit` (1–100,
+default 20). A reused path can show separate lineages. For example,
+yesterday's deleted runbook and today's replacement can both appear under
+`runbooks/restore.md`. Compare each item's `observation.lineage_id`, version,
+time and digest. `checkpoint_times` lists the explicit acknowledgments for
+that observation. A `same_path_unproven` suggestion requires a separate
+decision to open the new file. It cannot establish continuity.
+
+If access is unavailable, stop. A hold protects bytes from cleanup and
+grants no read permission. To inspect a permitted version, use `memory read`
+with its version, lineage and time. To recover the full original with
+archive read access, set `version`, `size` and `sha256` from that same
+observation. In a private working directory **outside the watched folder**,
+create a fresh destination and verify it before use.
+
+```bash
+(
+  set -euC
+  umask 077
+  recovery=$(mktemp -d ./recovery.XXXXXXXX)
+  file="$recovery/restore.md"
+  docbank document versions cat "$version" > "$file"
+  test "$(wc -c < "$file")" -eq "$size"
+  printf '%s  %s\n' "$sha256" "$file" | shasum -a 256 -c -
+  printf 'Verified %s\n' "$file"
+)
+```
+
+The new directory and shell's no-clobber setting protect existing files.
+Discard the copy if the command or either check fails. Review a verified
+copy before deciding whether to restore anything to the source.
 
 ## Moving and renaming
 

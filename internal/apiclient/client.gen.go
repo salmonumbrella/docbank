@@ -6549,6 +6549,147 @@ func (c *Client) ListMemorySources(ctx context.Context, options *ListMemorySourc
 	return responseParser(ctx, resp)
 }
 
+// ListMemoryHistory List recoverable observations by historical path or lineage
+func (c *Client) ListMemoryHistory(ctx context.Context, options *ListMemoryHistoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListMemoryHistoryResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/history",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListMemoryHistoryResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListMemoryHistoryResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListMemoryHistoryResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListMemoryHistoryErrorResponse](resp, "ListMemoryHistoryErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/history")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// GetMemoryOutline List headings in the original Memory source
+func (c *Client) GetMemoryOutline(ctx context.Context, options *GetMemoryOutlineRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetMemoryOutlineResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/outline",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*GetMemoryOutlineResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(GetMemoryOutlineResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "GetMemoryOutlineResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[GetMemoryOutlineErrorResponse](resp, "GetMemoryOutlineErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/outline")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ReadMemory Read original bytes of a Memory source or section
+func (c *Client) ReadMemory(ctx context.Context, options *ReadMemoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ReadMemoryResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/read",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ReadMemoryResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ReadMemoryResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ReadMemoryResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ReadMemoryErrorResponse](resp, "ReadMemoryErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/read")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // PreviewMemoryWatch Preview a local Markdown watch before enrollment
 func (c *Client) PreviewMemoryWatch(ctx context.Context, options *PreviewMemoryWatchRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PreviewMemoryWatchResponse, error) {
 	var err error
@@ -22372,6 +22513,90 @@ func (o *ListMemorySourcesRequestOptions) GetHeader() (map[string]string, error)
 	return nil, nil
 }
 
+// ListMemoryHistoryRequestOptions is the options needed to make a request to ListMemoryHistory.
+type ListMemoryHistoryRequestOptions struct {
+	Body *ListMemoryHistoryBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ListMemoryHistoryRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *ListMemoryHistoryRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ListMemoryHistoryRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *ListMemoryHistoryRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// GetMemoryOutlineRequestOptions is the options needed to make a request to GetMemoryOutline.
+type GetMemoryOutlineRequestOptions struct {
+	Body *GetMemoryOutlineBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *GetMemoryOutlineRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *GetMemoryOutlineRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *GetMemoryOutlineRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *GetMemoryOutlineRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// ReadMemoryRequestOptions is the options needed to make a request to ReadMemory.
+type ReadMemoryRequestOptions struct {
+	Body *ReadMemoryBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ReadMemoryRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *ReadMemoryRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ReadMemoryRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *ReadMemoryRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // PreviewMemoryWatchRequestOptions is the options needed to make a request to PreviewMemoryWatch.
 type PreviewMemoryWatchRequestOptions struct {
 	PathParams *PreviewMemoryWatchPath
@@ -31252,6 +31477,12 @@ type RetryMediaSourceBody = MediaRetryBody
 
 type CreateMemoryHoldBody = MemoryHoldRequest
 
+type ListMemoryHistoryBody = MemoryHistoryRequest
+
+type GetMemoryOutlineBody = MemoryOutlineRequest
+
+type ReadMemoryBody = MemoryReadRequest
+
 type WaitWatchedSourceBody = WatchedSourceWaitRequest
 
 type RecordMissBody = MissLogRequest
@@ -32642,6 +32873,84 @@ type ListMemorySourcesErrorResponseApplicationProblemPlusJSON422 api.Error
 type ListMemorySourcesErrorResponseApplicationProblemPlusJSON500 api.Error
 
 type ListMemorySourcesErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ListMemoryHistoryResponse = api.MemoryHistoryPage
+
+type ListMemoryHistoryErrorResponse api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON410 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON504 api.Error
+
+type GetMemoryOutlineResponse = api.MemoryOutlinePage
+
+type GetMemoryOutlineErrorResponse api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON410 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON504 api.Error
+
+type ReadMemoryResponse = api.MemoryReadPage
+
+type ReadMemoryErrorResponse api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON410 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ReadMemoryErrorResponseApplicationProblemPlusJSON504 api.Error
 
 type PreviewMemoryWatchResponse = api.MemoryWatchPreview
 
@@ -34610,6 +34919,14 @@ type MemoryCollectionPage = api.MemoryCollectionPage
 
 type MemoryCollectionRef = api.MemoryCollectionRef
 
+type MemoryHeading = api.MemoryHeading
+
+type MemoryHistoryItem = store.MemoryHistoryItem
+
+type MemoryHistoryPage = api.MemoryHistoryPage
+
+type MemoryHistoryRequest = api.MemoryHistoryRequest
+
 type MemoryHold = store.MemoryHold
 
 type MemoryHoldPage = api.MemoryHoldPage
@@ -34617,6 +34934,14 @@ type MemoryHoldPage = api.MemoryHoldPage
 type MemoryHoldRequest = store.MemoryHoldRequest
 
 type MemoryObservation = store.MemoryObservation
+
+type MemoryOutlinePage = api.MemoryOutlinePage
+
+type MemoryOutlineRequest = api.MemoryOutlineRequest
+
+type MemoryReadPage = api.MemoryReadPage
+
+type MemoryReadRequest = api.MemoryReadRequest
 
 type MemorySource = api.MemorySource
 
