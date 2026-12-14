@@ -15,7 +15,9 @@ import (
 func newMemoryInspectCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "inspect", Short: "Match literal footnotes to the current note's declared sources",
-		Long:    "Use a lineage ID from memory list. Labels match case-sensitive IDs. Spans count original bytes. A match establishes attribution only.",
+		Long: `Use a lineage ID from memory list. Footnote labels match source IDs exactly,
+including case. Spans use byte offsets in the original Markdown. A match
+establishes attribution only.`,
 		Example: "  docbank memory citations inspect --collection <collection-id> --lineage-id <lineage-id> --json",
 		Args:    cobra.NoArgs,
 	}

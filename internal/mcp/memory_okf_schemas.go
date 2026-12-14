@@ -14,10 +14,16 @@ func memoryOKFSchemas() (schema, schema) {
 	selector["minLength"] = 1
 	fields := schema{"collection_id": uuidSchema(), "mode": enumSchema("validate", "navigate", "log"), "folder": selector, schemaPathField: selector, "date": calendarDateSchema()}
 	in := rootObjectSchema(maps.Clone(fields), "collection_id", "mode")
-	in["oneOf"] = []schema{
-		{memoryPropertiesKeyword: schema{"mode": enumSchema("validate"), "date": false}, memoryNotKeyword: schema{jsonSchemaRequired: []string{"folder", schemaPathField}}},
-		{memoryPropertiesKeyword: schema{"mode": enumSchema("navigate"), schemaPathField: false, "date": false}},
-		{memoryPropertiesKeyword: schema{"mode": enumSchema("log"), schemaPathField: false}, jsonSchemaRequired: []string{"date"}},
+	// Tool clients reject a root oneOf. Keep date exclusive to log
+	// mode and allow a path only for single-note validation.
+	in["if"] = schema{memoryPropertiesKeyword: schema{"mode": enumSchema("log")}}
+	in["then"] = schema{jsonSchemaRequired: []string{"date"}}
+	in["else"] = schema{memoryNotKeyword: schema{jsonSchemaRequired: []string{"date"}}}
+	in["dependentSchemas"] = schema{
+		schemaPathField: schema{
+			memoryPropertiesKeyword: schema{"mode": enumSchema("validate")},
+			memoryNotKeyword:        schema{jsonSchemaRequired: []string{"folder"}},
+		},
 	}
 	state := enumSchema("pass", "fail", "unknown")
 	count := integerSchema(0, 4096)

@@ -17,7 +17,9 @@ import (
 func init() {
 	citations := &cobra.Command{
 		Use: "citations", Short: "Trace literal footnotes in current Markdown",
-		Long:        "Inspect one current note by lineage or find notes citing an exact resource. Both reads report attribution only. They never open a resource or create a hold.",
+		Long: `Inspect one current note by lineage or find notes citing an exact resource.
+Both commands report attribution only. They never open a resource or create
+a hold.`,
 		Annotations: map[string]string{helpOnlyAnnotation: helpOnlyMarker}, RunE: commandGroupHelp,
 	}
 	citations.AddCommand(newMemoryInspectCommand(), newMemoryFindCommand())
@@ -32,7 +34,7 @@ func memoryDiscoveryFlags(cmd *cobra.Command, collection *string, limit *int, cu
 		f.IntVar(limit, "limit", 20, "maximum rows on this page (1-100)")
 		f.StringVar(cursor, "cursor", "", "previous next_cursor with the same selectors and limit")
 	}
-	f.Bool("json", false, "print one JSON report")
+	f.Bool("json", false, "print JSON to stdout")
 	f.Bool("agent", false, "print concise text with observation IDs")
 	cmd.MarkFlagsMutuallyExclusive("json", "agent")
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {

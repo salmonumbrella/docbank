@@ -31,7 +31,7 @@ func memoryPageFlags(cmd *cobra.Command, selection *api.MemorySelection, offset 
 	cmd.MarkFlagsMutuallyExclusive("path", "version")
 	flags.StringVar(&selection.LineageID, "lineage-id", "", "lineage UUID for the selected version")
 	flags.StringVar(&selection.ObservedAt, "observed-at", "", "exact UTC observation time from the receipt or previous page")
-	flags.IntVar(offset, "offset", 0, unit+" to skip (positive offsets require --version and --lineage-id)")
+	flags.IntVar(offset, "offset", 0, unit+" (positive offsets require --version and --lineage-id)")
 	// An explicitly empty pin must never turn into a less specific read.
 	cmd.PreRunE = func(_ *cobra.Command, _ []string) error {
 		for _, name := range []string{"path", "version", "lineage-id", "observed-at"} {
@@ -41,29 +41,31 @@ func memoryPageFlags(cmd *cobra.Command, selection *api.MemorySelection, offset 
 		}
 		return nil
 	}
-	return flags.Bool("json", false, "print one JSON page to stdout")
+	return flags.Bool("json", false, "print JSON to stdout")
 }
 
 func newMemoryReadCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "read", Short: "Read one page of original Markdown bytes or a section",
+		Use: "read", Short: "Show one page from a Markdown note or section",
 		Long: `Choose a current --path or an exact --version in the collection. A section
 includes its heading and subsections. For repeated titles use the absolute
 start byte from memory outline. To continue, keep the section selector and
 pass the returned version, lineage, observation time and next offset.
-Raw output can contain terminal controls or partial UTF-8. Redirect it to
-a file and join pages before decoding. Diagnostics go to stderr.`,
+The page offset counts bytes from the start of the selected note or section.
+Raw output preserves the source bytes and can contain terminal controls.
+A page can split a UTF-8 character. Redirect output to a file and join pages
+before decoding. Diagnostics go to stderr.`,
 		Example: `  docbank memory read --collection <collection-id> --path runbooks/restore.md --heading Restore --json
   docbank memory read --collection <collection-id> --version <version-id> --heading-start 0 --raw > section.bin`,
 		Args: cobra.NoArgs,
 	}
 	var request api.MemoryReadRequest
-	asJSON := memoryPageFlags(cmd, &request.MemorySelection, &request.Offset, "bytes within the selection")
+	asJSON := memoryPageFlags(cmd, &request.MemorySelection, &request.Offset, "page offset within the selection")
 	heading := cmd.Flags().String("heading", "", "exact case-sensitive Markdown heading title")
-	start := cmd.Flags().Int("heading-start", 0, "absolute heading start byte from memory outline")
+	start := cmd.Flags().Int("heading-start", 0, "absolute heading start offset from memory outline")
 	cmd.MarkFlagsMutuallyExclusive("heading", "heading-start")
-	cmd.Flags().IntVar(&request.MaxBytes, "max-bytes", 65536, "maximum bytes in this page (1-65536)")
-	raw := cmd.Flags().Bool("raw", false, "write only decoded page bytes to stdout")
+	cmd.Flags().IntVar(&request.MaxBytes, "max-bytes", 65536, "page size limit (1-65536)")
+	raw := cmd.Flags().Bool("raw", false, "write only the decoded page to stdout")
 	cmd.MarkFlagsMutuallyExclusive("raw", "json")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		q := request
@@ -88,15 +90,16 @@ a file and join pages before decoding. Diagnostics go to stderr.`,
 
 func newMemoryOutlineCommand() *cobra.Command {
 	cmd := &cobra.Command{
-		Use: "outline", Short: "List original Markdown headings and section byte bounds",
+		Use: "outline", Short: "List Markdown headings and section boundaries",
 		Long: `Choose a current --path or an exact --version. Each page lists up to
-50 headings. Pass a heading's start to memory read --heading-start.
+50 headings. Section bounds are byte offsets in the original Markdown.
+Pass a heading's start to memory read --heading-start.
 Continue with the returned version, lineage, observation time and next offset.`,
 		Example: `  docbank memory outline --collection <collection-id> --path runbooks/restore.md --json`,
 		Args:    cobra.NoArgs,
 	}
 	var q api.MemoryOutlineRequest
-	asJSON := memoryPageFlags(cmd, &q.MemorySelection, &q.Offset, "headings")
+	asJSON := memoryPageFlags(cmd, &q.MemorySelection, &q.Offset, "headings to skip")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		c, err := memoryReadConnection(cmd.Context(), q)
 		if err != nil {
@@ -143,7 +146,7 @@ as --cursor with the same collection, selector and limit.`,
 	cmd.MarkFlagsMutuallyExclusive("path", "lineage-id")
 	flags.IntVar(&q.Limit, "limit", 20, "maximum observations to return (1-100)")
 	flags.StringVar(&q.Cursor, "cursor", "", "next_cursor from the previous page")
-	asJSON := flags.Bool("json", false, "print one JSON page to stdout")
+	asJSON := flags.Bool("json", false, "print JSON to stdout")
 	cmd.RunE = func(cmd *cobra.Command, _ []string) error {
 		if flags.Changed("cursor") && strings.TrimSpace(q.Cursor) == "" {
 			return usageError(errors.New("--cursor must contain the previous page's next_cursor"))

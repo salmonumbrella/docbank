@@ -15,7 +15,9 @@ import (
 func init() {
 	group := &cobra.Command{
 		Use: "okf", Short: "Inspect Markdown as an Open Knowledge Format bundle",
-		Long:        "Check current notes, browse an index or read an editorial day. Use the UUID from memory collections. These reads never rewrite the watched folder.",
+		Long: `Check current notes, browse an index or read log entries for a given day.
+Use the UUID from memory collections. These commands leave the watched
+folder unchanged.`,
 		Annotations: map[string]string{helpOnlyAnnotation: helpOnlyMarker}, RunE: commandGroupHelp,
 	}
 	group.AddCommand(
@@ -36,11 +38,13 @@ func newMemoryOKFCommand(mode, short, example string) *cobra.Command {
 	flags.StringVar(&q.CollectionID, "collection", "", "collection UUID from memory collections")
 	_ = cmd.MarkFlagRequired("collection")
 	flags.StringVar(&q.Folder, "folder", "", "relative folder (default collection root)")
-	asJSON := flags.Bool("json", false, "print one JSON report to stdout")
+	asJSON := flags.Bool("json", false, "print JSON to stdout")
 	var strict bool
 	switch mode {
 	case "validate":
-		cmd.Long = "Check authorized current Markdown recursively. Select one file to apply the collection profile even to an untyped page. Findings are advisory unless you request --strict."
+		cmd.Long = `Check authorized current Markdown recursively. Use --path to apply the
+collection profile to a single file, even an untyped page. Findings are
+advisory unless you request --strict.`
 		flags.StringVar(&q.Path, "path", "", "select one current Markdown file relative to the collection")
 		cmd.MarkFlagsMutuallyExclusive("folder", "path")
 		flags.BoolVar(&strict, "strict", false, "exit 1 after reporting a failed or incomplete assessment")

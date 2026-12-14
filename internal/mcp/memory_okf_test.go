@@ -114,7 +114,7 @@ func TestMemoryOKFMCP(t *testing.T) {
 func TestMemoryOKFMCPInvalid(t *testing.T) {
 	server := newServerWithOptionsAndDaemon(testImplementation(), ServerOptions{}, exportTestLease(t, "http://127.0.0.1:1"))
 	for _, args := range []map[string]any{
-		{"mode": "validate", "folder": "ops", "path": "ops/a.md"}, {"mode": "validate", "path": ""}, {"mode": "validate", "strict": true},
+		{"mode": "validate", "folder": "ops", "path": "ops/a.md"}, {"mode": "validate", "date": "2026-12-14"}, {"mode": "validate", "path": ""}, {"mode": "validate", "strict": true},
 		{"mode": "navigate", "path": "index.md"}, {"mode": "navigate", "date": "2026-12-14"}, {"mode": "log", "date": "2026-02-29"},
 		{"mode": "log", "date": "2026-12-14", "path": "log.md"}, {"mode": "log"}, {"mode": "write"}, {"mode": "validate", "folder": "../ops"},
 	} {
