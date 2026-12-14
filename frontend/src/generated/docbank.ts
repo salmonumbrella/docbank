@@ -4608,6 +4608,78 @@ export interface MemoryHoldRequest {
   reason: string;
 }
 
+export type MemoryOKFAnnotationExpiry = typeof MemoryOKFAnnotationExpiry[keyof typeof MemoryOKFAnnotationExpiry];
+
+
+export const MemoryOKFAnnotationExpiry = {
+  fresh: 'fresh',
+  stale: 'stale',
+  missing: 'missing',
+  malformed: 'malformed',
+  unknown: 'unknown',
+} as const;
+
+export type MemoryOKFAnnotationKind = typeof MemoryOKFAnnotationKind[keyof typeof MemoryOKFAnnotationKind];
+
+
+export const MemoryOKFAnnotationKind = {
+  concept: 'concept',
+  index: 'index',
+  log: 'log',
+  untyped: 'untyped',
+  malformed: 'malformed',
+  unavailable: 'unavailable',
+} as const;
+
+export type MemoryOKFAnnotationProfileState = typeof MemoryOKFAnnotationProfileState[keyof typeof MemoryOKFAnnotationProfileState];
+
+
+export const MemoryOKFAnnotationProfileState = {
+  ordinary: 'ordinary',
+  pass: 'pass',
+  fail: 'fail',
+  exempt: 'exempt',
+  unknown: 'unknown',
+} as const;
+
+export type MemoryOKFAnnotationRecordedTier = typeof MemoryOKFAnnotationRecordedTier[keyof typeof MemoryOKFAnnotationRecordedTier];
+
+
+export const MemoryOKFAnnotationRecordedTier = {
+  unverified: 'unverified',
+  'machine-confirmed': 'machine-confirmed',
+  'human-reviewed': 'human-reviewed',
+  unknown: 'unknown',
+} as const;
+
+export type MemoryOKFAnnotationReviewApplicability = typeof MemoryOKFAnnotationReviewApplicability[keyof typeof MemoryOKFAnnotationReviewApplicability];
+
+
+export const MemoryOKFAnnotationReviewApplicability = {
+  unknown: 'unknown',
+} as const;
+
+export type MemoryOKFAnnotationStatus = typeof MemoryOKFAnnotationStatus[keyof typeof MemoryOKFAnnotationStatus];
+
+
+export const MemoryOKFAnnotationStatus = {
+  draft: 'draft',
+  stable: 'stable',
+  deprecated: 'deprecated',
+  unknown: 'unknown',
+} as const;
+
+export interface MemoryOKFAnnotation {
+  expiry?: MemoryOKFAnnotationExpiry;
+  /** @maxItems 8 */
+  findings: string[];
+  kind: MemoryOKFAnnotationKind;
+  profile_state: MemoryOKFAnnotationProfileState;
+  recorded_tier?: MemoryOKFAnnotationRecordedTier;
+  review_applicability?: MemoryOKFAnnotationReviewApplicability;
+  status?: MemoryOKFAnnotationStatus;
+}
+
 export type MemoryOutlinePageSelection = typeof MemoryOutlinePageSelection[keyof typeof MemoryOutlinePageSelection];
 
 
@@ -4680,6 +4752,7 @@ export interface MemoryReadPage {
   next_offset?: number;
   observation: MemoryObservation;
   offset: number;
+  okf?: MemoryOKFAnnotation;
   section_end: number;
   section_start: number;
   selection: MemoryReadPageSelection;
@@ -4722,6 +4795,7 @@ export interface MemorySource {
   lineage_id: string;
   node_id: number;
   observed_at: string;
+  okf?: MemoryOKFAnnotation;
   path: string;
   readiness: MemorySourceReadiness;
   sha256: string;

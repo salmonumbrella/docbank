@@ -10551,6 +10551,66 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/store
         name: store
+    MemoryOKFAnnotation:
+      additionalProperties: false
+      properties:
+        expiry:
+          enum:
+            - fresh
+            - stale
+            - missing
+            - malformed
+            - unknown
+          type: string
+        findings:
+          items:
+            type: string
+          maxItems: 8
+          type: array
+        kind:
+          enum:
+            - concept
+            - index
+            - log
+            - untyped
+            - malformed
+            - unavailable
+          type: string
+        profile_state:
+          enum:
+            - ordinary
+            - pass
+            - fail
+            - exempt
+            - unknown
+          type: string
+        recorded_tier:
+          enum:
+            - unverified
+            - machine-confirmed
+            - human-reviewed
+            - unknown
+          type: string
+        review_applicability:
+          enum:
+            - unknown
+          type: string
+        status:
+          enum:
+            - draft
+            - stable
+            - deprecated
+            - unknown
+          type: string
+      required:
+        - kind
+        - profile_state
+        - findings
+      type: object
+      x-go-type: api.MemoryOKFAnnotation
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     MemoryObservation:
       additionalProperties: false
       properties:
@@ -10703,6 +10763,8 @@ components:
         offset:
           format: int64
           type: integer
+        okf:
+          $ref: "#/components/schemas/MemoryOKFAnnotation"
         section_end:
           format: int64
           type: integer
@@ -10793,6 +10855,8 @@ components:
         observed_at:
           format: date-time
           type: string
+        okf:
+          $ref: "#/components/schemas/MemoryOKFAnnotation"
         path:
           type: string
         readiness:

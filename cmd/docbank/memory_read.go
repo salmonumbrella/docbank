@@ -237,7 +237,7 @@ func writeMemoryReadPage(stdout, stderr io.Writer, page api.MemoryReadPage, raw,
 	}
 	var b strings.Builder
 	formatMemoryPage(&b, page.MemoryPage)
-	fmt.Fprintf(&b, "section=[%d,%d) bytes=[%d,%d)\n", page.SectionStart, page.SectionEnd, page.Start, page.End)
+	fmt.Fprintf(&b, "section=[%d,%d) bytes=[%d,%d)%s\n", page.SectionStart, page.SectionEnd, page.Start, page.End, memoryOKFLabels(page.OKF))
 	if raw {
 		if _, err = w.Write(data); err != nil {
 			return err

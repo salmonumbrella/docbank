@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -562,6 +563,10 @@ type Config struct {
 	ProcessingProfiles map[string]ProcessingProfileConfig `toml:"processing_profiles"`
 	Watches            []WatchConfig                      `toml:"watch"`
 
+	// Read-time policy by collection ID, independent of watch activation.
+	MemoryOKFProfile   map[string]string   `toml:"memory_okf_profile"`
+	MemoryCuratedPaths map[string][]string `toml:"memory_curated_paths"`
+
 	SuppliedMediaEmbeddingProfile string `toml:"supplied_media_embedding_profile"`
 
 	EffectiveProfiles map[string]ResolvedProcessingProfile `toml:"-"`
@@ -584,6 +589,8 @@ func Default() Config {
 		MediaOrigins:       make(map[string]MediaOriginConfig),
 		RetrievalProfiles:  make(map[string]RetrievalProfileConfig),
 		ProcessingProfiles: make(map[string]ProcessingProfileConfig),
+		MemoryOKFProfile:   make(map[string]string),
+		MemoryCuratedPaths: make(map[string][]string),
 	}
 }
 
@@ -943,6 +950,9 @@ func (c Config) Validate() error {
 		return err
 	}
 	if err := validateMediaOrigins(c); err != nil {
+		return err
+	}
+	if err := c.validateMemoryOKF(); err != nil {
 		return err
 	}
 	for _, watch := range c.Watches {
@@ -1882,7 +1892,59 @@ func validateStoreBindings(bindings map[string]StoreBindingConfig) error {
 	return nil
 }
 
-var memoryActivation = regexp.MustCompile(`^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}:[a-f0-9]{64}$`)
+const memoryIDPattern = `[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}`
+
+var (
+	memoryCollectionID = regexp.MustCompile("^" + memoryIDPattern + "$")
+	memoryActivation   = regexp.MustCompile("^" + memoryIDPattern + ":[a-f0-9]{64}$")
+)
+
+func (c Config) validateMemoryOKF() error {
+	for _, id := range slices.Sorted(maps.Keys(c.MemoryOKFProfile)) {
+		if !memoryCollectionID.MatchString(id) {
+			return errors.New("[memory_okf_profile] keys must be Memory collection IDs")
+		}
+		if profile := c.MemoryOKFProfile[id]; profile != "base" && profile != "curated" {
+			return errors.New("[memory_okf_profile] profile must be base or curated")
+		}
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.MemoryCuratedPaths)) {
+		if !memoryCollectionID.MatchString(id) {
+			return errors.New("[memory_curated_paths] keys must be Memory collection IDs")
+		}
+		for i, selector := range c.MemoryCuratedPaths[id] {
+			ref, subtree := strings.CutSuffix(selector, "/")
+			if !validCuratedPath(ref, subtree) {
+				return fmt.Errorf("[memory_curated_paths] entry %d for %s must be a relative Markdown path or a directory ending in /", i+1, id)
+			}
+		}
+	}
+	return nil
+}
+
+func validCuratedPath(ref string, subtree bool) bool {
+	return ref != "." && fs.ValidPath(ref) && !strings.ContainsAny(ref, "\\:\x00") &&
+		(subtree || strings.EqualFold(path.Ext(ref), ".md"))
+}
+
+// EffectiveMemoryOKFProfile defaults to curated even without explicit paths.
+func (c Config) EffectiveMemoryOKFProfile(collectionID string) string {
+	return valueOr(c.MemoryOKFProfile[collectionID], "curated")
+}
+
+// MemoryCuratedPath reports explicit selection for an already authorized
+// Markdown file. Callers must apply watch eligibility and access first.
+func (c Config) MemoryCuratedPath(collectionID, ref string) bool {
+	if c.EffectiveMemoryOKFProfile(collectionID) != "curated" || !validCuratedPath(ref, false) {
+		return false
+	}
+	for _, selector := range c.MemoryCuratedPaths[collectionID] {
+		if ref == selector || strings.HasSuffix(selector, "/") && strings.HasPrefix(ref, selector) {
+			return true
+		}
+	}
+	return false
+}
 
 // ValidateMemory rejects malformed activations even for programmatically built watches.
 func (w WatchConfig) ValidateMemory() error {

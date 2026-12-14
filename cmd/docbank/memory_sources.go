@@ -120,9 +120,9 @@ func writeMemorySources(w io.Writer, page api.MemorySourcePage) error {
 		if item.Snippet != "" {
 			snippet = fmt.Sprintf("  snippet=%q", item.Snippet)
 		}
-		if _, err := fmt.Fprintf(w, "%q  readiness=%s  observed_at=%s  lineage=%s  version=%s%s\n",
+		if _, err := fmt.Fprintf(w, "%q  readiness=%s  observed_at=%s  lineage=%s  version=%s%s%s\n",
 			item.Path, item.Readiness, item.ObservedAt.Format(time.RFC3339Nano),
-			item.LineageID, item.ContentVersionID, snippet); err != nil {
+			item.LineageID, item.ContentVersionID, snippet, memoryOKFLabels(item.OKF)); err != nil {
 			return fmt.Errorf("writing Memory source: %w", err)
 		}
 	}

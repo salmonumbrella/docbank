@@ -83,6 +83,7 @@ func memoryReadSchemas() (schema, schema) {
 	}, "max_bytes")
 	in[memoryNotKeyword] = schema{jsonSchemaRequired: []string{"heading", "heading_start"}}
 	out := memoryPageOutput(maximum, schema{
+		"okf":           memoryOKFAnnotationSchema(),
 		"section_start": integerSchema(0, maximum), "section_end": integerSchema(0, maximum),
 		"start": integerSchema(0, maximum), "end": integerSchema(0, maximum),
 		"data_base64": stringSchema(base64.StdEncoding.EncodedLen(memoryPageBytes)),

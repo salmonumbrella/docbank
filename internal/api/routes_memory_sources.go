@@ -32,8 +32,9 @@ type MemoryCollectionPage struct {
 type MemorySource struct {
 	store.MemoryObservation
 
-	Readiness string `json:"readiness" enum:"ready,partial,pending,not_indexed"`
-	Snippet   string `json:"snippet,omitzero"`
+	OKF       *MemoryOKFAnnotation `json:"okf,omitempty"`
+	Readiness string               `json:"readiness" enum:"ready,partial,pending,not_indexed"`
+	Snippet   string               `json:"snippet,omitzero"`
 }
 
 // MemorySourcePage separates the last complete scan from the time each
@@ -240,19 +241,35 @@ func (service *documentQueryService) memorySources(ctx context.Context, d Deps, 
 		}
 	}
 
-	// A policy change while the store was selecting the page invalidates the
-	// entire response, including counts and any signed continuation.
-	current, err := resolveMemoryScope(ctx, d, in.CollectionID)
-	if err != nil {
+	asOf := service.now()
+	checkScope := func() error {
+		current, err := resolveMemoryScope(ctx, d, in.CollectionID)
+		if err != nil {
+			return err
+		}
+		if current.MemoryCollection != scope.MemoryCollection {
+			return errMemoryCollectionUnavailable
+		}
+		return nil
+	}
+	// A policy change invalidates the whole page, even its totals and cursor.
+	if err := checkScope(); err != nil {
 		return MemorySourcePage{}, err
 	}
-	if current.MemoryCollection != scope.MemoryCollection {
-		return MemorySourcePage{}, errMemoryCollectionUnavailable
+	annotationErr := annotateMemoryPage(ctx, d, scope, result.Epoch, page.Items, asOf)
+	if err := checkScope(); err != nil {
+		return MemorySourcePage{}, err
+	}
+	if annotationErr != nil {
+		return MemorySourcePage{}, memorySourceError(annotationErr)
 	}
 	for _, item := range page.Items {
-		if item.CollectionID != current.CollectionID || item.VaultID != current.VaultID || !current.Eligible(item.Path) {
-			return MemorySourcePage{}, errMemoryCollectionUnavailable
+		if err := checkOKFCurrent(ctx, d, scope, item.MemoryObservation); err != nil {
+			return MemorySourcePage{}, memorySourceError(err)
 		}
+	}
+	if err := checkOKFEpoch(d, scope, result.Epoch); err != nil {
+		return MemorySourcePage{}, memorySourceError(err)
 	}
 	return page, nil
 }

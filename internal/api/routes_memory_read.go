@@ -78,11 +78,12 @@ type MemoryPage struct {
 type MemoryReadPage struct {
 	MemoryPage
 
-	SectionStart int    `json:"section_start"`
-	SectionEnd   int    `json:"section_end"`
-	Start        int    `json:"start"`
-	End          int    `json:"end"`
-	DataBase64   string `json:"data_base64"`
+	OKF          *MemoryOKFAnnotation `json:"okf,omitempty"`
+	SectionStart int                  `json:"section_start"`
+	SectionEnd   int                  `json:"section_end"`
+	Start        int                  `json:"start"`
+	End          int                  `json:"end"`
+	DataBase64   string               `json:"data_base64"`
 }
 
 type MemoryHeading struct {
@@ -147,7 +148,7 @@ type memoryReader struct {
 
 // load keeps the entire result private until the complete blob is verified
 // and the same authorized observation has been resolved a second time.
-func (r memoryReader) load(ctx context.Context, q MemorySelection, offset int, parse bool) (MemoryPage, processing.MemoryMarkdown, error) {
+func (r memoryReader) load(ctx context.Context, q MemorySelection, offset int, parse bool, annotation *MemoryOKFAnnotation) (MemoryPage, processing.MemoryMarkdown, error) {
 	select {
 	case <-ctx.Done():
 		return MemoryPage{}, processing.MemoryMarkdown{}, ctx.Err()
@@ -171,6 +172,12 @@ func (r memoryReader) load(ctx context.Context, q MemorySelection, offset int, p
 	var parseErr error
 	if parse {
 		md, parseErr = processing.ParseMemoryMarkdown(ctx, raw)
+	}
+	if annotation != nil && parseErr == nil {
+		*annotation, err = r.readOKF(ctx, obs, raw, q.ContentVersionID != "")
+		if err != nil {
+			return page, processing.MemoryMarkdown{}, err
+		}
 	}
 	current, lexical, err := r.deps.Store.MemoryReadiness(ctx, obs)
 	if err != nil {
@@ -201,7 +208,8 @@ func (p *MemoryPage) finish(end, total int) {
 }
 
 func (r memoryReader) read(ctx context.Context, q MemoryReadRequest) (MemoryReadPage, error) {
-	page, md, err := r.load(ctx, q.MemorySelection, q.Offset, q.Heading != nil || q.HeadingStart != nil)
+	var annotation MemoryOKFAnnotation
+	page, md, err := r.load(ctx, q.MemorySelection, q.Offset, q.Heading != nil || q.HeadingStart != nil, &annotation)
 	if err != nil {
 		return MemoryReadPage{}, err
 	}
@@ -214,12 +222,12 @@ func (r memoryReader) read(ctx context.Context, q MemoryReadRequest) (MemoryRead
 		return MemoryReadPage{}, err
 	}
 	page.finish(window.End-span.Start, span.End-span.Start)
-	return MemoryReadPage{MemoryPage: page, SectionStart: span.Start, SectionEnd: span.End, Start: window.Start, End: window.End,
+	return MemoryReadPage{MemoryPage: page, OKF: &annotation, SectionStart: span.Start, SectionEnd: span.End, Start: window.Start, End: window.End,
 		DataBase64: base64.StdEncoding.EncodeToString(md.Raw[window.Start:window.End])}, nil
 }
 
 func (r memoryReader) outline(ctx context.Context, q MemoryOutlineRequest) (MemoryOutlinePage, error) {
-	page, md, err := r.load(ctx, q.MemorySelection, q.Offset, true)
+	page, md, err := r.load(ctx, q.MemorySelection, q.Offset, true, nil)
 	if err != nil {
 		return MemoryOutlinePage{}, err
 	}

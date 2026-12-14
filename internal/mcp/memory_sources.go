@@ -42,6 +42,7 @@ func memorySourceSchemas(search bool) (schema, schema) {
 	input := schema{memoryCollectionField: uuidSchema(), schemaLimitField: integerSchema(1, 100), schemaCursorField: cursorSchema()}
 	required := []string{memoryCollectionField}
 	fields := schema{
+		"okf":                 memoryOKFAnnotationSchema(),
 		memoryCollectionField: uuidSchema(), "lineage_id": uuidSchema(), schemaVaultIDField: uuidSchema(),
 		schemaPathField: stringSchema(maxPathCharacters), schemaNodeIDField: integerSchema(1, math.MaxInt64),
 		versionField: uuidSchema(), schemaSHA256Field: sha256Schema(), schemaSizeField: integerSchema(0, math.MaxInt64),

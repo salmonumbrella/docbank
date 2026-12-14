@@ -71,6 +71,12 @@ func (s *Store) advanceMemoryEpoch(id, generation string) {
 	}
 }
 
+// MemoryEpoch checks scan authority without enumerating the collection again.
+func (s *Store) MemoryEpoch(scope MemoryScope) (string, error) {
+	epoch, _, err := s.memoryHealthSnapshot(scope)
+	return epoch, err
+}
+
 func (s *Store) memoryHealthSnapshot(scope MemoryScope) (string, time.Time, error) {
 	if scope.Eligible == nil || scope.VaultID != s.VaultID() || validateMemoryCollection(scope.MemoryCollection) != nil {
 		return "", time.Time{}, ErrNotFound

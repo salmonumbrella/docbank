@@ -145,7 +145,7 @@ func validMemorySourcePage(page *api.MemorySourcePage, vault, collection, cursor
 	}
 	seen := make(map[string]bool, len(page.Items))
 	for i, item := range page.Items {
-		if item.VaultID != vault || item.CollectionID != collection ||
+		if !validMemoryOKF(item.OKF) || item.VaultID != vault || item.CollectionID != collection ||
 			!validUUIDv4(item.LineageID) || seen[item.LineageID] || !validUUIDv4(item.ContentVersionID) ||
 			item.NodeID <= 0 || item.Size < 0 || !canonical.IsSHA256Hex(item.SHA256) ||
 			item.ObservedAt.IsZero() || item.ObservedAt.Location() != time.UTC ||

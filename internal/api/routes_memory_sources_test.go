@@ -136,9 +136,11 @@ func TestMemorySourcesDiscovery(t *testing.T) {
 	s.SetMemoryHealth(c, true)
 	page := getMemorySources(t, ts, endpoint)
 	require.Equal(t, 2, page.Total)
+	// This fixture has no processing service. Unavailable annotations keep both rows.
+	missing := &api.MemoryOKFAnnotation{Kind: "unavailable", ProfileState: "unknown", Findings: []string{"coverage.unavailable"}}
 	require.Equal(t, []api.MemorySource{
-		{MemoryObservation: a, Readiness: "ready"},
-		{MemoryObservation: b, Readiness: "pending"},
+		{MemoryObservation: a, Readiness: "ready", OKF: missing},
+		{MemoryObservation: b, Readiness: "pending", OKF: missing},
 	}, page.Items)
 	search := getMemorySources(t, ts, endpoint+"?q=restore&limit=100")
 	require.Equal(t, page.CompleteAsOf, search.CompleteAsOf)

@@ -34933,6 +34933,8 @@ type MemoryHoldPage = api.MemoryHoldPage
 
 type MemoryHoldRequest = store.MemoryHoldRequest
 
+type MemoryOKFAnnotation = api.MemoryOKFAnnotation
+
 type MemoryObservation = store.MemoryObservation
 
 type MemoryOutlinePage = api.MemoryOutlinePage

@@ -50,7 +50,7 @@ func ParseMemoryMarkdown(ctx context.Context, raw []byte) (MemoryMarkdown, error
 		return MemoryMarkdown{}, ErrMemoryInvalid
 	}
 
-	start, end, body, found, unclosed := markdownHeader(raw)
+	start, end, body, found, unclosed := document.MarkdownHeader(raw)
 	m := MemoryMarkdown{Raw: raw, BodyStart: body, Unclosed: unclosed}
 	if found {
 		m.Frontmatter = &MemorySpan{Start: start, End: end}
@@ -107,29 +107,4 @@ func memoryHeadingTitle(h *ast.Heading, source []byte) string {
 		title.Write(bytes.TrimSpace(line.Bytes(source)))
 	}
 	return strings.TrimSpace(title.String())
-}
-
-// markdownHeader locates a delimited YAML payload without interpreting it.
-// An incomplete header remains part of the Markdown body.
-func markdownHeader(raw []byte) (start, end, body int, found, unclosed bool) {
-	if bytes.HasPrefix(raw, []byte("\ufeff")) {
-		body = len("\ufeff")
-	}
-	offset := body
-	for line := range bytes.Lines(raw[body:]) {
-		next := offset + len(line)
-		if content, ok := bytes.CutSuffix(line, []byte("\n")); ok {
-			line = bytes.TrimSuffix(content, []byte("\r"))
-		}
-		if offset == body {
-			if !bytes.Equal(line, []byte("---")) {
-				return 0, 0, body, false, false
-			}
-			start = next
-		} else if bytes.Equal(line, []byte("---")) || bytes.Equal(line, []byte("...")) {
-			return start, offset, next, true, false
-		}
-		offset = next
-	}
-	return 0, 0, body, false, start != 0
 }

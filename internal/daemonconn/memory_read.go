@@ -74,7 +74,7 @@ func (c *Connection) ReadMemory(ctx context.Context, q api.MemoryReadRequest) (a
 		return api.MemoryReadPage{}, err
 	}
 	p := wire.MemoryReadPage
-	if !validMemoryWindow(q, p) {
+	if !validMemoryWindow(q, p) || !validMemoryOKF(p.OKF) {
 		return api.MemoryReadPage{}, invalidMemoryResponse()
 	}
 	return p, nil
