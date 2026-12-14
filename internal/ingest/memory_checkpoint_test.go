@@ -295,8 +295,10 @@ func TestMemoryRetiredPath(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte("A"), 0600))
 	require.NoError(t, w.scan(ctx, root))
 	after, err := w.checkpointOne(ctx, root, "a.md", memoryTestHash("A"))
-	require.ErrorIs(t, err, ErrMemoryRetired)
-	require.Zero(t, after)
+	require.NoError(t, err)
+	require.NotEqual(t, before.NodeID, after.NodeID)
+	require.NotEqual(t, before.LineageID, after.LineageID)
+	require.Equal(t, before.SHA256, after.SHA256)
 	n, err := w.ing.Store.NodeByID(ctx, before.NodeID)
 	require.NoError(t, err)
 	require.Equal(t, before.ContentVersionID, n.CurrentVersionID)
@@ -411,13 +413,15 @@ func TestMemoryCheckpointFinishesPendingInventory(t *testing.T) {
 	_, err := w.checkpointOne(ctx, root, "a.md", memoryTestHash("A"))
 	require.NoError(t, err)
 	require.Empty(t, w.memory.reconcile)
-	_, err = w.checkpointOne(ctx, root, "b.md", memoryTestHash("B"))
+	b, err := w.checkpointOne(ctx, root, "b.md", memoryTestHash("B"))
 	require.NoError(t, err)
 	require.Empty(t, w.memory.quiet)
 	require.True(t, w.memory.next.IsZero())
 	require.Len(t, w.memory.reconcile, 1)
 	<-w.memory.reconcile
 	require.NoError(t, w.scan(ctx, root))
+	_, err = w.ing.Store.ResolveMemoryCurrent(ctx, boundScope(t, w), b.LineageID)
+	require.NoError(t, err)
 	_, err = w.checkpointOne(ctx, root, "b.md", memoryTestHash("B"))
 	require.NoError(t, err)
 	require.Empty(t, w.memory.reconcile, "a point read alone must not trigger a scan")
@@ -434,4 +438,31 @@ func TestMemoryStartupFailureStopsWait(t *testing.T) {
 	require.Equal(t, "stopped", w.CaptureMode())
 	_, err := w.Checkpoint(t.Context(), "a.md", memoryTestHash("A"))
 	require.ErrorIs(t, err, ErrMemoryStopped)
+}
+
+func TestMemoryFailedCheckpointReconciles(t *testing.T) {
+	w, root := newMemoryWatcher(t, map[string]string{"a.md": "A"})
+	ctx := t.Context()
+	a := accepted(t, w, "a.md")
+	_, err := w.checkpointOne(ctx, root, a.Path, memoryTestHash("B"))
+	require.ErrorIs(t, err, ErrMemoryDifferent)
+	require.Len(t, w.memory.reconcile, 1)
+	<-w.memory.reconcile
+	require.NoError(t, w.scan(ctx, root))
+	_, err = w.ing.Store.ResolveMemoryCurrent(ctx, boundScope(t, w), a.LineageID)
+	require.NoError(t, err)
+
+	request := func(expected string) memoryReply {
+		reply := make(chan memoryReply, 1)
+		w.serveMemory(ctx, root, memoryRequest{ctx: ctx, ref: "future.md", expected: expected, reply: reply})
+		return <-reply
+	}
+	require.ErrorIs(t, request(a.SHA256).err, ErrMemoryMissing)
+	require.Len(t, w.memory.reconcile, 1)
+	<-w.memory.reconcile
+	require.NoError(t, w.scan(ctx, root))
+	require.False(t, request("").changed)
+	require.Empty(t, w.memory.reconcile, "an unchanged absence must not churn the inventory")
+	_, err = w.ing.Store.ResolveMemoryCurrent(ctx, boundScope(t, w), a.LineageID)
+	require.NoError(t, err)
 }

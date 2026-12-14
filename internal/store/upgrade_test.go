@@ -566,6 +566,7 @@ func TestOpenRejectsCurrentDatabaseWithMissingExtendedTableColumn(t *testing.T) 
 		{name: "memory_history", column: "sha256"},
 		{name: "memory_receipts", column: "size"},
 		{name: "memory_version_holds", column: "reason"},
+		{name: "memory_retirements", column: "retired_at"},
 	} {
 		for _, test := range v090UpgradeDrivers() {
 			t.Run(table.name+"/"+test.name, func(t *testing.T) {

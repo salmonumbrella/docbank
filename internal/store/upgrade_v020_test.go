@@ -112,7 +112,7 @@ func TestMemoryLegacyRestore50(t *testing.T) {
 
 func requireUnobservedReleasedCursor(t *testing.T, s *Store) {
 	t.Helper()
-	for _, table := range []string{"memory_collections", "memory_sources", "memory_receipts", "memory_history"} {
+	for _, table := range []string{"memory_collections", "memory_sources", "memory_receipts", "memory_history", "memory_retirements"} {
 		var count int
 		require.NoError(t, s.db.QueryRowContext(t.Context(), "SELECT COUNT(*) FROM "+table).Scan(&count))
 		require.Zero(t, count, "a released cursor cannot establish %s", table)

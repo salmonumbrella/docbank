@@ -81,6 +81,7 @@ var readToolDefinitions = []toolDefinition{
 	originalContentTool,
 	originalDownloadTool,
 	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool,
+	memoryCollectionsTool, memoryListTool, memorySearchTool,
 	kataContextTool,
 	exportPlanTool, exportProblemsTool,
 	reportSummaryTool, reportDatesTool,
@@ -669,6 +670,8 @@ func stableDomainError(err error) (string, int) {
 		return "", 0
 	}
 	switch facts.Code {
+	case "memory_unavailable", "memory_unknown", "memory_stale", "memory_unsupported":
+		return facts.Code, 0
 	case "kata_incompatible", "kata_unconfigured", "invalid_kata_evidence", "kata_idempotency_conflict", "kata_evidence_changed", "kata_evidence_unavailable",
 		"kata_evidence_unsupported", "kata_evidence_limit", "kata_timeout", "kata_request_failed", "kata_unauthorized", "kata_forbidden", "kata_issue_unavailable",
 		"kata_token_invalid", "kata_evidence_integrity", "kata_idempotency_deleted":
@@ -731,6 +734,14 @@ func domainErrorMessage(code string) string {
 		return message
 	}
 	switch code {
+	case "memory_unavailable":
+		return "Memory collection unavailable. Check list_memory_collections for accessible IDs."
+	case "memory_unknown":
+		return "Memory scan health is unknown. Retry after a complete healthy scan."
+	case "memory_stale":
+		return "The Memory cursor is stale. Restart from the first page."
+	case "memory_unsupported":
+		return "The daemon does not support Memory discovery."
 	case "redaction_busy":
 		return "Another full PDF check is running in this MCP process; retry when it finishes."
 	case "redaction_review_changed":

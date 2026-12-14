@@ -199,7 +199,7 @@ var currentSchemaTables = [...]string{
 	"document_people_generations", "document_people_heads", "document_people_builds",
 	"document_people",
 	"node_supersessions", "node_effective_windows",
-	"memory_collections", "memory_sources", "memory_history", "memory_receipts", "memory_version_holds",
+	"memory_collections", "memory_sources", "memory_history", "memory_receipts", "memory_version_holds", "memory_retirements",
 }
 
 // ReleasedSchemaUpgradeStatus describes whether a SQLite database file needs a

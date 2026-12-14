@@ -72,9 +72,11 @@ func checkMemoryExactVersion(t *testing.T, s *Store) {
 		require.Equal(t, node.Revision, retried.Revision)
 		require.Equal(t, accepted, replay)
 	}
-	_, err = s.RebindMemorySource(ctx, "notes", path, "renamed.md", start.ID, capture)
+	beforeMove, err := s.MemoryObservation(ctx, capture.CollectionID, path)
 	require.NoError(t, err)
-	_, err = s.RebindMemorySource(ctx, "notes", path, "renamed.md", start.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), beforeMove, "renamed.md")
+	require.NoError(t, err)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), beforeMove, "renamed.md")
 	require.NoError(t, err)
 	require.NoError(t, s.withReadTx(ctx, func(tx *sql.Tx) error {
 		var lookupErr error
@@ -127,9 +129,9 @@ func checkMemoryAutomaticHistory(t *testing.T, s *Store) {
 	require.ErrorIs(t, err, ErrMemoryBinding)
 	wrong := capture
 	wrong.IdentityDigest = fakeHash("f1")
-	_, err = s.RebindMemorySource(ctx, "notes", "a.md", "moved.md", n.ID, wrong)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, wrong), second, "moved.md")
 	require.ErrorIs(t, err, ErrMemoryBinding)
-	_, err = s.RebindMemorySource(ctx, "notes", "a.md", "moved.md", n.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), second, "moved.md")
 	require.NoError(t, err)
 	moved, err := s.MemoryObservation(ctx, capture.CollectionID, "moved.md")
 	require.NoError(t, err)
@@ -172,14 +174,14 @@ func checkMemoryAutomaticHistory(t *testing.T, s *Store) {
 	// Portable metadata has no local root witness, even with the correct generation.
 	empty := WatchPresenceScan{ListedDirs: []string{""}}
 	require.ErrorIs(t, reopened.ReconcileWatchSourcePresence(ctx, "notes", empty, capture.ObservedAt), ErrMemoryBinding)
-	require.ErrorIs(t, reopened.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, empty, capture.ObservedAt), ErrMemoryBinding)
+	require.ErrorIs(t, reopened.ReconcileMemoryPresence(ctx, captureScope(reopened, capture), empty, []MemoryObservation{moved}, capture.ObservedAt), ErrMemoryBinding)
 	var retiredCount int
 	require.NoError(t, reopened.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM watch_source_absences").Scan(&retiredCount))
 	require.Zero(t, retiredCount)
 	blocked, err := syncMemoryObservation(t, reopened, "notes", moved.Path, moved.SHA256, moved.Size, "text/plain", capture)
 	require.ErrorIs(t, err, ErrMemoryBinding)
 	require.Zero(t, blocked)
-	_, err = reopened.RebindMemorySource(ctx, "notes", moved.Path, "elsewhere.md", n.ID, capture)
+	_, err = reopened.RebindMemorySource(ctx, captureScope(reopened, capture), moved, "elsewhere.md")
 	require.ErrorIs(t, err, ErrMemoryBinding)
 	checkMemoryHistoryWithoutCursor(t, reopened, first)
 	require.NoError(t, reopened.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memory_history").Scan(&count))
@@ -258,8 +260,8 @@ func TestMemoryCaptureConfirmedAbsence(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db")
 	s, err := Open(ctx, path)
 	require.NoError(t, err)
-	_, capture, n, first := memoryCaptureFixture(t, s, true)
-	require.NoError(t, s.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, WatchPresenceScan{ListedDirs: []string{""}}, capture.ObservedAt))
+	_, capture, _, first := memoryCaptureFixture(t, s, true)
+	require.NoError(t, s.ReconcileMemoryPresence(ctx, captureScope(s, capture), WatchPresenceScan{ListedDirs: []string{""}}, []MemoryObservation{first}, capture.ObservedAt))
 	require.NoError(t, s.Close())
 	s, err = Open(ctx, path)
 	require.NoError(t, err)
@@ -269,12 +271,12 @@ func TestMemoryCaptureConfirmedAbsence(t *testing.T) {
 	changed, err := s.WatchSourcePresenceChanged(ctx, "notes", scan)
 	require.NoError(t, err)
 	require.False(t, changed)
-	require.NoError(t, s.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, scan, capture.ObservedAt))
+	require.NoError(t, s.ReconcileMemoryPresence(ctx, captureScope(s, capture), scan, nil, capture.ObservedAt))
 	got, err := syncMemoryObservation(t, s, "notes", "a.md", first.SHA256, first.Size, "text/plain", capture)
-	require.ErrorIs(t, err, ErrMemoryRetired)
+	require.ErrorIs(t, err, ErrNotFound)
 	require.Zero(t, got)
-	_, err = s.RebindMemorySource(ctx, "notes", "a.md", "new.md", n.ID, capture)
-	require.ErrorIs(t, err, ErrMemoryRetired)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "new.md")
+	require.ErrorIs(t, err, ErrNotFound)
 }
 
 func TestMemoryRollback(t *testing.T) {
@@ -317,7 +319,7 @@ func TestMemoryCaptureAuthority(t *testing.T) {
 		_, obs, err := s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "b.md", first.SHA256, 5, "text/plain", "b.md", "", nil, invalid)
 		require.ErrorIs(t, err, ErrMemoryBinding)
 		require.Zero(t, obs)
-		_, err = s.RebindMemorySource(ctx, "notes", first.Path, "b.md", n.ID, invalid)
+		_, err = s.RebindMemorySource(ctx, captureScope(s, invalid), first, "b.md")
 		require.ErrorIs(t, err, ErrMemoryBinding)
 	}
 	other := capture
@@ -339,7 +341,7 @@ func TestMemoryCaptureAuthority(t *testing.T) {
 	got, err = syncMemoryObservation(t, s, "notes", "a.md", first.SHA256, 5, "text/plain", capture)
 	require.ErrorIs(t, err, ErrMemoryTrashed)
 	require.NotErrorIs(t, err, ErrNotFound)
-	_, err = s.RebindMemorySource(ctx, "notes", first.Path, "other.md", n.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "other.md")
 	require.ErrorIs(t, err, ErrMemoryTrashed)
 	require.Zero(t, got)
 	_, got, err = s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "other.md", first.SHA256, 5, "text/plain", "a.md", "", nil, capture)
@@ -353,7 +355,7 @@ func TestMemoryCaptureAuditSuspension(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	s := newTestStore(t)
-	run, capture, n, first := memoryCaptureFixture(t, s, false)
+	run, capture, _, first := memoryCaptureFixture(t, s, false)
 	plan, err := s.PreviewInitialAudit(ctx, s.RootID(), "cli", nil)
 	require.NoError(t, err)
 	_, err = s.EnableInitialAudit(ctx, plan)
@@ -365,7 +367,7 @@ func TestMemoryCaptureAuditSuspension(t *testing.T) {
 	_, got, err = s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "b.md", first.SHA256, 5, "text/plain", "b.md", "", nil, capture)
 	require.ErrorIs(t, err, ErrAuditMutationUnsupported)
 	require.Zero(t, got)
-	_, err = s.RebindMemorySource(ctx, "notes", "a.md", "b.md", n.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "b.md")
 	require.ErrorIs(t, err, ErrAuditMutationUnsupported)
 	var count int
 	require.NoError(t, s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM memory_receipts").Scan(&count))

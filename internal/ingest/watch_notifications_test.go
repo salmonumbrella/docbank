@@ -940,6 +940,8 @@ func TestMemoryNotificationBudget(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, memoryTestHash("A"), got.SHA256)
 				synctest.Wait() // Finish the inventory queued by the last startup checkpoint.
+				_, err = w.ing.Store.ResolveMemoryCurrent(ctx, boundScope(t, w), got.LineageID)
+				require.NoError(t, err)
 				require.NoError(t, os.WriteFile(filepath.Join(root.path, "b.md"), []byte("B"), 0600))
 				time.Sleep(15 * time.Minute)
 				synctest.Wait()

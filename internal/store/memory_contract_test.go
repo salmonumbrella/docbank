@@ -61,7 +61,7 @@ func checkMemoryReceiptRollback(t *testing.T, s *Store) {
 }
 
 // Cleanup can drop a disabled ordinary watch's mark. A disabled Memory
-// collection must still refuse a reappearing file at a retired path.
+// collection must never reattach a reappearing file to the retired node.
 func checkMemoryDisabledAbsence(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := t.Context()
@@ -72,7 +72,7 @@ func checkMemoryDisabledAbsence(t *testing.T, s *Store) {
 	require.NoError(t, err)
 	absent := WatchPresenceScan{ListedDirs: []string{""}}
 	require.NoError(t, s.ReconcileWatchSourcePresence(ctx, "ordinary", absent, first.ObservedAt))
-	require.NoError(t, s.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, absent, first.ObservedAt))
+	require.NoError(t, s.ReconcileMemoryPresence(ctx, captureScope(s, capture), absent, []MemoryObservation{first}, first.ObservedAt))
 	require.NoError(t, s.DeleteWatchSourceAbsencesExcept(ctx, nil))
 	changed, err := s.WatchSourcePresenceChanged(ctx, "ordinary", absent)
 	require.NoError(t, err)
@@ -82,12 +82,12 @@ func checkMemoryDisabledAbsence(t *testing.T, s *Store) {
 	require.False(t, changed)
 	present := WatchPresenceScan{ListedDirs: []string{""}, ListedEntries: []string{first.Path}, RegularFiles: []string{first.Path}}
 	capture.ObservedAt = capture.ObservedAt.Add(time.Minute)
-	require.NoError(t, s.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, present, capture.ObservedAt))
+	require.NoError(t, s.ReconcileMemoryPresence(ctx, captureScope(s, capture), present, nil, capture.ObservedAt))
 	got, err := syncMemoryObservation(t, s, "notes", first.Path, fakeHash("b2"), 6, "text/plain", capture)
-	require.ErrorIs(t, err, ErrMemoryRetired)
+	require.ErrorIs(t, err, ErrNotFound)
 	require.Zero(t, got)
-	_, err = s.RebindMemorySource(ctx, "notes", first.Path, "new.md", n.ID, capture)
-	require.ErrorIs(t, err, ErrMemoryRetired)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "new.md")
+	require.ErrorIs(t, err, ErrNotFound)
 	require.Equal(t, first.ContentVersionID, requireNodeByID(t, s, n.ID).CurrentVersionID)
 	requireMemoryContractReceipt(t, s, first)
 }
@@ -188,7 +188,7 @@ func checkMemoryCollectionAuthority(t *testing.T, s *Store) {
 	require.ErrorIs(t, err, ErrNotFound)
 	require.Equal(t, first.ContentVersionID, requireNodeByID(t, s, n.ID).CurrentVersionID)
 
-	_, err = s.RebindMemorySource(ctx, "notes", first.Path, "other.md", n.ID, foreign)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, foreign), first, "other.md")
 	require.ErrorIs(t, err, ErrMemoryBinding)
 	_, err = s.RebindWatchedSource(ctx, "notes", first.Path, "other.md", n.ID)
 	require.ErrorIs(t, err, ErrMemoryBinding)
@@ -197,7 +197,7 @@ func checkMemoryCollectionAuthority(t *testing.T, s *Store) {
 	got, err = syncMemoryObservation(t, s, "notes", first.Path, first.SHA256, first.Size, "text/plain", capture)
 	require.ErrorIs(t, err, ErrMemoryTrashed)
 	require.Zero(t, got)
-	_, err = s.RebindMemorySource(ctx, "notes", first.Path, "other.md", n.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "other.md")
 	require.ErrorIs(t, err, ErrMemoryTrashed)
 	requireMemoryContractReceipt(t, s, first)
 }
@@ -205,7 +205,7 @@ func checkMemoryCollectionAuthority(t *testing.T, s *Store) {
 func checkMemoryAuditBoundary(t *testing.T, s *Store) {
 	t.Helper()
 	ctx := t.Context()
-	run, capture, n, first := memoryCaptureFixture(t, s, false)
+	run, capture, _, first := memoryCaptureFixture(t, s, false)
 	plan, err := s.PreviewInitialAudit(ctx, s.RootID(), "cli", nil)
 	require.NoError(t, err)
 	_, err = s.EnableInitialAudit(ctx, plan)
@@ -220,7 +220,7 @@ func checkMemoryAuditBoundary(t *testing.T, s *Store) {
 	_, got, err := s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "b.md", first.SHA256, first.Size, "text/plain", "b.md", "", nil, capture)
 	require.ErrorIs(t, err, ErrAuditMutationUnsupported)
 	require.Zero(t, got)
-	_, err = s.RebindMemorySource(ctx, "notes", first.Path, "b.md", n.ID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "b.md")
 	require.ErrorIs(t, err, ErrAuditMutationUnsupported)
 	err = s.BindMemoryCollection(ctx, MemoryCollection{CollectionID: "a82c8789-ff80-442a-a86c-11ffa2812f42", VaultID: s.VaultID(), WatchName: "second", Generation: fakeHash("e1")})
 	require.ErrorIs(t, err, ErrAuditMutationUnsupported)

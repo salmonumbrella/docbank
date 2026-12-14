@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"go.kenn.io/docbank/internal/canonical"
 	"go.kenn.io/docbank/internal/jobs"
@@ -184,7 +187,7 @@ func (w *Watcher) memoryCapture(state watchFileState, checkpoint bool) (store.Me
 	return store.MemoryCapture{CollectionID: collection, Generation: generation, IdentityDigest: identity, ObservedAt: w.now().UTC(), Checkpoint: checkpoint}, nil
 }
 
-func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expected string) (store.MemoryObservation, error) {
+func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expected string) (_ store.MemoryObservation, retErr error) {
 	var zero store.MemoryObservation
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -192,6 +195,11 @@ func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expec
 	if !canonical.IsSHA256Hex(expected) || w.MemoryCollectionID() == "" || !w.MemoryEligible(ref, false) {
 		return zero, ErrMemoryInaccessible
 	}
+	defer func() {
+		if retErr != nil {
+			w.memoryPointFailed()
+		}
+	}()
 	if err := w.checkpointRoot(ctx, root); err != nil {
 		return zero, err
 	}
@@ -326,6 +334,7 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			_, capture.Discontinuous = w.memory.gaps[ref]
 			result, receipt, err = w.recordMemory(ctx, ref, content, capture)
 			return err
 		})
@@ -341,18 +350,20 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 		return store.MemoryObservation{}, err
 	}
 	delete(w.memory.missing, ref)
+	delete(w.memory.gaps, ref)
 	delete(w.memory.mismatch, ref)
 	_, pending := w.memory.quiet[ref]
 	delete(w.memory.quiet, ref)
 	if len(w.memory.quiet) == 0 {
 		w.memory.next = time.Time{}
 		if pending && checkpoint {
-			// The last settling file just lost its timer. Request a
-			// coalesced inventory pass outside the point read.
+			// The last settling file just lost its timer. Queue the same
+			// inventory retry as timer expiry, outside the point read.
 			w.memory.requestScan()
 		}
 	}
 	w.finishWatchImport(ctx, ref, state, watchObservation{fingerprint: state.fingerprint, stableSince: receipt.ObservedAt, digest: receipt.SHA256}, result)
+	w.observations[ref].accepted.lineageID = receipt.LineageID
 	return receipt, nil
 }
 
@@ -395,6 +406,26 @@ func (w *Watcher) recordMemory(ctx context.Context, ref string, c localFileConte
 	if err != nil {
 		return WatchResult{}, store.MemoryObservation{}, err
 	}
-	n, obs, err = s.IngestMemoryFileExactTagged(ctx, run, parent.ID, path.Base(ref), c.hash, c.size, c.mimeType, ref, c.mtime, w.config.Tags, capture, c.physical)
+	ingest := func(parentID int64) (store.Node, store.MemoryObservation, error) {
+		return s.IngestMemoryFileExactTagged(ctx, run, parentID, path.Base(ref), c.hash, c.size, c.mimeType, ref, c.mtime, w.config.Tags, capture, c.physical)
+	}
+	n, obs, err = ingest(parent.ID)
+	if errors.Is(err, store.ErrExists) {
+		// The old archive leaf still belongs to its document after a
+		// retirement or rename. Never deduplicate by bytes or overwrite it.
+		reuse, mkErr := s.MkdirAll(ctx, path.Join(w.config.Destination, ".memory-reuse"))
+		if mkErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, mkErr
+		}
+		id, idErr := uuid.NewRandom()
+		if idErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, fmt.Errorf("choosing a Memory archive destination: %w", idErr)
+		}
+		dir, mkErr := s.Mkdir(ctx, reuse.ID, id.String())
+		if mkErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, mkErr
+		}
+		n, obs, err = ingest(dir.ID)
+	}
 	return WatchResult{Node: n, Outcome: WatchAdded}, obs, err
 }

@@ -572,9 +572,11 @@ revisions may contain identical bytes.
 
 If a scan confirms a file is absent, Docbank retires its path. A single
 scan can do this when at most half the tracked paths disappear. A larger
-loss requires a second scan. A recreated file at the same path returns
-`source_retired` even if the bytes match. Save it at a new, eligible path
-and checkpoint that path to start a separate history.
+loss requires a second scan. After retirement, a file recreated at
+that path starts a separate history even if the bytes match. Use the
+original receipt to identify the previous version. See
+[searching a collection](search.md#search-one-memory-collection) for
+details about scan health and indexing delays.
 
 A receipt confirms the bytes the daemon saw. If a changed file matches
 the current archive version, the receipt can name that version even if

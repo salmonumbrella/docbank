@@ -51,7 +51,9 @@ type memoryRunner struct {
 
 	// Everything below belongs to the same goroutine as w.observations.
 	beforeOpen func(string)
-	missing    map[string]struct{}
+	missing    map[string]store.MemoryObservation
+	gaps       map[string]struct{}
+	readFailed bool
 	protected  map[string]struct{}
 	entries    int
 	yieldEvery int
@@ -64,10 +66,11 @@ type memoryRunner struct {
 
 func newMemoryRunner() *memoryRunner {
 	return &memoryRunner{
-		requests:   make(chan memoryRequest, 8),
 		yieldEvery: 64,
+		requests:   make(chan memoryRequest, 8),
 		reconcile:  make(chan struct{}, 1),
 		quiet:      make(map[string]time.Time),
+		gaps:       make(map[string]struct{}),
 		mismatch:   make(map[string]watchFingerprint),
 	}
 }
@@ -196,6 +199,12 @@ func (w *Watcher) serveMemory(ctx context.Context, root *watchRoot, req memoryRe
 		changed := true
 		if known {
 			current, err := w.memoryObserve(work, root, req.ref)
+			// A poll that confirms the same absence adds no new evidence.
+			// Withdrawing a fresh inventory here would block unrelated
+			// readers for the entire wait on a future file.
+			if err != nil && (prior.info != nil || !errors.Is(err, ErrMemoryMissing)) {
+				w.memoryPointFailed()
+			}
 			if prior.info == nil {
 				changed = !errors.Is(err, ErrMemoryMissing)
 			} else {
@@ -217,13 +226,6 @@ func (w *Watcher) serveMemory(ctx context.Context, root *watchRoot, req memoryRe
 		// Only a complete inventory can settle an apparent rename. Coalesce
 		// these like filesystem hints, never enter a scan recursively.
 		m.requestScan()
-	}
-}
-
-func (m *memoryRunner) requestScan() {
-	select {
-	case m.reconcile <- struct{}{}:
-	default:
 	}
 }
 

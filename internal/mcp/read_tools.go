@@ -49,6 +49,10 @@ func executeReadTool(
 	var links []*sdkmcp.ResourceLink
 	var err error
 	switch name {
+	case memoryCollectionsTool.name:
+		output, err = listMemoryCollections(ctx, lease, raw)
+	case memoryListTool.name, memorySearchTool.name:
+		output, err = readMemorySources(ctx, lease, raw, name == memorySearchTool.name)
 	case answerCardsTool.name:
 		output, err = matchAnswerCards(ctx, lease, raw)
 	case hostedVaultsTool.name:

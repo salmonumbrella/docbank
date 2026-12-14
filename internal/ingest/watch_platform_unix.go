@@ -24,6 +24,7 @@ func watchMetadataForFile(_ *os.File, info fs.FileInfo) (watchMount, watchFileId
 	mount := watchMount(device)
 	identity := watchFileIdentity{object: watchObjectKey{mount: mount, file: stat.Ino}}
 	identity.birth = unixWatchBirth(stat)
+	identity.nonUnique = info.Mode().IsRegular() && stat.Nlink != 1
 	return mount, identity, nil
 }
 func watchMountForFile(file *os.File) (watchMount, error) {

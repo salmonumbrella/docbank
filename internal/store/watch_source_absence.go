@@ -9,11 +9,12 @@ import (
 )
 
 // Push-owned documents remain applicable even if an old watch cursor is marked.
-const sourcePresentSQL = `NOT EXISTS (
+const sourcePresentSQL = `(EXISTS (SELECT 1 FROM push_sources ps WHERE ps.node_id=n.id)
+ OR (NOT EXISTS (
  SELECT 1 FROM watch_sources ws JOIN watch_source_absences a
  ON a.watch_name=ws.watch_name AND a.source_ref=ws.source_ref
- WHERE ws.node_id=n.id
- AND NOT EXISTS (SELECT 1 FROM push_sources ps WHERE ps.node_id=n.id))`
+ WHERE ws.node_id=n.id)
+ AND NOT EXISTS (SELECT 1 FROM memory_retirements r WHERE r.node_id=n.id AND r.reason='missing')))`
 
 // WatchPresenceScan contains evidence from one complete daemon-watch inventory.
 // ListedDirs uses the empty string for the watch root. A source is gone when
@@ -111,21 +112,8 @@ func (s *Store) WatchSourcePresenceChanged(ctx context.Context, watchName string
 // ReconcileWatchSourcePresence records first-observed absence without changing
 // archived documents or metadata. Callers must supply a complete inventory.
 func (s *Store) ReconcileWatchSourcePresence(ctx context.Context, watchName string, scan WatchPresenceScan, now time.Time) error {
-	return s.reconcileSourcePresence(ctx, watchName, "", "", scan, now)
-}
-
-// ReconcileMemoryPresence rejects a scan from a replaced or detached root.
-// Check its generation in the transaction that publishes the absence marks.
-func (s *Store) ReconcileMemoryPresence(ctx context.Context, watchName, collectionID, generation string, scan WatchPresenceScan, now time.Time) error {
-	if collectionID == "" || generation == "" {
-		return ErrMemoryBinding
-	}
-	return s.reconcileSourcePresence(ctx, watchName, collectionID, generation, scan, now)
-}
-
-func (s *Store) reconcileSourcePresence(ctx context.Context, watchName, collectionID, generation string, scan WatchPresenceScan, now time.Time) error {
 	return s.withStorageTx(ctx, func(tx *sql.Tx) error {
-		if err := s.checkMemoryGenerationTx(ctx, tx, watchName, collectionID, generation); err != nil {
+		if err := s.checkMemoryGenerationTx(ctx, tx, watchName, "", ""); err != nil {
 			return err
 		}
 		cleared, recorded, err := watchPresenceChanges(ctx, tx, watchName, scan, s.postgresSchema != "")

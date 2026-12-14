@@ -26,6 +26,8 @@ var schemaSQL string
 
 // Store is the single access path to the docbank database.
 type Store struct {
+	memoryHealthMu           sync.Mutex
+	memoryHealth             map[string]memoryScanHealth
 	db                       *sql.DB
 	writeDB                  *sql.DB
 	writeRevision            atomic.Uint64
@@ -80,7 +82,8 @@ type Store struct {
 // by this binary. It is intentionally independent of metadata JSONL's logical
 // format version: physical schema changes can rebuild through the same logical
 // format without changing that portable contract.
-const currentStorageSchemaVersion = 52
+const currentStorageSchemaVersion = 53
+const memoryRetirementsStorageSchemaVersion = 53
 const memoryStorageSchemaVersion = 51
 const memoryHoldsStorageSchemaVersion = 52
 const auditEventSequenceStorageSchemaVersion = 46

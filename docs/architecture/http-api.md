@@ -211,6 +211,8 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `POST /gc` `{run}` · `POST /verify` | reclaim unreachable blobs / validate metadata and re-hash all blobs | Implemented |
 | `GET /storage` · `POST /storage/pack` · `POST /storage/repack` | inspect usage / pack loose blobs / compact sparse packs | Implemented |
 | `GET /jobs` | inspect daemon-owned background tasks and terminal failures; a `running` job with `busy: false` is waiting for work or its next run, and clients show it as idle | Implemented |
+| `GET /memory/collections` | list accessible vault and collection IDs | Implemented |
+| `GET /memory/collections/{collection_id}/sources` | list or search observed Markdown sources within one collection | Implemented |
 | `GET /memory/watches/{name}/preview` | preview local Markdown paths without importing them (loopback only) | Implemented |
 | `POST /memory/watches/{name}/wait` | check one expected Markdown digest and record an exact accepted version | Implemented |
 | `GET /watches` | inspect effective watched-inbox configuration and runner state | Implemented |
@@ -1760,6 +1762,19 @@ names a
 It can import a file. Check `outcome` even on HTTP 200. Only `accepted`
 authorizes using the returned observation as evidence. See the
 [writer workflow](../usage/importing.md#checkpoint-an-exact-markdown-save).
+
+Use a `collection_id` from `GET /memory/collections` to request
+`GET /memory/collections/{collection_id}/sources`. Omit `q` to list sources
+or supply a nonblank query of up to 8,192 characters to search indexed
+text. See [Memory search](../usage/search.md#search-one-memory-collection)
+for observation times and indexing states. The page contains `items`,
+`total`, `complete_as_of`, `capture_mode` and an optional `next`. Pass
+`next` as `cursor` with the same collection, query and `limit` (1–100,
+default 20). Repeated parameters and invalid or misapplied cursors
+return HTTP 422. Restart on HTTP 409 (`memory_stale`). HTTP 503
+(`memory_unknown`) means the scan cannot establish current membership.
+Unknown and inaccessible collections both return HTTP 404
+(`memory_unavailable`).
 
 The master API key identifies one vault operator. On an active Memory
 watch, `POST /memory/collections/{collection_id}/holds` takes the exact

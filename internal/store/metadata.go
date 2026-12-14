@@ -614,6 +614,11 @@ func exportMetadataSnapshotWithVaultIdentity(
 			return err
 		}
 	}
+	if layout.schemaVersion >= memoryRetirementsStorageSchemaVersion {
+		if err := memoryRetirementMetadata.export(ctx, tx, write); err != nil {
+			return err
+		}
+	}
 	if layout.schemaVersion >= memoryHoldsStorageSchemaVersion {
 		if err := memoryHoldMetadata.export(ctx, tx, write); err != nil {
 			return err
@@ -1720,7 +1725,7 @@ func validateMetadataStateWithVaultIdentity(
 			return err
 		}
 	}
-	if err := validateWatchSourceRelations(ctx, tx); err != nil {
+	if err := validateWatchSourceRelations(ctx, tx, layout.schemaVersion >= memoryRetirementsStorageSchemaVersion); err != nil {
 		return err
 	}
 	if layout.schemaVersion >= memoryStorageSchemaVersion {
@@ -2050,7 +2055,7 @@ type watchSourceKey struct {
 	sourceRef string
 }
 
-func validateWatchSourceRelations(ctx context.Context, tx metadataQuerier) error {
+func validateWatchSourceRelations(ctx context.Context, tx metadataQuerier, hasRetirements bool) error {
 	nodeKinds, err := loadMetadataNodeKinds(ctx, tx)
 	if err != nil {
 		return err
@@ -2087,6 +2092,13 @@ func validateWatchSourceRelations(ctx context.Context, tx metadataQuerier) error
 	}
 	if err := rows.Err(); err != nil {
 		return err
+	}
+	// A reused path may occur on many retired nodes. Match owners by node,
+	// independently of the original spelling or the current watch cursor.
+	if hasRetirements {
+		if err := validateMemoryRetirements(ctx, tx, originals); err != nil {
+			return err
+		}
 	}
 	if len(cursors) != len(originals) {
 		return errors.New("watched source cursors do not match provenance")

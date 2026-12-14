@@ -72,7 +72,8 @@ func (m *memoryRunner) rotateRehash(order []string) {
 
 func (w *Watcher) processMemory(ctx context.Context, root *watchRoot, ref string, state watchFileState, hints watchScanHints) error {
 	prior, exists := w.observations[ref]
-	changed := !exists || prior.settlingInterrupted || !prior.fingerprint.matches(state.fingerprint)
+	changed := !exists || prior.settlingInterrupted || !prior.fingerprint.matches(state.fingerprint) ||
+		(prior.processed && prior.accepted != nil && prior.accepted.identity != state.identity)
 	dirty := hints.matches(ref)
 	if dirty || changed {
 		delete(w.memory.mismatch, ref)
@@ -86,14 +87,17 @@ func (w *Watcher) processMemory(ctx context.Context, root *watchRoot, ref string
 		digest, err := w.memoryDigest(ctx, root, ref, state)
 		if err != nil {
 			if errors.Is(err, ErrMemoryMissing) || errors.Is(err, ErrMemoryInaccessible) || errors.Is(err, ErrSourceChanged) || transientWatchObservationError(err) {
+				w.memoryReadFailed()
 				w.deferMemory(ref, state, "", w.now())
 				return nil
 			}
 			return err
 		}
-		// A late hint for accepted bytes still requires a digest, but
-		// does not have to restart the quiet interval.
-		if !changed && prior.processed && digest == prior.digest && (!dirty || prior.accepted != nil) {
+		// A delayed hint still requires a digest. An identical accepted
+		// file needs no second quiet period. Preserve retries for rejected
+		// bindings and for paths whose identity became uncertain.
+		_, gap := w.memory.gaps[ref]
+		if !changed && prior.processed && digest == prior.digest && (!dirty || prior.accepted != nil && !gap) {
 			return nil
 		}
 		w.deferMemory(ref, state, digest, w.now())
@@ -109,12 +113,17 @@ func (w *Watcher) processMemory(ctx context.Context, root *watchRoot, ref string
 		return nil
 	case errors.Is(err, ErrMemoryMissing), errors.Is(err, ErrMemoryInaccessible), onlyUnavailableTags(err),
 		errors.Is(err, ErrSourceChanged), errors.Is(err, ErrRetryLater), transientWatchObservationError(err):
+		w.memoryReadFailed()
 		w.deferMemory(ref, state, "", w.now())
 		return nil
 	case errors.Is(err, store.ErrMemoryRetired), errors.Is(err, store.ErrMemoryDiverged), errors.Is(err, store.ErrMemoryTrashed),
 		errors.Is(err, ErrMemoryUnavailable), errors.Is(err, store.ErrMemoryUnavailable), errors.Is(err, ErrMemoryRetired):
-		// No repair by automatic overwrite. Leave the runner available to
-		// report an explicit unavailable/retired outcome for this path.
+		// This file settled, but the archive rejected it. Do not start a
+		// new quiet interval on every full scan or use it as move proof.
+		// Current reads independently exclude the stale archive binding.
+		prior.processed = true
+		prior.accepted = nil
+		w.observations[ref] = prior
 		w.logger.Warn("Memory automatic capture unavailable", "watch", w.config.Name, "source", ref)
 		return nil
 	default:
@@ -147,6 +156,7 @@ func (w *Watcher) retryMemory(ctx context.Context, root *watchRoot) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			w.memoryReadFailed()
 			w.interruptSettling(ref)
 			if errors.Is(err, ErrMemoryMissing) {
 				delete(m.quiet, ref)

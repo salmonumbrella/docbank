@@ -263,6 +263,7 @@ func (w *Watcher) ActivateMemory(ctx context.Context) (retErr error) {
 	if w.MemoryCollectionID() == "" {
 		return store.ErrMemoryBinding
 	}
+	w.invalidateMemory()
 	defer func() {
 		if retErr != nil {
 			w.memory.setMode("suspended")
@@ -285,6 +286,11 @@ func (w *Watcher) ActivateMemory(ctx context.Context) (retErr error) {
 	return w.mutate(ctx, func() error {
 		if err := e.recheck(ctx, root); err != nil {
 			return err
+		}
+		if e.narrow || e.reattach {
+			prior := e.collection
+			prior.Generation = e.policy.PreviousGeneration
+			w.ing.Store.SetMemoryHealth(prior, false)
 		}
 		switch {
 		case e.narrow:

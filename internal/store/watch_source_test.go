@@ -193,7 +193,7 @@ func TestWatchProvenanceOneOwnerCannotHaveConflictingOriginalPaths(t *testing.T)
 			fact.Identity, fact.NodeID, fact.IngestID, fact.OriginalPath)
 		return err
 	}))
-	err = validateWatchSourceRelations(ctx, s.db)
+	err = validateWatchSourceRelations(ctx, s.db, true)
 	require.ErrorContains(t, err, "conflicting original paths")
 }
 
