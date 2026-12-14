@@ -2443,8 +2443,15 @@ registered acquisition policy reports the capability as unavailable.
 ## docbank watch
 
 ```
+docbank watch preview <name> [--json]
+docbank watch wait <name> <relative-path> --sha256 <digest> [--timeout 30s] [--json]
 docbank watch list [--json]
 ```
+
+Use `preview` locally before activating a Memory watch. For `wait`, supply
+the expected lowercase SHA-256 of the original Markdown bytes. A zero
+timeout requests one attempt. Save the receipt only on acceptance and
+check readiness separately. See [exact Markdown saves](usage/importing.md#checkpoint-an-exact-markdown-save).
 
 List the daemon's effective watched-inbox configuration in stable name order:
 the machine-local source, virtual-tree destination, complete settle window,

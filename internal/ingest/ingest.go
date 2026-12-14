@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -1168,8 +1169,16 @@ func (ing *Ingester) prepareLocalFileWith(
 			sourcePath, ErrSourceChanged)
 	}
 
+	// A growing watched source must never turn a single observation into an
+	// unbounded copy. Reset the allowance on each rewind, including dedup.
+	bounded := func() io.Reader {
+		if expected != nil && info.Size() < math.MaxInt64 {
+			return io.LimitReader(f, info.Size()+1)
+		}
+		return f
+	}
 	head := make([]byte, 512)
-	n, err := io.ReadFull(f, head)
+	n, err := io.ReadFull(bounded(), head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
 		if hint := placeholderReadHint(err); hint != "" {
 			return result, fmt.Errorf("reading %s: %w (%s)", sourcePath, err, hint)
@@ -1184,13 +1193,10 @@ func (ing *Ingester) prepareLocalFileWith(
 	// Blob first: the node row must never commit before its bytes are durable.
 	// Failures preserve authority-free bytes for exclusively serialized GC;
 	// packed duplicates may be removed once catalog authority is known.
-	var content io.Reader = f
-	if progress != nil {
-		content = progressReader{Reader: f, ctx: ctx, tracker: progress}
-	}
+	var content io.Reader = progressReader{Reader: bounded(), ctx: ctx, tracker: progress}
 	if exists, lookupErr := ing.Store.HasContentSize(ctx, info.Size()); lookupErr == nil && exists {
 		digest := blob.NewContentDigest()
-		reader := progressReader{Reader: f, ctx: ctx, tracker: progress}
+		reader := progressReader{Reader: bounded(), ctx: ctx, tracker: progress}
 		size, hashErr := io.Copy(digest, reader)
 		if hashErr != nil {
 			return result, fmt.Errorf("reading %s: %w", sourcePath, hashErr)
@@ -1210,7 +1216,7 @@ func (ing *Ingester) prepareLocalFileWith(
 			if _, err := f.Seek(0, io.SeekStart); err != nil {
 				return result, fmt.Errorf("rewinding %s: %w", sourcePath, err)
 			}
-			content = f // The hash pass already counted progress.
+			content = progressReader{Reader: bounded(), ctx: ctx} // The hash pass already counted progress.
 		}
 	}
 	if result.hash == "" {

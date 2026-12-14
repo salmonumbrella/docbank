@@ -199,7 +199,13 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 		if w.beforeRebind != nil {
 			w.beforeRebind(candidate.newRef)
 		}
-		state, err := source.observe(false)
+		observe := func() (watchFileState, error) {
+			if w.config.Memory != "" {
+				return w.memoryObserve(ctx, root, candidate.newRef)
+			}
+			return source.observe(false)
+		}
+		state, err := observe()
 		if err != nil || state.identity != entry.state.identity ||
 			!os.SameFile(state.info, entry.state.info) ||
 			!watchOldRefAbsent(root, candidate.oldRef) {
@@ -210,7 +216,7 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 		stale := false
 		w.reportWork(ctx)
 		err = w.mutate(ctx, func() error {
-			current, observeErr := source.observe(false)
+			current, observeErr := observe()
 			if observeErr != nil {
 				stale = true
 				return observeErr
@@ -219,6 +225,25 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 				!watchOldRefAbsent(root, candidate.oldRef) {
 				stale = true
 				return ErrSourceChanged
+			}
+			if w.config.Memory != "" {
+				if err := w.verifyMemoryRoot(ctx, root); err != nil {
+					return err
+				}
+				if _, protected := w.memory.protected[candidate.oldRef]; protected {
+					stale = true
+					return ErrSourceChanged
+				}
+				if _, protected := w.memory.protected[candidate.newRef]; protected {
+					stale = true
+					return ErrSourceChanged
+				}
+				capture, err := w.memoryCapture(current, false)
+				if err != nil {
+					return err
+				}
+				_, err = w.ing.Store.RebindMemorySource(ctx, w.config.Name, candidate.oldRef, candidate.newRef, old.accepted.nodeID, capture)
+				return err
 			}
 			_, err := w.ing.Store.RebindWatchedSource(ctx, w.config.Name, candidate.oldRef, candidate.newRef, old.accepted.nodeID)
 			return err
@@ -235,6 +260,13 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 		old.fingerprint = entry.state.fingerprint
 		old.stableSince = entry.observedAt
 		old.processed = false
+		if w.config.Memory != "" {
+			delete(w.memory.quiet, candidate.oldRef)
+			delete(w.memory.quiet, candidate.newRef)
+			delete(w.memory.mismatch, candidate.oldRef)
+			delete(w.memory.mismatch, candidate.newRef)
+			old.digest = ""
+		}
 		w.observations[candidate.newRef] = old
 		delete(w.observations, candidate.oldRef)
 	}

@@ -93,6 +93,8 @@ func renditionHasSearchableTextSQL(buildID string, postgres bool) string {
 	return `EXISTS(SELECT 1 FROM rendition_lexical_index ix WHERE ix.build_id=` + buildID + ` AND ` + nonemptyLegacyTextSQL("ix.text", postgres) + `)`
 }
 
+const processingCoverageComplete = "complete"
+
 // processingVersionCoverageCTE classifies exact versions supplied by the caller
 // in coverage_versions, under the profile/generation in coverage_selection.
 func processingVersionCoverageCTE(d metadataJSONDialect) string {
@@ -158,7 +160,7 @@ processing_coverage AS (
 
 func addCoverageCount(counts *CoverageCounts, state string, count int64) {
 	switch state {
-	case "complete":
+	case processingCoverageComplete:
 		counts.Complete += count
 	case "partial":
 		counts.Partial += count
@@ -169,4 +171,23 @@ func addCoverageCount(counts *CoverageCounts, state string, count int64) {
 	default:
 		counts.Unprocessed += count
 	}
+}
+
+func (s *Store) versionCoverageStateTx(ctx context.Context, q metadataQuerier, generation, versionID, sha256 string) (string, error) {
+	profile, err := legacyPlainTextProfile()
+	if err != nil {
+		return "", err
+	}
+	d := metadataJSONDialect{s.postgresSchema != ""}
+	var state string
+	err = q.QueryRowContext(ctx, `WITH
+	 coverage_versions AS (SELECT node_id,version_id,blob_hash FROM content_versions WHERE version_id=$1 AND blob_hash=$2),
+	 coverage_selection AS (
+	  SELECT profile_fingerprint profile,$3 generation FROM rendition_heads WHERE content_version_id=$4
+	  UNION SELECT $5,$6
+	 ), `+processingVersionCoverageCTE(d)+`
+	 SELECT state FROM processing_coverage WHERE state IN ('complete','partial','none')
+	 ORDER BY CASE state WHEN 'complete' THEN 0 WHEN 'partial' THEN 1 ELSE 2 END LIMIT 1`,
+		versionID, sha256, generation, versionID, profile.Fingerprint, generation).Scan(&state)
+	return state, err
 }

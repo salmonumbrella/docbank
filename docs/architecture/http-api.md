@@ -210,6 +210,8 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `POST /gc` `{run}` · `POST /verify` | reclaim unreachable blobs / validate metadata and re-hash all blobs | Implemented |
 | `GET /storage` · `POST /storage/pack` · `POST /storage/repack` | inspect usage / pack loose blobs / compact sparse packs | Implemented |
 | `GET /jobs` | inspect daemon-owned background tasks and terminal failures; a `running` job with `busy: false` is waiting for work or its next run, and clients show it as idle | Implemented |
+| `GET /memory/watches/{name}/preview` | inspect a local inactive Markdown watch before enrollment | Implemented |
+| `POST /memory/watches/{name}/wait` | check one expected Markdown digest and record an exact accepted version | Implemented |
 | `GET /watches` | inspect effective watched-inbox configuration and runner state | Implemented |
 | `GET\|PUT /settings` · `POST /settings/restart` · `GET\|POST\|PUT\|DELETE /settings/watches` | read or update machine-local settings (backup folder, date-search time zone, photo map provider), restart Docbank after settings changes (an optional `{"open_window": false}` body restarts without opening a browser window; a missing body or field opens one), or manage saved watched folders (backup folder, map provider, watched folders, and restart are loopback-only). `map_provider` is `off`, `geoapify`, `usgs`, or `custom` for a hand-written `[web.map_tiles]`; `PUT` accepts `off`, `geoapify` with `map_key`, or `usgs`. The key and tile address are never returned, and `map_restart_required` reports a saved map that differs from the running one | Implemented |
 | `GET /providers` · `GET /providers/{name}/vaults` · `POST /providers/{name}/vaults/{vault_id}/cancel-upload` | list configured hosted vault providers, discover vaults on demand, or cancel a pending upload-widening approval | Implemented |
@@ -1742,6 +1744,12 @@ and cancel an operation by UUID, but it cannot read `GET /jobs/lanes/{lane}` or
 `GET /jobs/{operation_id}`. For browser sessions, error text is replaced with a
 generic message and the cancel response omits the receipt so host source paths
 stay with API-key clients.
+
+Memory preview is local and authenticated. The wait request names a
+`collection_id`, relative `path`, expected `sha256` and `timeout_seconds`.
+It can import a file. Check `outcome` even on HTTP 200. Only `accepted`
+authorizes using the returned observation as evidence. See the
+[writer workflow](../usage/importing.md#checkpoint-an-exact-markdown-save).
 
 `GET /watches` returns `{items: [...]}` sorted by stable watch name. Each item
 joins the effective machine-local source, virtual destination, settle and scan

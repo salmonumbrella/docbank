@@ -1399,6 +1399,8 @@ type WatchProcessingStatus struct {
 // state for one local watched source. Source is intentionally machine-local;
 // Destination is a path in the Docbank virtual tree.
 type WatchedInbox struct {
+	CollectionID     string                  `json:"collection_id,omitzero" format:"uuid"`
+	CaptureMode      string                  `json:"capture_mode,omitzero" doc:"Observed Memory runner mode, independent of configured prompt capture."`
 	Processing       *WatchProcessingStatus  `json:"processing,omitzero" doc:"Status for the watch's single profile, when configured."`
 	ProcessingRoutes []WatchProcessingStatus `json:"processing_routes,omitzero" doc:"Status for each configured media-family route. A watch uses either processing or processing_routes."`
 
@@ -1414,6 +1416,41 @@ type WatchedInbox struct {
 	Exclude         []string `json:"exclude"`
 	ExcludePatterns []string `json:"exclude_patterns"`
 	Job             *Job     `json:"job,omitempty"`
+}
+
+// MemoryWatchPreview is a local, read-only enrollment proposal.
+type MemoryWatchPreview ingest.MemoryPreview
+
+// WatchedSourceWaitRequest pins the configured name to one Memory collection.
+type WatchedSourceWaitRequest struct {
+	CollectionID   string `json:"collection_id" format:"uuid"`
+	Path           string `json:"path" minLength:"1"`
+	SHA256         string `json:"sha256" pattern:"^[0-9a-f]{64}$"`
+	TimeoutSeconds *int64 `json:"timeout_seconds,omitzero" minimum:"0" maximum:"50" doc:"Defaults to 30 seconds. Zero requests one bounded attempt."`
+}
+
+// WatchedSourceWait includes an immutable receipt only on acceptance.
+type WatchedSourceWait struct {
+	Outcome          string                 `json:"outcome" enum:"accepted,source_changed,source_missing,source_retired,inaccessible,unavailable,unobserved,timeout"`
+	Watch            string                 `json:"watch"`
+	Path             string                 `json:"path"`
+	ExpectedSHA256   string                 `json:"expected_sha256"`
+	ObservedSHA256   string                 `json:"observed_sha256,omitzero"`
+	ObservedSize     *int64                 `json:"observed_size,omitzero"`
+	CollectionID     string                 `json:"collection_id,omitzero" format:"uuid"`
+	VaultID          string                 `json:"vault_id,omitzero" format:"uuid"`
+	LineageID        string                 `json:"lineage_id,omitzero" format:"uuid"`
+	NodeID           int64                  `json:"node_id,omitzero"`
+	ContentVersionID string                 `json:"content_version_id,omitzero" format:"uuid"`
+	SHA256           string                 `json:"sha256,omitzero"`
+	Size             *int64                 `json:"size,omitzero"`
+	ObservedAt       string                 `json:"observed_at,omitzero" format:"date-time"`
+	IsCurrent        *bool                  `json:"is_current,omitzero"`
+	Indexing         *WatchedSourceIndexing `json:"indexing,omitzero"`
+}
+
+type WatchedSourceIndexing struct {
+	Lexical string `json:"lexical" enum:"ready,partial,pending,not_indexed,not_current"`
 }
 
 // WatchedInboxList is returned as an object so the contract can gain

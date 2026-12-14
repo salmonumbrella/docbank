@@ -2,24 +2,24 @@ package ingest
 
 import (
 	"context"
-	"io/fs"
-	"strings"
-
 	"errors"
 	"fmt"
-	"github.com/fsnotify/fsnotify"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
-	"sync"
-	"time"
-
-	"go.kenn.io/docbank/internal/config"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
+	"github.com/fsnotify/fsnotify"
 	"github.com/stretchr/testify/require"
+	"go.kenn.io/docbank/internal/config"
+	"go.kenn.io/docbank/internal/store"
 	"go.kenn.io/kit/stacktest"
 )
 
@@ -901,4 +901,94 @@ func TestWatchNotificationDroppedDirectoryRecyclesKqueueBackend(t *testing.T) {
 		t.Fatal("the replacement backend is not collected")
 	}
 	require.True(t, n.Drain().matches("after/new.txt"))
+}
+
+type memoryCountNotifications struct {
+	*watchNotifications
+
+	count int
+}
+
+func (n memoryCountNotifications) AddDirectory(ref string, _ int) error {
+	return n.watchNotifications.AddDirectory(ref, n.count)
+}
+
+func TestMemoryNotificationBudget(t *testing.T) {
+	for _, count := range []int{32767, 32768} {
+		t.Run(strconv.Itoa(count), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				w, root := newMemoryWatcher(t, map[string]string{"a.md": "A"})
+				var preview MemoryPreview
+				preview.addDirectory(count)
+				wantPolling := count == 32768
+				require.Equal(t, wantPolling, preview.PollingExpected)
+				backend := newFakeWatchBackend()
+				w.newNotifications = func(name string, _ exclusions) (watchNotificationSource, error) {
+					return memoryCountNotifications{newWatchNotificationsWithBackend(name, backend), count}, nil
+				}
+				ctx, cancel := context.WithCancel(t.Context())
+				done := make(chan error, 1)
+				go func() { done <- w.run(ctx, root, nil) }()
+				defer func() { cancel(); require.ErrorIs(t, <-done, context.Canceled) }()
+				synctest.Wait()
+				select {
+				case <-backend.closed:
+					require.True(t, preview.PollingExpected)
+					require.Equal(t, "polling", w.CaptureMode())
+				default:
+					require.False(t, preview.PollingExpected)
+					require.Equal(t, "native", w.CaptureMode())
+				}
+				got, err := w.Checkpoint(ctx, "a.md", memoryTestHash("A"))
+				require.NoError(t, err)
+				require.Equal(t, memoryTestHash("A"), got.SHA256)
+				require.NoError(t, os.WriteFile(filepath.Join(root.path, "b.md"), []byte("B"), 0600))
+				time.Sleep(15 * time.Minute)
+				synctest.Wait()
+				_, err = w.ing.Store.MemoryObservation(ctx, w.MemoryCollectionID(), "b.md")
+				require.ErrorIs(t, err, store.ErrNotFound)
+				time.Sleep(5 * time.Second)
+				synctest.Wait()
+				got, err = w.ing.Store.MemoryObservation(ctx, w.MemoryCollectionID(), "b.md")
+				require.NoError(t, err)
+				require.Equal(t, memoryTestHash("B"), got.SHA256)
+			})
+		})
+	}
+}
+
+func TestMemoryCheckpointAfterDirectoryListing(t *testing.T) {
+	files := map[string]string{"a.md": "anchor"}
+	for i := range 64 {
+		files["z"+strconv.Itoa(i)+".txt"] = "excluded"
+	}
+	w, root := newMemoryWatcher(t, files)
+	ctx := t.Context()
+	// With one other live source, a false absence would be recorded on the
+	// first pass rather than waiting for majority-loss confirmation.
+	_, err := w.checkpointOne(ctx, root, "a.md", memoryTestHash("anchor"))
+	require.NoError(t, err)
+	w.memory.start()
+	defer w.memory.stop()
+	w.notifications = newFakeWatchNotificationSource(root.path)
+	replies := make(chan memoryReply, 1)
+	w.beforeObserve = func(ref string) {
+		if ref != "a.md" {
+			return
+		}
+		require.NoError(t, os.WriteFile(filepath.Join(root.path, "late.md"), []byte("late"), 0600))
+		w.memory.requests <- memoryRequest{ctx: ctx, done: w.memory.done, ref: "late.md", expected: memoryTestHash("late"), reply: replies}
+	}
+	requireScanComplete(t, checkedScan(w.scanWithHints(ctx, root, watchScanHints{Reconcile: true})))
+	require.Len(t, replies, 1)
+	reply := <-replies
+	require.NoError(t, reply.err)
+	retired, err := w.ing.Store.MemorySourceRetired(ctx, w.config.Name, "late.md")
+	require.NoError(t, err)
+	require.False(t, retired)
+	w.beforeObserve = nil
+	require.NoError(t, w.scan(ctx, root))
+	current, err := w.checkpointOne(ctx, root, "late.md", memoryTestHash("late"))
+	require.NoError(t, err)
+	require.Equal(t, reply.observation.ContentVersionID, current.ContentVersionID)
 }

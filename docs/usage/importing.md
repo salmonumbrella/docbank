@@ -489,6 +489,64 @@ audit history for repeated operational observations. Older readers that do not
 understand these records reject such a snapshot instead of restoring it without
 the collection records.
 
+## Checkpoint an exact Markdown save
+
+For an agent that needs to cite the runbook it just tested, use a dedicated
+Memory watch. The daemon reads a local source folder. Editors keep writing
+ordinary files there. No Git checkout or separate notes service is required.
+
+Start with an isolated source and destination. Preview the scope before
+importing anything. A reader with access to the archive may be able to see
+retained content even after you exclude a file from future scans.
+
+```toml
+[[watch]]
+name = "notes"
+source = "~/example-notes"
+destination = "/examples/notes"
+memory = "preview"
+exclude = ["private/"]
+```
+
+Restart the daemon and run `docbank watch preview notes --json` locally.
+Check the included paths, exclusions, notification budget and retention
+warning. Preview does not ingest documents. To enroll, replace `"preview"`
+with the returned quoted activation value and restart. Check the active
+collection and capture mode in `docbank watch list --json`. Keep the root
+separate from other watches and managed output. Never rely on a folder
+name alone to identify a replaced or restored source.
+
+Use local storage with stable directory and file identities. A removable
+disk, a network share or a virtual filesystem may report a different
+device after restart. If Docbank cannot verify the enrolled root, that
+watch is suspended and other watches keep running. Inspect the mount and
+the files before previewing a reattachment locally. Restoring a backup
+also requires a new preview. Confirm the proposed action, collection,
+destination and processing settings before installing a new activation.
+Reattachment cannot establish that a file is the same physical file.
+
+A quiet period reduces partial reads. It cannot prove a writer has finished.
+A scan can miss a save overwritten before the daemon reads it. On the
+writing machine, compute SHA-256 over the raw bytes you tested. Wait for
+the configured daemon to acknowledge that save **before** overwriting it.
+
+```bash
+digest=$(shasum -a 256 "$HOME/example-notes/runbooks/restore.md" | cut -d ' ' -f 1)
+docbank watch wait notes runbooks/restore.md --sha256 "$digest" --timeout 30s --json
+```
+
+Use a canonical slash-separated path relative to the watch. On another
+machine, allow the source to arrive there first. If the read fails or the
+digest differs, check the mount, synchronization and expected bytes. Never
+take a version from a search by path or digest as a substitute. Two
+revisions may contain identical bytes.
+
+Keep the accepted receipt. Compare its vault, collection, path, digest and
+byte count with your intended source. Use its content version UUID even
+when the archive head later changes. Lexical indexing may still be pending.
+A receipt records a past observation. Ordinary version pruning and emptying
+trash can still remove the bytes.
+
 ## Continuously ingest a local inbox
 
 For a folder on another machine, use [folder push](pushing.md), which reads the

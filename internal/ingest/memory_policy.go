@@ -63,7 +63,7 @@ func CheckWatchReservation(ctx context.Context, s *store.Store, watch config.Wat
 }
 
 // MemorySuspended identifies a failed enrollment retained for local preview.
-func (w *Watcher) MemorySuspended() bool { return w.memorySuspended }
+func (w *Watcher) MemorySuspended() bool { return w.CaptureMode() == "suspended" }
 
 // MemoryCollectionID is empty for ordinary watches and preview handles.
 func (w *Watcher) MemoryCollectionID() string {
@@ -477,9 +477,9 @@ func (w *Watcher) ActivateMemory(ctx context.Context) (retErr error) {
 	}
 	defer func() {
 		if retErr != nil {
-			w.memorySuspended = true
+			w.memory.setMode("suspended")
 		} else {
-			w.memorySuspended = false
+			w.memory.setMode("starting")
 		}
 	}()
 	root, err := w.pinWatchRoot(ctx)

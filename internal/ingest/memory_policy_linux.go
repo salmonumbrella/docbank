@@ -11,8 +11,8 @@ import (
 	"golang.org/x/sys/unix"
 )
 
-// Linux mount IDs may be recycled or change after a remount. Include the
-// filesystem device separately from the mount, inode and birth evidence.
+// Linux mount IDs may be recycled or change after a remount. Use the
+// filesystem device for persisted identity and compare mount IDs only live.
 func memoryRootDevice(info fs.FileInfo, _ watchMount) (uint64, error) {
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {

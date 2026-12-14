@@ -27,7 +27,7 @@ func TestMemoryStartupPreviewIsolation(t *testing.T) {
 	require.Len(t, cfg.Watches, 2)
 }
 
-func TestMemoryStartupCannotActivate(t *testing.T) {
+func TestMemoryStartupSuspendsOnlyFailedWatch(t *testing.T) {
 	ctx := t.Context()
 	vault := t.TempDir()
 	s, err := store.Open(ctx, filepath.Join(vault, "test.db"))
@@ -42,10 +42,12 @@ func TestMemoryStartupCannotActivate(t *testing.T) {
 	preview := config.WatchConfig{Name: "draft", Source: filepath.Join(parent, "draft"), Destination: "/draft", Profile: "preview", Memory: "preview"}
 	live := config.WatchConfig{Name: "ordinary", Source: filepath.Join(parent, "ordinary"), Destination: "/inbox", Profile: "active"}
 	cfg := config.Config{Watches: []config.WatchConfig{missing, preview, live}}
-	watches, err := prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
+	watches, err := prepareDaemonWatches(ctx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
 	require.NoError(t, err)
 	require.Equal(t, []config.WatchConfig{live}, watches.running)
 	require.Equal(t, []string{"active"}, watchProfileNames(watches.running))
+	require.Len(t, watches.runners, 1)
+	require.Contains(t, watches.runners, live.Name)
 	require.Len(t, watches.memory, 2)
 	handle := watches.memory["notes"]
 	require.True(t, handle.MemorySuspended())
@@ -55,13 +57,17 @@ func TestMemoryStartupCannotActivate(t *testing.T) {
 	result, err := handle.PreviewMemory(ctx)
 	require.NoError(t, err)
 	require.Equal(t, "enroll", result.Action)
+	require.NotEqual(t, handle.MemoryCollectionID(), result.CollectionID)
 	require.NotEmpty(t, result.Activation)
 	require.True(t, handle.MemorySuspended())
-	cfg.Watches[0].Memory = result.Activation
-	watches, err = prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
-	require.NoError(t, err)
-	require.True(t, watches.memory["notes"].MemorySuspended())
-	require.Equal(t, []config.WatchConfig{live}, watches.running)
 	_, _, err = s.MemoryCollectionByWatch(ctx, missing.Name)
 	require.ErrorIs(t, err, store.ErrNotFound)
+
+	// Only a confirmed restart admits the repaired watch and its profile.
+	cfg.Watches[0].Memory = result.Activation
+	restarted, err := prepareDaemonWatches(ctx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, vault, api.NewOperationGate(), slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	require.False(t, restarted.memory[missing.Name].MemorySuspended())
+	require.Same(t, restarted.memory[missing.Name], restarted.runners[missing.Name])
+	require.Equal(t, []string{"active", "suspended"}, watchProfileNames(restarted.running))
 }

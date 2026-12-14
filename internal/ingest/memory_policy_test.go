@@ -36,7 +36,6 @@ func TestMemoryPreview(t *testing.T) {
 	root := writeTree(t, map[string]string{"b.md": "b", "ops/a.MD": "a", "private/hidden.md": "h", "secret/x.md": "s", ".tmp/x.md": "t", "a.txt": "x"})
 	w := memoryPreviewWatcher(t, root)
 	w.config.Profile = "notes-text"
-	w.config.Profiles = config.WatchProfiles{"document": "docs"}
 	if err := os.Symlink(filepath.Join(root, "b.md"), filepath.Join(root, "link.md")); err != nil {
 		t.Skip(err)
 	}
@@ -55,7 +54,11 @@ func TestMemoryPreview(t *testing.T) {
 	require.Equal(t, p.Activation[:36], p.CollectionID)
 	require.Equal(t, "/notes", p.Destination)
 	require.Equal(t, "notes-text", p.Profile)
-	require.Equal(t, "docs", p.Profiles["document"])
+	w.config.Profile = ""
+	w.config.Profiles = config.WatchProfiles{"document": "docs"}
+	routed, err := w.PreviewMemory(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, "docs", routed.Profiles["document"])
 	require.Error(t, w.Run(t.Context()))
 }
 
@@ -85,13 +88,14 @@ func TestMemoryPreviewRejectsUnsafeLocations(t *testing.T) {
 		require.ErrorIs(t, err, ErrSourceChanged)
 	}
 
-	// Losing a directory after listing it must invalidate the entire preview.
+	// A directory replaced between listing and descent invalidates the preview.
 	w = memoryWithConfig(t, w, w.config)
 	w.beforeDescend = func(rel string) {
 		require.NoError(t, os.Rename(filepath.Join(w.config.Source, rel), filepath.Join(w.config.Source, "other")))
+		require.NoError(t, os.Mkdir(filepath.Join(w.config.Source, rel), 0700))
 	}
 	p, err = w.PreviewMemory(ctx)
-	require.Error(t, err)
+	require.ErrorIs(t, err, ErrSourceChanged)
 	require.Empty(t, p.Activation)
 	_, _, err = w.ing.Store.MemoryCollectionByWatch(ctx, w.config.Name)
 	require.ErrorIs(t, err, store.ErrNotFound)
@@ -101,14 +105,23 @@ func TestMemoryPreviewAudit(t *testing.T) {
 	w := memoryPreviewWatcher(t, t.TempDir())
 	ctx := t.Context()
 	s := w.ing.Store
+	before, err := w.PreviewMemory(ctx)
+	require.NoError(t, err)
+	cfg := w.config
+	cfg.Memory = before.Activation
+	require.NoError(t, memoryWithConfig(t, w, cfg).ActivateMemory(ctx))
 	n, err := s.Mkdir(ctx, s.RootID(), "notes")
 	require.NoError(t, err)
 	plan, err := s.PreviewInitialAudit(ctx, n.ID, "api", nil)
 	require.NoError(t, err)
 	_, err = s.EnableInitialAudit(ctx, plan)
 	require.NoError(t, err)
-	_, err = w.PreviewMemory(ctx)
+	restarted := memoryWithConfig(t, w, cfg)
+	require.ErrorIs(t, restarted.ActivateMemory(ctx), store.ErrAuditMutationUnsupported)
+	require.True(t, restarted.MemorySuspended())
+	blocked, err := restarted.PreviewMemory(ctx)
 	require.ErrorIs(t, err, store.ErrAuditMutationUnsupported)
+	require.Empty(t, blocked.Activation)
 }
 
 func TestMemoryReattach(t *testing.T) {
@@ -127,7 +140,10 @@ func TestMemoryReattach(t *testing.T) {
 	require.Equal(t, p.Activation, resume.Activation)
 	firstRoot, err := active.openRoot(ctx)
 	require.NoError(t, err)
+	require.NoError(t, active.scan(ctx, firstRoot))
+	first, err := active.checkpointOne(ctx, firstRoot, "a.md", memoryTestHash("A"))
 	require.NoError(t, firstRoot.Close())
+	require.NoError(t, err)
 	// Close the original handle before replacing the root (also works on Windows).
 	oldRoot := filepath.Join(t.TempDir(), "old")
 	require.NoError(t, os.Rename(cfg.Source, oldRoot))
@@ -135,7 +151,7 @@ func TestMemoryReattach(t *testing.T) {
 	suspended := memoryWithConfig(t, w, cfg)
 	require.ErrorIs(t, suspended.ActivateMemory(ctx), store.ErrMemoryBinding)
 	require.True(t, suspended.MemorySuspended())
-	require.Error(t, suspended.Run(ctx))
+	require.ErrorIs(t, suspended.Run(ctx), ErrMemoryInaccessible)
 	require.NoError(t, os.WriteFile(filepath.Join(cfg.Source, "a.md"), []byte("A"), 0600))
 	p2, err := suspended.PreviewMemory(ctx)
 	require.NoError(t, err)
@@ -147,6 +163,17 @@ func TestMemoryReattach(t *testing.T) {
 	attached := memoryWithConfig(t, w, cfg)
 	require.Equal(t, active.MemoryCollectionID(), attached.MemoryCollectionID())
 	require.NoError(t, attached.ActivateMemory(ctx))
+	attachedRoot := openWatcherRoot(t, attached)
+	require.NoError(t, attached.scan(ctx, attachedRoot))
+	again, err := attached.checkpointOne(ctx, attachedRoot, "a.md", first.SHA256)
+	require.NoError(t, err)
+	require.Equal(t, first.SHA256, again.SHA256)
+	require.NotEqual(t, first.LineageID, again.LineageID)
+	require.Equal(t, first.NodeID, again.NodeID)
+	require.Equal(t, first.ContentVersionID, again.ContentVersionID)
+	current, _, err := attached.ing.Store.MemoryReadiness(ctx, first)
+	require.NoError(t, err)
+	require.True(t, current, "the original receipt still resolves to the unchanged version")
 	require.NoError(t, memoryWithConfig(t, w, cfg).ActivateMemory(ctx))
 	require.ErrorIs(t, active.ActivateMemory(ctx), store.ErrMemoryBinding)
 }

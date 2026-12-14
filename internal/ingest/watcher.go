@@ -269,6 +269,10 @@ func (source watchSource) observe(withChange bool) (watchFileState, error) {
 	if err != nil {
 		return watchFileState{}, err
 	}
+	return observeWatchHandle(f, withChange)
+}
+
+func observeWatchHandle(f *os.File, withChange bool) (watchFileState, error) {
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil {
@@ -295,7 +299,7 @@ func watchMountForRoot(root *os.Root) (watchMount, error) {
 // Watcher scans one configured local inbox. Settled observations are in memory,
 // so a restart begins a new settle window. Prompt mode skips that delay.
 type Watcher struct {
-	memorySuspended bool
+	memory *memoryRunner
 	// AfterImport runs outside the mutation gate after a committed add or update.
 	// Failed admissions are retried on subsequent reconciliation scans.
 	AfterImport      func(context.Context, store.Node) error
@@ -383,8 +387,8 @@ func NewWatcher(
 		return nil, err
 	}
 	return &Watcher{
-		ing: ing, vaultRoot: vaultRoot, memorySuspended: cfg.Memory != "" && cfg.Memory != "preview",
-		config: cfg, excludes: excludes, mutate: mutate,
+		ing: ing, vaultRoot: vaultRoot, config: cfg, excludes: excludes, mutate: mutate,
+		memory: newMemoryRunner(),
 		logger: logger, now: time.Now, observations: make(map[string]watchObservation),
 	}, nil
 }
@@ -411,9 +415,6 @@ func validateWatchSettings(cfg config.WatchConfig) (exclusions, error) {
 
 // Run scans immediately, then at the configured interval until cancellation.
 func (w *Watcher) Run(ctx context.Context) error {
-	if w.config.Memory != "" {
-		return errors.New("capture is not enabled for Memory")
-	}
 	jobs.ReportBusy(ctx, false)
 	root, err := w.openRoot(ctx)
 	if err != nil {
@@ -426,6 +427,19 @@ func (w *Watcher) Run(ctx context.Context) error {
 // run serializes startup, periodic reconciliation, and event-hint scans. The
 // collector only records bounded hints; it never starts ingestion work.
 func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) error {
+	var runner *memoryRunner
+	var requests <-chan memoryRequest
+	var moved <-chan struct{}
+	if w.config.Memory != "" {
+		if w.MemoryCollectionID() == "" || w.verifyMemoryRoot(ctx, root) != nil {
+			return ErrMemoryInaccessible
+		}
+		runner = w.memory
+		runner.start()
+		defer runner.stop()
+		requests = runner.requests
+		moved = runner.reconcile
+	}
 	var source watchNotificationSource
 	degraded := false
 	blocked := false
@@ -441,6 +455,7 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 		report()
 	}
 	disable := func(err error) {
+		runner.setMode("polling")
 		if source != nil {
 			_ = source.Close()
 			source = nil
@@ -497,6 +512,12 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 			blocked = false
 			inventoryFailure = nil
 		}
+		if complete && source != nil {
+			runner.setMode("native")
+		}
+		if complete && source == nil {
+			runner.setMode("polling")
+		}
 		if complete && source != nil && degraded {
 			w.logger.Info("watch notifications restored", "watch", w.config.Name)
 			degraded = false
@@ -532,6 +553,10 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 		return scan(hints)
 	}
 	for {
+		var quiet <-chan time.Time
+		if runner != nil && !runner.next.IsZero() {
+			quiet = time.After(max(0, runner.next.Sub(w.now())))
+		}
 		var wake <-chan struct{}
 		var failures <-chan error
 		if source != nil {
@@ -547,6 +572,24 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 		case <-ctx.Done():
 			resume()
 			return ctx.Err()
+		case req := <-requests:
+			resume()
+			w.worked = false
+			w.serveMemory(ctx, root, req)
+			report()
+		case <-quiet:
+			resume()
+			w.worked = false
+			if err := w.retryMemory(ctx, root); err != nil {
+				return err
+			}
+			report()
+		case <-moved:
+			resume()
+			w.worked = false
+			if err := reconcile(); err != nil {
+				return err
+			}
 		case <-ticker.C:
 			resume()
 			w.worked = false
@@ -623,7 +666,7 @@ func (w *Watcher) waitForCheckoutSeparation(ctx context.Context, root string) ([
 
 func (w *Watcher) openRoot(ctx context.Context) (*watchRoot, error) {
 	if w.MemorySuspended() {
-		return nil, errors.New("memory source inaccessible")
+		return nil, ErrMemoryInaccessible
 	}
 	if w.config.Memory == "preview" {
 		return nil, errors.New("cannot run a Memory preview")
@@ -1189,9 +1232,31 @@ func (w *Watcher) nextAdmissionRetry() (time.Time, bool) {
 	return next, !next.IsZero()
 }
 
-func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watchScanHints) (bool, error) {
+func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watchScanHints) (complete bool, scanErr error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
+	}
+	if w.config.Memory != "" {
+		if w.process != nil || w.memory == nil {
+			return false, ErrMemoryInaccessible
+		}
+		defer func() {
+			w.memory.protected = nil
+			w.memory.rehash = nil
+			if !complete || scanErr != nil {
+				w.memory.missing = nil
+			}
+		}()
+		if err := w.verifyMemoryRoot(ctx, root); err != nil {
+			return false, err
+		}
+		w.memory.protected = make(map[string]struct{})
+		w.memory.entries = 0
+		for ref := range w.memory.mismatch {
+			if hints.matches(ref) {
+				delete(w.memory.mismatch, ref)
+			}
+		}
 	}
 	if err := w.retryAdmissions(ctx, true); err != nil {
 		return false, err
@@ -1212,6 +1277,9 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 				inventory.knownDirs[dir] = struct{}{}
 			}
 			if hints.matches(rel) {
+				if w.config.Memory != "" {
+					observation.settlingInterrupted = true
+				}
 				observation.processed = false
 				w.observations[rel] = observation
 			}
@@ -1221,6 +1289,16 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 		return false, fmt.Errorf("scanning watch %q: %w", w.config.Name, err)
 	}
 	retained := make(map[string]struct{})
+	if w.config.Memory != "" {
+		if err := w.verifyMemoryRoot(ctx, root); err != nil {
+			return false, err
+		}
+		for ref := range w.memory.protected {
+			seen[ref] = struct{}{}
+			inventory.present[ref] = struct{}{}
+			delete(inventory.files, ref)
+		}
+	}
 	if inventory != nil {
 		// A complete inventory settles renames before importing. An incomplete
 		// one still imports settled files, but holds back new paths that could
@@ -1232,7 +1310,7 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 			if err != nil {
 				return false, err
 			}
-			if err := w.reconcileSourcePresence(ctx, inventory, deferred, retained); err != nil {
+			if err := w.reconcileSourcePresence(ctx, root, inventory, deferred, retained); err != nil {
 				if errors.Is(err, ErrRetryLater) {
 					return false, nil
 				}
@@ -1241,7 +1319,16 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 		} else {
 			deferred = possibleRenameTargets(w.observations, inventory)
 		}
+		if w.config.Memory != "" && hints.Reconcile && inventory.complete {
+			w.memory.rotateRehash(inventory.order)
+		}
 		for _, rel := range inventory.order {
+			if w.config.Memory != "" {
+				w.yieldMemory(ctx, root)
+				if _, ok := w.memory.protected[rel]; ok {
+					continue
+				}
+			}
 			entry := inventory.files[rel]
 			if _, skip := deferred[rel]; skip {
 				continue
@@ -1250,11 +1337,21 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 				return false, err
 			}
 		}
+		if w.config.Memory != "" {
+			for ref := range w.memory.protected {
+				seen[ref] = struct{}{}
+			}
+		}
 		if !inventory.complete {
 			// Unseen paths may only be unreadable: keep their accepted evidence
 			// and subscriptions until a complete pass, but time unseen must not
 			// count toward settling.
 			for rel := range w.observations {
+				if w.config.Memory != "" {
+					if _, ok := w.memory.protected[rel]; ok {
+						continue
+					}
+				}
 				if _, observed := inventory.files[rel]; !observed {
 					w.interruptSettling(rel)
 				}
@@ -1271,6 +1368,10 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 	for rel := range w.observations {
 		if _, exists := seen[rel]; !exists {
 			if _, keep := retained[rel]; !keep {
+				if w.config.Memory != "" {
+					delete(w.memory.quiet, rel)
+					delete(w.memory.mismatch, rel)
+				}
 				delete(w.observations, rel)
 			}
 		}
@@ -1286,7 +1387,7 @@ func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watc
 // reconcileSourcePresence records which watched sources a complete inventory
 // proves gone or present. Unsettled rename candidates and skipped paths keep
 // their prior marks. An unchanged inventory takes no mutation gate or write lock.
-func (w *Watcher) reconcileSourcePresence(ctx context.Context, inventory *watchInventory, deferred, retained map[string]struct{}) error {
+func (w *Watcher) reconcileSourcePresence(ctx context.Context, root *watchRoot, inventory *watchInventory, deferred, retained map[string]struct{}) error {
 	unsettled := slices.Collect(maps.Keys(deferred))
 	unsettled = append(unsettled, slices.Collect(maps.Keys(retained))...)
 	unsettled = append(unsettled, slices.Collect(maps.Keys(inventory.skipped))...)
@@ -1295,6 +1396,13 @@ func (w *Watcher) reconcileSourcePresence(ctx context.Context, inventory *watchI
 		ListedDirs:    slices.Collect(maps.Keys(inventory.listed)),
 		ListedEntries: slices.Collect(maps.Keys(inventory.present)),
 		Unsettled:     unsettled, Excluded: w.excludes.matchRelative,
+	}
+	if w.config.Memory != "" {
+		// A point capture can create a cursor after its directory was listed.
+		// The stale inventory cannot prove it missing, even if its parent
+		// directory was absent from the listing too.
+		presence.Unsettled = slices.AppendSeq(presence.Unsettled, maps.Keys(w.memory.protected))
+		return w.reconcileMemoryAbsence(ctx, root, presence)
 	}
 	changed, err := w.ing.Store.WatchSourcePresenceChanged(ctx, w.config.Name, presence)
 	if err != nil || !changed {
@@ -1429,12 +1537,18 @@ func (w *Watcher) scanDirectory(
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if w.config.Memory != "" {
+			w.memory.entries++
+			if w.memory.entries%64 == 0 {
+				w.yieldMemory(ctx, root)
+			}
+		}
 		rel := path.Join(relDir, entry.Name())
 		if inventory != nil {
 			inventory.present[rel] = struct{}{}
 		}
 		filePath := filepath.Join(root.path, filepath.FromSlash(rel))
-		if w.excludes.match(root.path, filePath) {
+		if w.excludes.match(root.path, filePath) || (w.config.Memory != "" && !w.MemoryEligible(rel, entry.IsDir())) {
 			if inventory != nil {
 				inventory.skipped[rel] = struct{}{}
 				if _, known := inventory.known[rel]; known {
@@ -1692,6 +1806,9 @@ func (w *Watcher) processObservation(ctx context.Context, source watchSource, st
 	fingerprint := state.fingerprint
 	var err error
 	seen[rel] = struct{}{}
+	if w.config.Memory != "" {
+		return w.processMemory(ctx, source.root, rel, state, hints)
+	}
 	observation, exists := w.observations[rel]
 	fingerprintChanged := !exists || !observation.fingerprint.matches(fingerprint)
 	if fingerprintChanged || observation.settlingInterrupted {
@@ -1776,6 +1893,11 @@ func (w *Watcher) processObservation(ctx context.Context, source watchSource, st
 	if err != nil {
 		return fmt.Errorf("ingesting %q: %w", rel, err)
 	}
+	w.finishWatchImport(ctx, rel, state, observation, result)
+	return nil
+}
+
+func (w *Watcher) finishWatchImport(ctx context.Context, rel string, state watchFileState, observation watchObservation, result WatchResult) {
 	if w.process == nil && result.Outcome != WatchSkipped && w.AfterImport != nil {
 		if err := w.AfterImport(ctx, result.Node); err != nil {
 			if w.admissions == nil {
@@ -1797,7 +1919,6 @@ func (w *Watcher) processObservation(ctx context.Context, source watchSource, st
 		w.logger.Info("watched inbox file processed", "watch", w.config.Name,
 			"source", rel, "node_id", result.Node.ID, "outcome", result.Outcome)
 	}
-	return nil
 }
 
 func (w *Watcher) interruptSettling(rel string) {

@@ -14,6 +14,7 @@ import (
 )
 
 func registerWatchRoutes(api huma.API, d Deps) {
+	registerMemoryWatchRoutes(api, d)
 	type output struct {
 		Body WatchedInboxList
 	}
@@ -43,6 +44,12 @@ func registerWatchRoutes(api huma.API, d Deps) {
 				ScanInterval:    watch.ScanInterval.Std().String(),
 				Exclude:         append([]string{}, watch.Exclude...),
 				ExcludePatterns: append([]string{}, watch.EffectiveExcludePatterns()...),
+			}
+			if runner := d.MemoryWatches[watch.Name]; runner != nil && watch.Memory != "" && runner.MemoryVaultID() == d.Store.VaultID() {
+				item.CaptureMode = runner.CaptureMode()
+				if item.CaptureMode != "suspended" {
+					item.CollectionID = runner.MemoryCollectionID()
+				}
 			}
 			item.Processing = watchProcessingStatus(ctx, d, watch.Profile)
 			item.ProcessingRoutes = watchProcessingRoutes(ctx, d, watch.Profiles)

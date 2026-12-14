@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,7 @@ import (
 	"go.kenn.io/docbank/document/plaintext"
 	"go.kenn.io/docbank/internal/api"
 	"go.kenn.io/docbank/internal/config"
+	"go.kenn.io/docbank/internal/ingest"
 	"go.kenn.io/docbank/internal/jobs"
 	"go.kenn.io/docbank/internal/processing"
 	"go.kenn.io/docbank/sqlite"
@@ -192,4 +194,28 @@ func TestWatchProcessingRoutes(t *testing.T) {
 	require.Len(t, jobs.Items, 1)
 	assert.Nil(t, jobs.Items[0].Processing)
 	assert.Equal(t, routes, jobs.Items[0].ProcessingRoutes)
+}
+
+func TestListWatchedInboxesReportsActualPollingDespitePromptConfig(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		var w *ingest.Watcher
+		ts, _ := newBubbleTestServer(t, func(d *api.Deps) {
+			w = memoryHTTPWatcher(t, d, true)
+			// Model the observable state after falling back to polling.
+			d.Cfg.Watches[0].CaptureOnChange = true
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- w.Run(ctx) }()
+		defer func() { cancel(); require.ErrorIs(t, <-done, context.Canceled) }()
+		synctest.Wait()
+		resp, body := get(t, ts, "/api/v1/watches", nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, body)
+		var got api.WatchedInboxList
+		require.NoError(t, json.Unmarshal([]byte(body), &got))
+		require.Len(t, got.Items, 1)
+		require.True(t, got.Items[0].CaptureOnChange)
+		require.Equal(t, "polling", got.Items[0].CaptureMode)
+	})
 }

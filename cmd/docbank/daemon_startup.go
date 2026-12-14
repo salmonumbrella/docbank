@@ -230,7 +230,8 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	if err != nil {
 		return nil, err
 	}
-	// A preview checks its location only when the root is pinned.
+	// Ordinary watches retain startup-wide storage checks. Memory checks
+	// protected paths while pinning each root so failures suspend only that watch.
 	ordinary := cfg
 	ordinary.Watches = nil
 	watchNames := make([]string, 0, len(cfg.Watches))
@@ -381,7 +382,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 		}
 	}
 
-	watches, err := prepareDaemonWatches(cfg, &ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, operationGate, logger)
+	watches, err := prepareDaemonWatches(sigCtx, cfg, &ingest.Ingester{Store: s, Blobs: blobs}, layout.Root, operationGate, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -572,7 +573,8 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	})
 	restartForSettings := settingsRestartLauncher(layout.Root, kitdaemon.StartDetached)
 	srv := api.NewServer(api.Deps{
-		Hosted: hostedVaults, EnforceLocalWebListener: true,
+		MemoryWatches: watches.memory,
+		Hosted:        hostedVaults, EnforceLocalWebListener: true,
 		Store: s, Blobs: blobs, VaultRoot: layout.Root, Cfg: cfg, Logger: logger,
 		Settings:           liveSettings,
 		RestartForSettings: restartForSettings,
@@ -866,9 +868,9 @@ type daemonWatches struct {
 	memory  map[string]*ingest.Watcher
 }
 
-// Keep every Memory watch inert. No worker may start or bind a root
-// before this daemon can verify and checkpoint observed content.
-func prepareDaemonWatches(cfg config.Config, ing *ingest.Ingester, vaultRoot string, gate *api.OperationGate, logger *slog.Logger) (daemonWatches, error) {
+// Keep preview and suspended handles reachable by the local API. Only
+// successfully activated watches participate in processing or start workers.
+func prepareDaemonWatches(ctx context.Context, cfg config.Config, ing *ingest.Ingester, vaultRoot string, gate *api.OperationGate, logger *slog.Logger) (daemonWatches, error) {
 	out := daemonWatches{runners: make(map[string]*ingest.Watcher), memory: make(map[string]*ingest.Watcher)}
 	for _, watch := range cfg.Watches {
 		w, err := ingest.NewWatcher(ing, vaultRoot, watch, gate.MutateContext, logger)
@@ -878,10 +880,16 @@ func prepareDaemonWatches(cfg config.Config, ing *ingest.Ingester, vaultRoot str
 		if watch.Memory != "" {
 			w.ProtectMemoryPaths(memoryProtectedPaths(cfg, watch.Name)...)
 			out.memory[watch.Name] = w
-			if w.MemorySuspended() {
-				logger.Warn("capture is disabled for Memory", "watch", watch.Name)
+			if watch.Memory == "preview" {
+				continue
 			}
-			continue
+			if err := w.ActivateMemory(ctx); err != nil {
+				if ctx.Err() != nil {
+					return daemonWatches{}, ctx.Err()
+				}
+				logger.Warn("Memory watch suspended during enrollment", "watch", watch.Name, "error", err)
+				continue
+			}
 		}
 		out.running = append(out.running, watch)
 		out.runners[watch.Name] = w
