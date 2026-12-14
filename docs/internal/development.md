@@ -2736,6 +2736,92 @@ the runner where zero means the production default. Add an exported
 Build large inputs with `slices.Repeat`, `bytes.Repeat`, `strings.Repeat`, or
 `make`, which the analyzer does not treat as loops.
 
+### Qualify Memory with synthetic fixtures
+
+Run `scripts/memory-acceptance` on one machine with approved local builds.
+The harness copies each executable into a private directory, creates its own
+homes and Markdown roots, and supervises foreground daemons. Never point a
+fork or downgrade test at a retained vault, backup or working folder.
+
+Prepare the [embedded app](../setup.md) in each Docbank checkout. Build
+with `go build -tags fts5 -o bin/docbank ./cmd/docbank` and stage regular
+executables in the acceptance checkout under these names.
+
+| File | Subject |
+| --- | --- |
+| `bin/docbank-p02` | Checkpoints and version holds at `88f261b4bc31`, the early proof and load baseline |
+| `bin/docbank-p07` | Full Memory candidate through discovery |
+| `bin/docbank-upstream` | Independent upstream build pinned to the fork base `3ce06bc349a8` |
+| `bin/kata` | Kata at `11e0ee95848f` with version-specific attachment links and digest receipts |
+
+Run from the repository root. Rebuild the binaries and repeat the runs with
+`CGO_ENABLED=1` (mattn) and `CGO_ENABLED=0` (modernc). Changing the test
+runner's environment alone leaves the staged drivers unchanged.
+
+```sh
+memory_gate() {
+  subject=$1
+  pattern=$2
+  shift 2
+  GOMAXPROCS=2 go test -count=1 -timeout 40m -v -tags 'fts5 memory_acceptance' \
+    ./scripts/memory-acceptance -run "$pattern" -args \
+    -docbank-bin "$PWD/bin/docbank-$subject" -kata-bin "$PWD/bin/kata" "$@"
+}
+
+memory_gate p02 '^(TestProof|TestReceipt|TestPublish)'
+memory_gate p07 '^TestFullBudget'
+(cd frontend && npx playwright install chromium)
+memory_gate p07 '^(TestProof|TestFull|TestReceipt|TestPublish|TestOKF|TestReader)' \
+  -reader-node-bin "$(command -v node)" \
+  -reader-chromium-bin "$(cd frontend && node -p 'require("@playwright/test").chromium.executablePath()')" \
+  -baseline-bin "$PWD/bin/docbank-p02" -upstream-bin "$PWD/bin/docbank-upstream"
+```
+
+The budget checks alone launch no services. `TestFullLoad` requires
+`-baseline-bin`. It alternates P02 and P07 in separate homes after each
+has imported and indexed 1,000 generated 4 KiB notes. Each binary gets five
+warmups and 40 measured changes to one file. Checkpoint and current read timings
+include the fixture's daemon identity check and CLI startup. Measure
+acknowledgement after the write. Time authenticated HTTP search from
+acknowledgement until the new token finds the exact ready version, including
+any inventory wait. Measure P07 current read separately by path. Verify the
+complete original bytes. Record only binary SHA-256, driver, sample counts
+and nearest-rank median and p95 (samples 20 and 38 in ascending order).
+
+| Gate | What blocks qualification |
+| --- | --- |
+| Proof and full suite | Any missing, skipped or failed required test, including a failed restore of the exact held bytes |
+| Load | Missing or invalid samples, repeated version UUIDs, command errors, or candidate acknowledgement p95 above 125% of baseline. This threshold triggers review and makes no latency guarantee. |
+| Upstream refusal | Unexpected acceptance, an unrelated failure, changed catalog contents or a published restore from the disposable fork copies |
+| Backend coverage | Missing evidence for either SQLite driver or the Memory store and backup contracts on disposable PostgreSQL |
+
+Record the actual refusal or unexpected result for each copy. Repeat
+`TestFullCompatibility` with `-upstream-bin` pointing to a fresh current
+upstream build before adoption. Recheck schema and protocol assignments
+because later releases can reuse numbers. For PostgreSQL, pass the approved
+local fixture DSN only to the test process with
+`DOCBANK_TEST_POSTGRES_DSN="$disposable_dsn" make test-pg`.
+
+If a source becomes inaccessible, check `docbank watch list --json`.
+A partial inventory withholds current results until a complete scan succeeds.
+A directory permission error can stop the watch. Restore access, restart
+the daemon if the job failed and confirm a fresh inventory before using
+current results. Replacing the root directory still requires reattachment.
+A retained version remains subject to the original archive permissions.
+
+On failure, report the affected gate and verify that the harness reaped its
+children and removed its temporary homes. For an interrupted evidence
+handoff, inspect `docbank memory holds list --collection "$collection" --json`.
+Check owner, reason, age, version, size and the corresponding Kata attachments
+and close history. Reopening or unlinking leaves the hold active. Only after
+confirming a claim is unused and release is authorized, run
+`docbank memory holds release "$hold" --collection "$collection" --json`
+and list again. Other holds and audit retention still apply.
+
+Keep editing Markdown in the filesystem. A passing synthetic run authorizes
+no live cutover. Keep the existing reader until a separately authorized
+comparison verifies the required reading, editing and recovery workflows.
+
 ## Verification contract
 
 Repository workflows use GitHub-hosted runners. The main CI workflow uses
