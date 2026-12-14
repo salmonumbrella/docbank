@@ -58,6 +58,17 @@ func TestOpenAPIDocumentOffline(t *testing.T) {
 	assert.Contains(t, doc, "rerank")
 	assert.Contains(t, doc, "DocumentSearchRerankingReceipt")
 	assert.Contains(t, doc, "candidate_count")
+	for _, operation := range []struct{ path, id, model string }{
+		{"query", "queryMemory", "QueryMemory"},
+		{"links", "listMemoryLinks", "ListMemoryLinks"},
+		{"citations/inspect", "inspectMemoryCitations", "InspectMemoryCitations"},
+		{"citations/find", "findMemoryCitations", "FindMemoryCitations"},
+	} {
+		assert.Contains(t, doc, "/api/v1/memory/"+operation.path+":")
+		assert.Contains(t, doc, "operationId: "+operation.id)
+		assert.Contains(t, doc, "#/components/schemas/"+operation.model+"Request")
+		assert.Contains(t, doc, "#/components/schemas/"+operation.model+"Report")
+	}
 	for _, schema := range []string{"IngestPreflightRequest", "IngestRequest"} {
 		block := openAPISchemaBlock(t, doc, schema)
 		assert.Contains(t, block, "        include:")

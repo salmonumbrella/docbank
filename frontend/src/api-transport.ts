@@ -70,6 +70,10 @@ export interface SessionOptions extends RequestInit {
 const readOnlyPosts =
   /^(?:\/hosted\/[^/]+\/[^/]+)?\/api\/v1\/(memory\/(read|outline|history|okf)|photos\/(assets\/(query|timeline|flags|[^/]+\/preview)|authored\/prepare|rejects\/preflight|stacks\/group|checkouts\/estimate)|queries\/parse|redaction\/(prepare|resolve|previews|recipient-packages)|nodes\/\d+\/verify)$/;
 
+// Discovery forbids even an empty query. Match the unstripped path and POST only.
+const discoveryPosts =
+  /^(?:\/hosted\/[^/?#]+\/[^/?#]+)?\/api\/v1\/memory\/(?:query|links|citations\/(?:inspect|find))$/;
+
 let mutations = 0;
 
 /** Counts requests that may write, from the call until the caller holds the answer. */
@@ -90,9 +94,13 @@ export function holdMutations<T>(apply: () => Promise<T>) {
   return apply().finally(() => void mutations--);
 }
 
-const mutates = (url: string, method = "GET") =>
-  !["GET", "HEAD"].includes(method.toUpperCase()) &&
-  !readOnlyPosts.test(url.replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, "").split(/[?#]/, 1)[0]!);
+function mutates(url: string, method = "GET") {
+  const verb = method.toUpperCase();
+  if (verb === "GET" || verb === "HEAD") return false;
+  const path = url.replace(/^[a-z][a-z\d+.-]*:\/\/[^/]*/i, "");
+  if (verb === "POST" && discoveryPosts.test(path)) return false;
+  return !readOnlyPosts.test(path.split(/[?#]/, 1)[0]!);
+}
 
 function resolveSessionPath(url: string, vaultPrefix?: string): string {
   if (vaultPrefix && url.startsWith("/api/v1/")) return `${vaultPrefix}${url}`;

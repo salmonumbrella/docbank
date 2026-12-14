@@ -112,6 +112,83 @@ An unavailable collection can be unknown or outside your access. If scan
 health is unknown, check the watched folder and retry after a healthy scan.
 Neither error means the collection is empty.
 
+## Memory discovery
+
+Use Memory to count current Markdown notes in one watched collection,
+follow authored links or trace a footnote. Start with the collection UUID
+from `memory collections` and the lineage UUID from `memory list`. All
+four operations run locally against authorized observations. They never
+call an embedding provider, fetch a link or change a file. Check
+`observed_at` before relying on a result. An edit may still be in transit.
+
+Not in the latest release yet
+
+```bash
+docbank memory query --collection "$collection" --mode count --filter type=Procedure --folder ops
+docbank memory query --collection "$collection" --mode aggregate --by tags --okf-filter expiry=stale
+docbank memory links --collection "$collection" --direction to --lineage-id "$lineage" --source-kind note
+docbank memory citations inspect --collection "$collection" --lineage-id "$lineage" --json
+docbank memory citations find --collection "$collection" --resource 'https://example.invalid/manual/' --json
+```
+
+### Count and group notes
+
+Queries and links cover indexed notes. They skip sources marked
+`not_indexed` or `retrieval_excluded`. A query counts each matching lineage
+once in `total` before paging. Only OKF concepts contribute to `concepts`.
+Plain, draft, stale and malformed notes remain eligible by default.
+The first page sets `as_of` for expiry checks across all pages.
+
+| Mode | What matches |
+| --- | --- |
+| `metadata` | Literal text in the path, title, description or headings. |
+| `body` | Literal text after the Markdown header. |
+| `note` | Either metadata or body. Only `body` and `note` can return a body excerpt, up to 256 characters. |
+| `count` | The same matches as `note`, with totals only. |
+| `aggregate` | The same matches grouped by `--by folder` or a top-level field. Each distinct string per note contributes once. Check `missing` for absent or malformed values. |
+| `path` | Case-sensitive equality, prefix and substring, in that order. Only equality contributes to `exact_total`. One-edit basename suggestions from `--fuzzy` stay outside all totals. |
+
+Combine an exact `--path`, a `--folder` subtree and repeated `--filter key=value`
+conditions. Each raw field must be a string or a list of strings containing
+the requested value. Quote YAML values such as `"true"` to keep them strings.
+Use `--okf-filter` for `kind`, `profile_state`, `expiry`, `status`,
+`recorded_tier`, `review_applicability`, `reviewer`, `findings` or
+`superseded`. Each key can appear once per filter type.
+
+`expiry=expired` also selects `stale`. Missing and malformed dates have
+separate values. Use a full prefixed code for `findings`. A reviewer match
+can refer to an older claim. A recorded human review has unknown
+applicability to today's bytes. `superseded=true` requires a deprecated
+concept with a valid replacement claim. Docbank leaves the replacement
+unopened.
+
+### Follow a link or trace a footnote
+
+Use `links` to see outgoing occurrences, resolved backlinks or broken
+destinations across the collection. Ambiguous targets stay ambiguous.
+Missing and inaccessible targets both appear unresolved. The report
+separates occurrences, distinct referring lineages and ordinary referring
+notes. Stored indexes and logs have their own counts. An editorial date
+belongs to a log entry. It cannot establish which file occupied the
+target path on that date. Wikilinks and name fallbacks are navigation
+aids. Check `okf_edge` for exact concept links.
+
+`citations inspect` joins a literal prose label such as `[^a]` to a unique
+case-sensitive `id` in the same note's `sources`. Duplicate IDs are
+ambiguous. Original byte spans include the label and exclude the end
+offset. Code, definitions, images and navigation links do not count.
+
+`citations find` includes authorized notes skipped by search and excludes
+reserved `index.md` and `log.md` files. An unused declaration cannot count
+as a citation. Unmatched, ambiguous and invalid-resource labels appear
+separately for notes declaring the requested resource. If a note cannot
+be checked, `complete` is false and the audit omits the exact total.
+A disconnected root leaves the request pending. **Support unchecked**
+means that attribution alone cannot verify the claim.
+
+See the [CLI flags and paging rules](../cli-reference.md#docbank-memory-query)
+and [MCP tools](mcp.md#memory-discovery-tools).
+
 ## Search by effective date
 
 Processing search ranks documents in force ahead of superseded, expired, and future documents before applying the result limit. It keeps their retrieval scores. The PATH column explains each out-of-force result, for example `(superseded by /leases/lease-2025.pdf)`. Agent output includes `validity` and `validity_reason` fields.

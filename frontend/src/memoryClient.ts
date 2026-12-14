@@ -47,7 +47,21 @@ export interface Hold {
   released?: boolean;
 }
 
+// The active scope supplies the collection, never a form field or a previous page.
+export type DiscoveryRequest =
+  | { kind: "query"; params: Omit<generated.QueryMemoryRequest, "collection_id"> }
+  | { kind: "links"; params: Omit<generated.ListMemoryLinksRequest, "collection_id"> }
+  | { kind: "inspect"; params: Omit<generated.InspectMemoryCitationsRequest, "collection_id"> }
+  | { kind: "find"; params: Omit<generated.FindMemoryCitationsRequest, "collection_id"> };
+
+export type DiscoveryResult =
+  | { kind: "query"; report: generated.QueryMemoryReport }
+  | { kind: "links"; report: generated.ListMemoryLinksReport }
+  | { kind: "inspect"; report: generated.InspectMemoryCitationsReport }
+  | { kind: "find"; report: generated.FindMemoryCitationsReport };
+
 export interface MemoryClient {
+  discover?(scope: Scope, request: DiscoveryRequest, signal: AbortSignal): Promise<DiscoveryResult>;
   collections(signal: AbortSignal): Promise<Scope[]>;
   page(scope: Scope, q: string, cursor: string | undefined, signal: AbortSignal): Promise<Page>;
   history(
@@ -350,6 +364,9 @@ function holdDetails(h: generated.MemoryHold): Hold {
 
 export function memoryClient(session: string): MemoryClient {
   return {
+    discover(scope, request, signal) {
+      return readDiscovery(session, scope, request, signal);
+    },
     async collections(signal) {
       const { items } = await generated.listMemoryCollections({ session, signal });
       return items.map(scopeOf);
@@ -474,4 +491,285 @@ export function memoryClient(session: string): MemoryClient {
       check(h.hold_id === id && h.released_at !== undefined && sameReceipt(h.observation, r));
     },
   };
+}
+
+function checkDiscoveryReceipt(scope: Scope, receipt: Receipt, lineage?: string) {
+  checkScope(scope, receipt);
+  if (lineage !== undefined) requireBinding(receipt.lineage_id === lineage);
+  check(validReceipt(receipt));
+}
+
+function count(value: number) {
+  return Number.isSafeInteger(value) && value >= 0;
+}
+
+function indexed(readiness: string | undefined) {
+  return readiness === "ready" || readiness === "partial" || readiness === "pending";
+}
+
+function checkDiscoveryPage(
+  scope: Scope,
+  request: { cursor?: string; limit?: number },
+  page: { collection_id: string; truncated: boolean; next_cursor?: string },
+  rows: number,
+) {
+  requireBinding(page.collection_id === scope.c);
+  check(
+    rows <= (request.limit ?? 20) &&
+      page.truncated === !!page.next_cursor &&
+      (!page.next_cursor || (rows > 0 && page.next_cursor !== request.cursor)),
+  );
+}
+
+function checkQuery(scope: Scope, q: generated.QueryMemoryRequest, r: generated.QueryMemoryReport) {
+  const rows = r.items.length + r.suggestions.length + r.buckets.length;
+  checkDiscoveryPage(scope, q, r, rows);
+  requireBinding(r.mode === q.mode);
+  check(
+    r.coverage === "indexed" &&
+      validTime(r.as_of) &&
+      count(r.total) &&
+      r.total >= r.items.length &&
+      count(r.concepts) &&
+      r.concepts <= r.total &&
+      count(r.exact_total) &&
+      r.exact_total <= r.total &&
+      count(r.missing) &&
+      r.missing <= r.total &&
+      (q.mode === "path" || r.exact_total === 0) &&
+      (q.fuzzy || !r.suggestions.length) &&
+      (q.mode === "aggregate" ? !r.items.length : !r.buckets.length && !r.missing) &&
+      (q.mode !== "count" || rows === 0),
+  );
+  for (const b of r.buckets) check(count(b.count) && b.count > 0 && b.count <= r.total);
+  const folder = q.folder ? q.folder.replace(/\/$/, "") + "/" : "";
+  const seen = new Set<string>();
+  for (const item of [...r.items, ...r.suggestions]) {
+    checkDiscoveryReceipt(scope, item);
+    requireBinding((!q.path || item.path === q.path) && item.path.startsWith(folder));
+    check(
+      !seen.has(item.lineage_id) &&
+        indexed(item.readiness) &&
+        (!item.excerpt ||
+          ((q.mode === "note" || q.mode === "body") &&
+            typeof item.excerpt === "string" &&
+            Array.from(item.excerpt).length <= 256)),
+    );
+    seen.add(item.lineage_id);
+  }
+}
+
+function checkLinks(
+  scope: Scope,
+  q: generated.ListMemoryLinksRequest,
+  r: generated.ListMemoryLinksReport,
+) {
+  checkDiscoveryPage(scope, q, r, r.items.length);
+  requireBinding(
+    r.direction === q.direction &&
+      r.lineage_id === q.lineage_id &&
+      r.status === q.status &&
+      r.source_kind === q.source_kind,
+  );
+  check(r.population === "indexed" && count(r.occurrences) && r.occurrences >= r.items.length);
+  const remaining = new Map<string, number>();
+  let occurrences = 0;
+  let lineages = 0;
+  for (const group of r.by_source_kind) {
+    check(
+      ["note", "index", "log"].includes(group.source_kind) &&
+        !remaining.has(group.source_kind) &&
+        count(group.referring_lineages) &&
+        count(group.occurrences) &&
+        group.occurrences >= group.referring_lineages &&
+        (group.occurrences === 0) === (group.referring_lineages === 0) &&
+        (!q.source_kind || group.source_kind === q.source_kind || !group.occurrences) &&
+        (group.source_kind !== "note" || group.referring_lineages === r.referring_notes),
+    );
+    remaining.set(group.source_kind, group.occurrences);
+    occurrences += group.occurrences;
+    lineages += group.referring_lineages;
+  }
+  check(remaining.size === 3 && occurrences === r.occurrences && lineages === r.referring_lineages);
+  for (const link of r.items) {
+    checkDiscoveryReceipt(scope, link.source, q.direction === "from" ? q.lineage_id : undefined);
+    const available = remaining.get(link.source_kind) ?? 0;
+    check(available > 0 && indexed(link.source_readiness));
+    remaining.set(link.source_kind, available - 1);
+    requireBinding(
+      (!q.status || q.status === link.status) &&
+        (!q.source_kind || q.source_kind === link.source_kind),
+    );
+    check(
+      count(link.start) &&
+        count(link.end) &&
+        link.start < link.end &&
+        link.end <= link.source.size &&
+        (!link.editorial_date || link.source_kind === "log"),
+    );
+    if (link.status === "resolved") {
+      check(
+        q.direction !== "broken" &&
+          !!link.target &&
+          !!link.resolution &&
+          indexed(link.target_readiness),
+      );
+      checkDiscoveryReceipt(scope, link.target, q.direction === "to" ? q.lineage_id : undefined);
+      check(
+        !link.okf_edge ||
+          (link.kind !== "wikilink" && link.resolution === "exact" && link.okf_kind === "concept"),
+      );
+    } else {
+      check(
+        (link.status === "ambiguous" || link.status === "unresolved") &&
+          q.direction !== "to" &&
+          !link.target &&
+          !link.target_readiness &&
+          !link.resolution &&
+          !link.okf_edge,
+      );
+    }
+  }
+}
+
+function checkLabel(label: generated.MemoryCitationLabel, size: number) {
+  check(!!label.label && label.count > 0 && label.count === label.spans.length);
+  const length = new TextEncoder().encode(label.label).length + 3;
+  let end = 0;
+  for (const span of label.spans) {
+    check(
+      count(span.start) &&
+        span.start >= end &&
+        span.end - span.start === length &&
+        span.end <= size,
+    );
+    end = span.end;
+  }
+  const slots = label.source_indices;
+  check(slots.every((slot, i) => count(slot) && slot < 4096 && (!i || slot > slots[i - 1]!)));
+  if (label.status === "matched") check(slots.length === 1 && !!label.resource?.trim());
+  else
+    check(
+      !label.resource &&
+        ((label.status === "ambiguous" && slots.length > 1) ||
+          (label.status === "unmatched" && !slots.length) ||
+          (label.status === "invalid_resource" && slots.length === 1)),
+    );
+}
+
+function checkInspection(scope: Scope, lineage: string, r: generated.InspectMemoryCitationsReport) {
+  requireBinding(r.collection_id === scope.c && r.lineage_id === lineage);
+  checkDiscoveryReceipt(scope, r.observation, lineage);
+  check(r.support === "Support unchecked" && !!r.syntax);
+  check(
+    indexed(r.readiness) || r.readiness === "not_indexed" || r.readiness === "retrieval_excluded",
+  );
+  const indices = new Map<string, number[]>();
+  for (const [index, source] of r.sources.entries()) {
+    if (!source.id) continue;
+    const slots = indices.get(source.id) ?? [];
+    slots.push(index);
+    indices.set(source.id, slots);
+  }
+  for (const index of [...r.shape_errors, ...r.unkeyed_indices])
+    check(count(index) && index < r.sources.length);
+  for (const label of r.labels) {
+    checkLabel(label, r.observation.size);
+    const slots = indices.get(label.label) ?? [];
+    check(
+      slots.length === label.source_indices.length &&
+        slots.every((slot, i) => slot === label.source_indices[i]),
+    );
+    if (slots.length === 1) check((label.resource ?? "") === r.sources[slots[0]!]!.resource);
+  }
+}
+
+function checkCiting(
+  scope: Scope,
+  q: generated.FindMemoryCitationsRequest,
+  r: generated.FindMemoryCitationsReport,
+) {
+  checkDiscoveryPage(scope, q, r, r.items.length + r.diagnostics.length);
+  requireBinding(r.resource === q.resource);
+  check(
+    r.support === "Support unchecked" &&
+      r.complete === (r.reasons.length === 0) &&
+      r.reasons.every((reason) =>
+        ["unavailable", "limit", "malformed_frontmatter"].includes(reason),
+      ) &&
+      (r.complete
+        ? r.total != null && count(r.total) && r.total >= r.items.length
+        : r.total === undefined),
+  );
+  for (const row of [...r.items, ...r.diagnostics]) {
+    checkDiscoveryReceipt(scope, row);
+    check(!/(^|\/)(index|log)\.md$/.test(row.path));
+    check(
+      indexed(row.readiness)
+        ? !row.reason
+        : (row.readiness === "not_indexed" || row.readiness === "retrieval_excluded") &&
+            row.reason === row.readiness,
+    );
+  }
+  const seen = new Set<string>();
+  for (const item of r.items) {
+    check(!seen.has(item.lineage_id));
+    seen.add(item.lineage_id);
+    let occurrences = 0;
+    for (const label of item.labels) {
+      checkLabel(label, item.size);
+      requireBinding(label.status === "matched" && label.resource === q.resource);
+      occurrences += label.count;
+    }
+    check(occurrences > 0 && item.count === occurrences);
+  }
+  for (const diagnostic of r.diagnostics) {
+    check(diagnostic.status !== "matched");
+    checkLabel(diagnostic, diagnostic.size);
+  }
+}
+
+async function readDiscovery(
+  session: string,
+  scope: Scope,
+  request: DiscoveryRequest,
+  signal: AbortSignal,
+): Promise<DiscoveryResult> {
+  const body = { ...request.params, collection_id: scope.c };
+  if (new TextEncoder().encode(JSON.stringify(body)).length > 16 << 10)
+    throw new APIError("Discovery request too large", 413, "memory_limit");
+  // Empty pages and totals carry no observation from which to check the vault.
+  await verifyVault(scope, session, signal);
+  const options = { session, signal, cache: "no-store", responseLimit: 1 << 20 } as const;
+  const { kind, params } = request;
+  switch (kind) {
+    case "query": {
+      const q = { ...params, collection_id: scope.c };
+      const report = await generated.queryMemory(q, options);
+      signal.throwIfAborted();
+      checkQuery(scope, q, report);
+      return { kind, report };
+    }
+    case "links": {
+      const q = { ...params, collection_id: scope.c };
+      const report = await generated.listMemoryLinks(q, options);
+      signal.throwIfAborted();
+      checkLinks(scope, q, report);
+      return { kind, report };
+    }
+    case "inspect": {
+      const q = { ...params, collection_id: scope.c };
+      const report = await generated.inspectMemoryCitations(q, options);
+      signal.throwIfAborted();
+      checkInspection(scope, q.lineage_id, report);
+      return { kind, report };
+    }
+    case "find": {
+      const q = { ...params, collection_id: scope.c };
+      const report = await generated.findMemoryCitations(q, options);
+      signal.throwIfAborted();
+      checkCiting(scope, q, report);
+      return { kind, report };
+    }
+  }
 }

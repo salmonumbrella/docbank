@@ -7821,6 +7821,79 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/query
         name: query
+    FindMemoryCitationsReport:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/FindMemoryCitationsReport.json
+          format: uri
+          readOnly: true
+          type: string
+        collection_id:
+          type: string
+        complete:
+          type: boolean
+        diagnostics:
+          items:
+            $ref: "#/components/schemas/MemoryCitationDiagnostic"
+          type: array
+        items:
+          items:
+            $ref: "#/components/schemas/MemoryCitingNote"
+          type: array
+        next_cursor:
+          type: string
+        reasons:
+          items:
+            type: string
+          type: array
+        resource:
+          type: string
+        support:
+          type: string
+        total:
+          format: int64
+          type: integer
+        truncated:
+          type: boolean
+      required:
+        - collection_id
+        - resource
+        - support
+        - complete
+        - reasons
+        - items
+        - diagnostics
+        - truncated
+      type: object
+      x-go-type: api.FindMemoryCitationsReport
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    FindMemoryCitationsRequest:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        cursor:
+          type: string
+        limit:
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        resource:
+          type: string
+      required:
+        - collection_id
+        - resource
+      type: object
+      x-go-type: api.FindMemoryCitationsRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     ForgetBackupSnapshotsRequest:
       additionalProperties: false
       properties:
@@ -8532,6 +8605,82 @@ components:
         repo:
           type: string
       type: object
+    InspectMemoryCitationsReport:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/InspectMemoryCitationsReport.json
+          format: uri
+          readOnly: true
+          type: string
+        collection_id:
+          type: string
+        duplicate_ids:
+          items:
+            type: string
+          type: array
+        labels:
+          items:
+            $ref: "#/components/schemas/MemoryCitationLabel"
+          type: array
+        lineage_id:
+          type: string
+        observation:
+          $ref: "#/components/schemas/MemoryObservation"
+        readiness:
+          type: string
+        shape_errors:
+          items:
+            format: int64
+            type: integer
+          type: array
+        sources:
+          items:
+            $ref: "#/components/schemas/OKFSource"
+          type: array
+        support:
+          type: string
+        syntax:
+          type: string
+        unkeyed_indices:
+          items:
+            format: int64
+            type: integer
+          type: array
+      required:
+        - observation
+        - readiness
+        - syntax
+        - support
+        - collection_id
+        - lineage_id
+        - sources
+        - unkeyed_indices
+        - shape_errors
+        - duplicate_ids
+        - labels
+      type: object
+      x-go-type: api.InspectMemoryCitationsReport
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    InspectMemoryCitationsRequest:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        lineage_id:
+          type: string
+      required:
+        - collection_id
+        - lineage_id
+      type: object
+      x-go-type: api.InspectMemoryCitationsRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     Issue:
       additionalProperties: false
       properties:
@@ -8796,6 +8945,106 @@ components:
       required:
         - lanes
       type: object
+    ListMemoryLinksReport:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/ListMemoryLinksReport.json
+          format: uri
+          readOnly: true
+          type: string
+        by_source_kind:
+          items:
+            $ref: "#/components/schemas/MemoryLinkCount"
+          type: array
+        collection_id:
+          type: string
+        direction:
+          type: string
+        items:
+          items:
+            $ref: "#/components/schemas/MemoryLinkItem"
+          type: array
+        lineage_id:
+          type: string
+        next_cursor:
+          type: string
+        occurrences:
+          format: int64
+          type: integer
+        population:
+          enum:
+            - indexed
+          type: string
+        referring_lineages:
+          format: int64
+          type: integer
+        referring_notes:
+          format: int64
+          type: integer
+        source_kind:
+          type: string
+        status:
+          type: string
+        truncated:
+          type: boolean
+      required:
+        - collection_id
+        - direction
+        - population
+        - referring_lineages
+        - referring_notes
+        - occurrences
+        - by_source_kind
+        - items
+        - truncated
+      type: object
+      x-go-type: api.ListMemoryLinksReport
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    ListMemoryLinksRequest:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        cursor:
+          type: string
+        direction:
+          enum:
+            - from
+            - to
+            - broken
+          type: string
+        limit:
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        lineage_id:
+          type: string
+        source_kind:
+          enum:
+            - note
+            - index
+            - log
+          type: string
+        status:
+          enum:
+            - resolved
+            - unresolved
+            - ambiguous
+          type: string
+      required:
+        - collection_id
+        - direction
+      type: object
+      x-go-type: api.ListMemoryLinksRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     LocalTextApplyRequest:
       additionalProperties: false
       properties:
@@ -10325,6 +10574,188 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/document/bundle
         name: bundle
+    MemoryCitationDiagnostic:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        content_version_id:
+          type: string
+        count:
+          format: int64
+          type: integer
+        label:
+          type: string
+        lineage_id:
+          type: string
+        node_id:
+          format: int64
+          type: integer
+        observed_at:
+          format: date-time
+          type: string
+        path:
+          type: string
+        readiness:
+          type: string
+        reason:
+          type: string
+        resource:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+        source_indices:
+          items:
+            format: int64
+            type: integer
+          type: array
+        spans:
+          items:
+            $ref: "#/components/schemas/MemoryCitationSpan"
+          type: array
+        status:
+          enum:
+            - matched
+            - unmatched
+            - ambiguous
+            - invalid_resource
+          type: string
+        vault_id:
+          type: string
+      required:
+        - readiness
+        - collection_id
+        - lineage_id
+        - vault_id
+        - path
+        - content_version_id
+        - sha256
+        - node_id
+        - size
+        - observed_at
+        - label
+        - status
+        - source_indices
+        - count
+        - spans
+      type: object
+      x-go-type: api.MemoryCitationDiagnostic
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    MemoryCitationLabel:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        label:
+          type: string
+        resource:
+          type: string
+        source_indices:
+          items:
+            format: int64
+            type: integer
+          type: array
+        spans:
+          items:
+            $ref: "#/components/schemas/MemoryCitationSpan"
+          type: array
+        status:
+          enum:
+            - matched
+            - unmatched
+            - ambiguous
+            - invalid_resource
+          type: string
+      required:
+        - label
+        - status
+        - source_indices
+        - count
+        - spans
+      type: object
+      x-go-type: processing.MemoryCitationLabel
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/processing
+        name: processing
+    MemoryCitationSpan:
+      additionalProperties: false
+      properties:
+        end:
+          format: int64
+          type: integer
+        start:
+          format: int64
+          type: integer
+      required:
+        - start
+        - end
+      type: object
+      x-go-type: processing.MemoryCitationSpan
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/processing
+        name: processing
+    MemoryCitingNote:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        content_version_id:
+          type: string
+        count:
+          format: int64
+          type: integer
+        labels:
+          items:
+            $ref: "#/components/schemas/MemoryCitationLabel"
+          type: array
+        lineage_id:
+          type: string
+        node_id:
+          format: int64
+          type: integer
+        observed_at:
+          format: date-time
+          type: string
+        path:
+          type: string
+        readiness:
+          type: string
+        reason:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+        title:
+          type: string
+        vault_id:
+          type: string
+      required:
+        - title
+        - readiness
+        - count
+        - labels
+        - collection_id
+        - lineage_id
+        - vault_id
+        - path
+        - content_version_id
+        - sha256
+        - node_id
+        - size
+        - observed_at
+      type: object
+      x-go-type: api.MemoryCitingNote
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     MemoryCollectionPage:
       additionalProperties: false
       properties:
@@ -10551,6 +10982,85 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/store
         name: store
+    MemoryLinkCount:
+      additionalProperties: false
+      properties:
+        occurrences:
+          format: int64
+          type: integer
+        referring_lineages:
+          format: int64
+          type: integer
+        source_kind:
+          type: string
+      required:
+        - source_kind
+        - referring_lineages
+        - occurrences
+      type: object
+      x-go-type: api.MemoryLinkCount
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    MemoryLinkItem:
+      additionalProperties: false
+      properties:
+        destination:
+          type: string
+        editorial_date:
+          type: string
+        end:
+          format: int64
+          type: integer
+        fragment:
+          type: string
+        kind:
+          type: string
+        okf_edge:
+          type: boolean
+        okf_kind:
+          type: string
+        resolution:
+          type: string
+        source:
+          $ref: "#/components/schemas/MemoryObservation"
+        source_kind:
+          enum:
+            - note
+            - index
+            - log
+          type: string
+        source_readiness:
+          type: string
+        start:
+          format: int64
+          type: integer
+        status:
+          enum:
+            - resolved
+            - unresolved
+            - ambiguous
+          type: string
+        target:
+          $ref: "#/components/schemas/MemoryObservation"
+        target_readiness:
+          type: string
+      required:
+        - source
+        - source_readiness
+        - source_kind
+        - okf_kind
+        - status
+        - okf_edge
+        - kind
+        - destination
+        - start
+        - end
+      type: object
+      x-go-type: api.MemoryLinkItem
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     MemoryLogEntry:
       additionalProperties: false
       properties:
@@ -11019,6 +11529,68 @@ components:
         - collection_id
       type: object
       x-go-type: api.MemoryOutlineRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    MemoryQueryBucket:
+      additionalProperties: false
+      properties:
+        count:
+          format: int64
+          type: integer
+        key:
+          type: string
+      required:
+        - key
+        - count
+      type: object
+      x-go-type: api.MemoryQueryBucket
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    MemoryQueryItem:
+      additionalProperties: false
+      properties:
+        collection_id:
+          type: string
+        content_version_id:
+          type: string
+        excerpt:
+          type: string
+        lineage_id:
+          type: string
+        node_id:
+          format: int64
+          type: integer
+        observed_at:
+          format: date-time
+          type: string
+        okf:
+          $ref: "#/components/schemas/MemoryOKFAnnotation"
+        path:
+          type: string
+        readiness:
+          type: string
+        sha256:
+          type: string
+        size:
+          format: int64
+          type: integer
+        vault_id:
+          type: string
+      required:
+        - readiness
+        - collection_id
+        - lineage_id
+        - vault_id
+        - path
+        - content_version_id
+        - sha256
+        - node_id
+        - size
+        - observed_at
+      type: object
+      x-go-type: api.MemoryQueryItem
       x-go-type-import:
         path: go.kenn.io/docbank/internal/api
         name: api
@@ -19471,6 +20043,121 @@ components:
         - terms
       type: object
       x-go-type: api.QueryHighlightPreview
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    QueryMemoryReport:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/QueryMemoryReport.json
+          format: uri
+          readOnly: true
+          type: string
+        as_of:
+          format: date-time
+          type: string
+        buckets:
+          items:
+            $ref: "#/components/schemas/MemoryQueryBucket"
+          type: array
+        collection_id:
+          type: string
+        concepts:
+          format: int64
+          type: integer
+        coverage:
+          enum:
+            - indexed
+          type: string
+        exact_total:
+          format: int64
+          type: integer
+        items:
+          items:
+            $ref: "#/components/schemas/MemoryQueryItem"
+          type: array
+        missing:
+          format: int64
+          type: integer
+        mode:
+          type: string
+        next_cursor:
+          type: string
+        suggestions:
+          items:
+            $ref: "#/components/schemas/MemoryQueryItem"
+          type: array
+        total:
+          format: int64
+          type: integer
+        truncated:
+          type: boolean
+      required:
+        - collection_id
+        - mode
+        - coverage
+        - as_of
+        - total
+        - concepts
+        - exact_total
+        - missing
+        - items
+        - buckets
+        - suggestions
+        - truncated
+      type: object
+      x-go-type: api.QueryMemoryReport
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
+    QueryMemoryRequest:
+      additionalProperties: false
+      properties:
+        by:
+          type: string
+        collection_id:
+          format: uuid
+          type: string
+        cursor:
+          type: string
+        filters:
+          additionalProperties:
+            type: string
+          type: object
+        folder:
+          type: string
+        fuzzy:
+          type: boolean
+        limit:
+          format: int64
+          maximum: 100
+          minimum: 1
+          type: integer
+        mode:
+          enum:
+            - metadata
+            - body
+            - note
+            - count
+            - aggregate
+            - path
+          type: string
+        okf_filters:
+          additionalProperties:
+            type: string
+          type: object
+        path:
+          type: string
+        text:
+          type: string
+      required:
+        - collection_id
+        - mode
+      type: object
+      x-go-type: api.QueryMemoryRequest
       x-go-type-import:
         path: go.kenn.io/docbank/internal/api
         name: api
@@ -29479,6 +30166,172 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Service Unavailable
       summary: Release one Memory hold without deleting its version
+  /api/v1/memory/citations/find:
+    post:
+      operationId: findMemoryCitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FindMemoryCitationsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindMemoryCitationsReport"
+          description: Find current Memory notes citing an exact resource
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "408":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Timeout
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: Find current Memory notes citing an exact resource
+  /api/v1/memory/citations/inspect:
+    post:
+      operationId: inspectMemoryCitations
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectMemoryCitationsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectMemoryCitationsReport"
+          description: Inspect literal footnote attribution in one current Memory source
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "408":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Timeout
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: Inspect literal footnote attribution in one current Memory source
   /api/v1/memory/collections:
     get:
       operationId: listMemoryCollections
@@ -29878,6 +30731,89 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway Timeout
       summary: List recoverable observations by historical path or lineage
+  /api/v1/memory/links:
+    post:
+      operationId: listMemoryLinks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ListMemoryLinksRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListMemoryLinksReport"
+          description: Follow authored links between current indexed Memory notes
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "408":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Timeout
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: Follow authored links between current indexed Memory notes
   /api/v1/memory/okf:
     post:
       operationId: inspectMemoryBundle
@@ -30056,6 +30992,89 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway Timeout
       summary: List headings in the original Memory source
+  /api/v1/memory/query:
+    post:
+      operationId: queryMemory
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryMemoryRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/QueryMemoryReport"
+          description: Query and count current indexed Memory notes
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "408":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Timeout
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: Query and count current indexed Memory notes
   /api/v1/memory/read:
     post:
       operationId: readMemory

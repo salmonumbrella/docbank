@@ -284,6 +284,9 @@ func (r *webSessionRegistry) waitRevocations() {
 }
 
 func webSessionRequestAllowed(r *http.Request) bool {
+	if isMemoryDiscoveryPath(r.URL.Path) {
+		return r.Method == http.MethodPost && r.URL.EscapedPath() == r.URL.Path && r.URL.RawQuery == "" && !r.URL.ForceQuery
+	}
 	if path, ok := strings.CutPrefix(r.URL.Path, "/api/v1/memory/"); ok {
 		return memoryBrowserRequestAllowed(r, path)
 	}

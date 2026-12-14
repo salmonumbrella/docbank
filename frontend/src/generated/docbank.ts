@@ -3560,6 +3560,103 @@ export interface Filters {
   unevaluated?: boolean;
 }
 
+export interface MemoryCitationSpan {
+  end: number;
+  start: number;
+}
+
+export type MemoryCitationDiagnosticStatus = typeof MemoryCitationDiagnosticStatus[keyof typeof MemoryCitationDiagnosticStatus];
+
+
+export const MemoryCitationDiagnosticStatus = {
+  matched: 'matched',
+  unmatched: 'unmatched',
+  ambiguous: 'ambiguous',
+  invalid_resource: 'invalid_resource',
+} as const;
+
+export interface MemoryCitationDiagnostic {
+  collection_id: string;
+  content_version_id: string;
+  count: number;
+  label: string;
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  readiness: string;
+  reason?: string;
+  resource?: string;
+  sha256: string;
+  size: number;
+  source_indices: number[];
+  spans: MemoryCitationSpan[];
+  status: MemoryCitationDiagnosticStatus;
+  vault_id: string;
+}
+
+export type MemoryCitationLabelStatus = typeof MemoryCitationLabelStatus[keyof typeof MemoryCitationLabelStatus];
+
+
+export const MemoryCitationLabelStatus = {
+  matched: 'matched',
+  unmatched: 'unmatched',
+  ambiguous: 'ambiguous',
+  invalid_resource: 'invalid_resource',
+} as const;
+
+export interface MemoryCitationLabel {
+  count: number;
+  label: string;
+  resource?: string;
+  source_indices: number[];
+  spans: MemoryCitationSpan[];
+  status: MemoryCitationLabelStatus;
+}
+
+export interface MemoryCitingNote {
+  collection_id: string;
+  content_version_id: string;
+  count: number;
+  labels: MemoryCitationLabel[];
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  readiness: string;
+  reason?: string;
+  sha256: string;
+  size: number;
+  title: string;
+  vault_id: string;
+}
+
+export interface FindMemoryCitationsReport {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  complete: boolean;
+  diagnostics: MemoryCitationDiagnostic[];
+  items: MemoryCitingNote[];
+  next_cursor?: string;
+  reasons: string[];
+  resource: string;
+  support: string;
+  total?: number;
+  truncated: boolean;
+}
+
+export interface FindMemoryCitationsRequest {
+  collection_id: string;
+  cursor?: string;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  limit?: number;
+  resource: string;
+}
+
 export interface ForgetBackupSnapshotsRequest {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -3844,6 +3941,47 @@ export interface InitBackupRepositoryRequest {
   repo?: string;
 }
 
+export interface MemoryObservation {
+  collection_id: string;
+  content_version_id: string;
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  sha256: string;
+  size: number;
+  vault_id: string;
+}
+
+export interface OKFSource {
+  author?: string;
+  id?: string;
+  last_modified?: string;
+  resource: string;
+  title?: string;
+}
+
+export interface InspectMemoryCitationsReport {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  duplicate_ids: string[];
+  labels: MemoryCitationLabel[];
+  lineage_id: string;
+  observation: MemoryObservation;
+  readiness: string;
+  shape_errors: number[];
+  sources: OKFSource[];
+  support: string;
+  syntax: string;
+  unkeyed_indices: number[];
+}
+
+export interface InspectMemoryCitationsRequest {
+  collection_id: string;
+  lineage_id: string;
+}
+
 export type IssueTermReportDownloadRequestFormat = typeof IssueTermReportDownloadRequestFormat[keyof typeof IssueTermReportDownloadRequestFormat];
 
 
@@ -3971,6 +4109,114 @@ export interface LanesOutputBody {
   readonly $schema?: string;
   lanes: LocalTextLane[];
   reason?: string;
+}
+
+export type ListMemoryLinksReportPopulation = typeof ListMemoryLinksReportPopulation[keyof typeof ListMemoryLinksReportPopulation];
+
+
+export const ListMemoryLinksReportPopulation = {
+  indexed: 'indexed',
+} as const;
+
+export interface MemoryLinkCount {
+  occurrences: number;
+  referring_lineages: number;
+  source_kind: string;
+}
+
+export type MemoryLinkItemSourceKind = typeof MemoryLinkItemSourceKind[keyof typeof MemoryLinkItemSourceKind];
+
+
+export const MemoryLinkItemSourceKind = {
+  note: 'note',
+  index: 'index',
+  log: 'log',
+} as const;
+
+export type MemoryLinkItemStatus = typeof MemoryLinkItemStatus[keyof typeof MemoryLinkItemStatus];
+
+
+export const MemoryLinkItemStatus = {
+  resolved: 'resolved',
+  unresolved: 'unresolved',
+  ambiguous: 'ambiguous',
+} as const;
+
+export interface MemoryLinkItem {
+  destination: string;
+  editorial_date?: string;
+  end: number;
+  fragment?: string;
+  kind: string;
+  okf_edge: boolean;
+  okf_kind: string;
+  resolution?: string;
+  source: MemoryObservation;
+  source_kind: MemoryLinkItemSourceKind;
+  source_readiness: string;
+  start: number;
+  status: MemoryLinkItemStatus;
+  target?: MemoryObservation;
+  target_readiness?: string;
+}
+
+export interface ListMemoryLinksReport {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  by_source_kind: MemoryLinkCount[];
+  collection_id: string;
+  direction: string;
+  items: MemoryLinkItem[];
+  lineage_id?: string;
+  next_cursor?: string;
+  occurrences: number;
+  population: ListMemoryLinksReportPopulation;
+  referring_lineages: number;
+  referring_notes: number;
+  source_kind?: string;
+  status?: string;
+  truncated: boolean;
+}
+
+export type ListMemoryLinksRequestDirection = typeof ListMemoryLinksRequestDirection[keyof typeof ListMemoryLinksRequestDirection];
+
+
+export const ListMemoryLinksRequestDirection = {
+  from: 'from',
+  to: 'to',
+  broken: 'broken',
+} as const;
+
+export type ListMemoryLinksRequestSourceKind = typeof ListMemoryLinksRequestSourceKind[keyof typeof ListMemoryLinksRequestSourceKind];
+
+
+export const ListMemoryLinksRequestSourceKind = {
+  note: 'note',
+  index: 'index',
+  log: 'log',
+} as const;
+
+export type ListMemoryLinksRequestStatus = typeof ListMemoryLinksRequestStatus[keyof typeof ListMemoryLinksRequestStatus];
+
+
+export const ListMemoryLinksRequestStatus = {
+  resolved: 'resolved',
+  unresolved: 'unresolved',
+  ambiguous: 'ambiguous',
+} as const;
+
+export interface ListMemoryLinksRequest {
+  collection_id: string;
+  cursor?: string;
+  direction: ListMemoryLinksRequestDirection;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  limit?: number;
+  lineage_id?: string;
+  source_kind?: ListMemoryLinksRequestSourceKind;
+  status?: ListMemoryLinksRequestStatus;
 }
 
 export type LocalTextApplyRequestServer = typeof LocalTextApplyRequestServer[keyof typeof LocalTextApplyRequestServer];
@@ -4541,18 +4787,6 @@ export interface MemoryHeading {
   title_truncated: boolean;
 }
 
-export interface MemoryObservation {
-  collection_id: string;
-  content_version_id: string;
-  lineage_id: string;
-  node_id: number;
-  observed_at: string;
-  path: string;
-  sha256: string;
-  size: number;
-  vault_id: string;
-}
-
 export interface MemoryHistoryItem {
   checkpoint_times: string[];
   observation: MemoryObservation;
@@ -4711,14 +4945,6 @@ export interface OKFEvent {
   by: string;
 }
 
-export interface OKFSource {
-  author?: string;
-  id?: string;
-  last_modified?: string;
-  resource: string;
-  title?: string;
-}
-
 export interface OKFEvidence {
   aliases?: string[];
   expiry?: string;
@@ -4866,6 +5092,26 @@ export interface MemoryOutlineRequest {
      */
   offset: number;
   path?: string;
+}
+
+export interface MemoryQueryBucket {
+  count: number;
+  key: string;
+}
+
+export interface MemoryQueryItem {
+  collection_id: string;
+  content_version_id: string;
+  excerpt?: string;
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  okf?: MemoryOKFAnnotation;
+  path: string;
+  readiness: string;
+  sha256: string;
+  size: number;
+  vault_id: string;
 }
 
 export type MemoryReadPageSelection = typeof MemoryReadPageSelection[keyof typeof MemoryReadPageSelection];
@@ -8594,6 +8840,65 @@ export interface QueryHighlightPreview {
   query_fingerprint: string;
   /** @maxItems 64 */
   terms: string[];
+}
+
+export type QueryMemoryReportCoverage = typeof QueryMemoryReportCoverage[keyof typeof QueryMemoryReportCoverage];
+
+
+export const QueryMemoryReportCoverage = {
+  indexed: 'indexed',
+} as const;
+
+export interface QueryMemoryReport {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  as_of: string;
+  buckets: MemoryQueryBucket[];
+  collection_id: string;
+  concepts: number;
+  coverage: QueryMemoryReportCoverage;
+  exact_total: number;
+  items: MemoryQueryItem[];
+  missing: number;
+  mode: string;
+  next_cursor?: string;
+  suggestions: MemoryQueryItem[];
+  total: number;
+  truncated: boolean;
+}
+
+export type QueryMemoryRequestFilters = {[key: string]: string};
+
+export type QueryMemoryRequestMode = typeof QueryMemoryRequestMode[keyof typeof QueryMemoryRequestMode];
+
+
+export const QueryMemoryRequestMode = {
+  metadata: 'metadata',
+  body: 'body',
+  note: 'note',
+  count: 'count',
+  aggregate: 'aggregate',
+  path: 'path',
+} as const;
+
+export type QueryMemoryRequestOkfFilters = {[key: string]: string};
+
+export interface QueryMemoryRequest {
+  by?: string;
+  collection_id: string;
+  cursor?: string;
+  filters?: QueryMemoryRequestFilters;
+  folder?: string;
+  fuzzy?: boolean;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  limit?: number;
+  mode: QueryMemoryRequestMode;
+  okf_filters?: QueryMemoryRequestOkfFilters;
+  path?: string;
+  text?: string;
 }
 
 export interface QueryPreview {
@@ -16336,6 +16641,82 @@ export const releaseArchiveMemoryHold = async (collectionId: string,
 
 
 
+export const getFindMemoryCitationsUrl = () => {
+
+
+
+
+  return `/api/v1/memory/citations/find`
+}
+
+/**
+ * @summary Find current Memory notes citing an exact resource
+ */
+export const findMemoryCitations = async (findMemoryCitationsRequest: FindMemoryCitationsRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<FindMemoryCitationsReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<FindMemoryCitationsReport>(getFindMemoryCitationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(findMemoryCitationsRequest)
+  }
+);}
+
+
+
+export const getInspectMemoryCitationsUrl = () => {
+
+
+
+
+  return `/api/v1/memory/citations/inspect`
+}
+
+/**
+ * @summary Inspect literal footnote attribution in one current Memory source
+ */
+export const inspectMemoryCitations = async (inspectMemoryCitationsRequest: InspectMemoryCitationsRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<InspectMemoryCitationsReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<InspectMemoryCitationsReport>(getInspectMemoryCitationsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(inspectMemoryCitationsRequest)
+  }
+);}
+
+
+
 export const getListMemoryCollectionsUrl = () => {
 
 
@@ -16529,6 +16910,44 @@ return sessionJSON<MemoryHistoryPage>(getListMemoryHistoryUrl(),
 
 
 
+export const getListMemoryLinksUrl = () => {
+
+
+
+
+  return `/api/v1/memory/links`
+}
+
+/**
+ * @summary Follow authored links between current indexed Memory notes
+ */
+export const listMemoryLinks = async (listMemoryLinksRequest: ListMemoryLinksRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<ListMemoryLinksReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<ListMemoryLinksReport>(getListMemoryLinksUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(listMemoryLinksRequest)
+  }
+);}
+
+
+
 export const getInspectMemoryBundleUrl = () => {
 
 
@@ -16600,6 +17019,44 @@ return sessionJSON<MemoryOutlinePage>(getGetMemoryOutlineUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(memoryOutlineRequest)
+  }
+);}
+
+
+
+export const getQueryMemoryUrl = () => {
+
+
+
+
+  return `/api/v1/memory/query`
+}
+
+/**
+ * @summary Query and count current indexed Memory notes
+ */
+export const queryMemory = async (queryMemoryRequest: QueryMemoryRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<QueryMemoryReport> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<QueryMemoryReport>(getQueryMemoryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(queryMemoryRequest)
   }
 );}
 

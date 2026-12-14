@@ -170,6 +170,14 @@ func privateResultError(logger *slog.Logger, method string, request sdkmcp.Reque
 				return result, nil
 			}
 		}
+		if errors.Is(failure, errToolResultTooLarge) {
+			switch call.Params.Name {
+			case inspectMemoryCitationsTool.name, findMemoryCitationsTool.name, listMemoryLinksTool.name, queryMemoryTool.name:
+				if result, ok := domainToolErrorResult("memory_limit", 0); ok {
+					return result, nil
+				}
+			}
+		}
 		failure = reportResultError(call.Params.Name, failure)
 	}
 	logOperationError(logger, method, failure)

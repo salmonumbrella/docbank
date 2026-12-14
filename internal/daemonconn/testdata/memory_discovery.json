@@ -1,0 +1,322 @@
+[
+  {
+    "path": "/api/v1/memory/query",
+    "tool": "query_memory",
+    "args": [
+      "query",
+      "--mode",
+      "note",
+      "--text",
+      "restore",
+      "--folder",
+      "ops/",
+      "--filter",
+      "tags=ops,db",
+      "--filter",
+      "type=Procedure",
+      "--okf-filter",
+      "expiry=expired",
+      "--okf-filter",
+      "reviewer=human:a",
+      "--limit",
+      "1",
+      "--collection",
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "request": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "mode": "note",
+      "text": "restore",
+      "folder": "ops/",
+      "filters": {
+        "tags": "ops,db",
+        "type": "Procedure"
+      },
+      "okf_filters": {
+        "expiry": "expired",
+        "reviewer": "human:a"
+      },
+      "limit": 1
+    },
+    "report": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "mode": "note",
+      "coverage": "indexed",
+      "as_of": "2026-12-14T01:02:03Z",
+      "total": 2,
+      "concepts": 2,
+      "exact_total": 0,
+      "missing": 0,
+      "items": [
+        {
+          "collection_id": "00000000-0000-4000-8000-000000000001",
+          "lineage_id": "00000000-0000-4000-8000-000000000003",
+          "vault_id": "00000000-0000-4000-8000-000000000002",
+          "path": "ops/restore.md",
+          "content_version_id": "00000000-0000-4000-8000-000000000004",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "node_id": 42,
+          "size": 240,
+          "observed_at": "2026-12-14T01:02:03Z",
+          "readiness": "ready",
+          "excerpt": "restore\u001b[2J",
+          "okf": {
+            "kind": "concept",
+            "profile_state": "fail",
+            "expiry": "stale",
+            "status": "draft",
+            "recorded_tier": "human-reviewed",
+            "review_applicability": "unknown",
+            "findings": [
+              "profile.generated"
+            ]
+          }
+        }
+      ],
+      "buckets": [],
+      "suggestions": [],
+      "next_cursor": "cGFnZQ.bmV4dA",
+      "truncated": true
+    },
+    "marker": "applicability unknown"
+  },
+  {
+    "path": "/api/v1/memory/links",
+    "tool": "list_memory_links",
+    "args": [
+      "links",
+      "--direction",
+      "from",
+      "--lineage-id",
+      "00000000-0000-4000-8000-000000000003",
+      "--status",
+      "ambiguous",
+      "--source-kind",
+      "note",
+      "--collection",
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "request": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "direction": "from",
+      "lineage_id": "00000000-0000-4000-8000-000000000003",
+      "status": "ambiguous",
+      "source_kind": "note",
+      "limit": 20
+    },
+    "report": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "lineage_id": "00000000-0000-4000-8000-000000000003",
+      "direction": "from",
+      "status": "ambiguous",
+      "source_kind": "note",
+      "population": "indexed",
+      "referring_lineages": 1,
+      "referring_notes": 1,
+      "occurrences": 1,
+      "by_source_kind": [
+        {
+          "source_kind": "note",
+          "referring_lineages": 1,
+          "occurrences": 1
+        },
+        {
+          "source_kind": "index",
+          "referring_lineages": 0,
+          "occurrences": 0
+        },
+        {
+          "source_kind": "log",
+          "referring_lineages": 0,
+          "occurrences": 0
+        }
+      ],
+      "items": [
+        {
+          "kind": "wikilink",
+          "destination": "Guide\u001b",
+          "fragment": "Plan",
+          "start": 145,
+          "end": 160,
+          "source": {
+            "collection_id": "00000000-0000-4000-8000-000000000001",
+            "lineage_id": "00000000-0000-4000-8000-000000000003",
+            "vault_id": "00000000-0000-4000-8000-000000000002",
+            "path": "ops/restore.md",
+            "content_version_id": "00000000-0000-4000-8000-000000000004",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "node_id": 42,
+            "size": 240,
+            "observed_at": "2026-12-14T01:02:03Z"
+          },
+          "source_readiness": "ready",
+          "source_kind": "note",
+          "okf_kind": "concept",
+          "status": "ambiguous",
+          "okf_edge": false
+        }
+      ],
+      "truncated": false
+    },
+    "marker": "ambiguous"
+  },
+  {
+    "path": "/api/v1/memory/citations/inspect",
+    "tool": "inspect_memory_citations",
+    "args": [
+      "citations",
+      "inspect",
+      "--lineage-id",
+      "00000000-0000-4000-8000-000000000003",
+      "--collection",
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "request": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "lineage_id": "00000000-0000-4000-8000-000000000003"
+    },
+    "report": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "lineage_id": "00000000-0000-4000-8000-000000000003",
+      "observation": {
+        "collection_id": "00000000-0000-4000-8000-000000000001",
+        "lineage_id": "00000000-0000-4000-8000-000000000003",
+        "vault_id": "00000000-0000-4000-8000-000000000002",
+        "path": "ops/restore.md",
+        "content_version_id": "00000000-0000-4000-8000-000000000004",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "node_id": 42,
+        "size": 240,
+        "observed_at": "2026-12-14T01:02:03Z"
+      },
+      "readiness": "ready",
+      "syntax": "Literal labels in prose.",
+      "support": "Support unchecked",
+      "sources": [
+        {
+          "id": "a",
+          "resource": "https://example.invalid/R/"
+        }
+      ],
+      "unkeyed_indices": [],
+      "shape_errors": [],
+      "duplicate_ids": [],
+      "labels": [
+        {
+          "label": "a",
+          "status": "matched",
+          "resource": "https://example.invalid/R/",
+          "source_indices": [
+            0
+          ],
+          "count": 2,
+          "spans": [
+            {
+              "start": 120,
+              "end": 124
+            },
+            {
+              "start": 125,
+              "end": 129
+            }
+          ]
+        }
+      ]
+    },
+    "marker": "Support unchecked"
+  },
+  {
+    "path": "/api/v1/memory/citations/find",
+    "tool": "find_memory_citations",
+    "args": [
+      "citations",
+      "find",
+      "--resource",
+      "https://example.invalid/R/",
+      "--cursor",
+      "cGFnZQ.bmV4dA",
+      "--collection",
+      "00000000-0000-4000-8000-000000000001"
+    ],
+    "request": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "resource": "https://example.invalid/R/",
+      "limit": 20,
+      "cursor": "cGFnZQ.bmV4dA"
+    },
+    "report": {
+      "collection_id": "00000000-0000-4000-8000-000000000001",
+      "resource": "https://example.invalid/R/",
+      "support": "Support unchecked",
+      "complete": false,
+      "reasons": [
+        "unavailable"
+      ],
+      "items": [
+        {
+          "collection_id": "00000000-0000-4000-8000-000000000001",
+          "lineage_id": "00000000-0000-4000-8000-000000000003",
+          "vault_id": "00000000-0000-4000-8000-000000000002",
+          "path": "ops/restore.md",
+          "content_version_id": "00000000-0000-4000-8000-000000000004",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "node_id": 42,
+          "size": 240,
+          "observed_at": "2026-12-14T01:02:03Z",
+          "readiness": "not_indexed",
+          "reason": "not_indexed",
+          "title": "Restore",
+          "count": 2,
+          "labels": [
+            {
+              "label": "a",
+              "status": "matched",
+              "resource": "https://example.invalid/R/",
+              "source_indices": [
+                0
+              ],
+              "count": 2,
+              "spans": [
+                {
+                  "start": 120,
+                  "end": 124
+                },
+                {
+                  "start": 125,
+                  "end": 129
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "diagnostics": [
+        {
+          "collection_id": "00000000-0000-4000-8000-000000000001",
+          "lineage_id": "00000000-0000-4000-8000-000000000003",
+          "vault_id": "00000000-0000-4000-8000-000000000002",
+          "path": "ops/restore.md",
+          "content_version_id": "00000000-0000-4000-8000-000000000004",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "node_id": 42,
+          "size": 240,
+          "observed_at": "2026-12-14T01:02:03Z",
+          "readiness": "not_indexed",
+          "reason": "not_indexed",
+          "label": "A",
+          "status": "unmatched",
+          "source_indices": [],
+          "count": 1,
+          "spans": [
+            {
+              "start": 165,
+              "end": 169
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    "marker": "incomplete"
+  }
+]

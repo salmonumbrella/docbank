@@ -89,6 +89,14 @@ func executeReadTool(
 		output, err = listChanges(ctx, lease, raw)
 	case "list_documents":
 		output, links, err = listDocuments(ctx, daemonDocumentSession(lease), raw)
+	case queryMemoryTool.name:
+		output, err = queryMemory(ctx, lease, raw)
+	case listMemoryLinksTool.name:
+		output, err = listMemoryLinks(ctx, lease, raw)
+	case inspectMemoryCitationsTool.name:
+		output, err = inspectMemoryCitations(ctx, lease, raw)
+	case findMemoryCitationsTool.name:
+		output, err = findMemoryCitations(ctx, lease, raw)
 	case "answer_question":
 		output, links, err = answerQuestion(ctx, daemonAnswerSession(lease), raw)
 	case "search_documents":
@@ -160,6 +168,12 @@ func executeReadTool(
 	result, err := boundedToolSuccess(validator, output, links)
 	if name == memoryOKFTool.name && errors.Is(err, errToolResultTooLarge) {
 		return nil, api.NewError(413, "memory_okf_limit", "")
+	}
+	if errors.Is(err, errToolResultTooLarge) {
+		switch name {
+		case queryMemoryTool.name, listMemoryLinksTool.name, inspectMemoryCitationsTool.name, findMemoryCitationsTool.name:
+			return nil, api.NewError(413, "memory_limit", "")
+		}
 	}
 	if err == nil && name == "get_processing_plan" {
 		plan, ok := output.(processingPlanOutput)
@@ -1071,6 +1085,19 @@ func boundedToolSuccess(
 	complete, err := json.Marshal(result)
 	if err != nil {
 		return nil, err
+	}
+	// Discovery reports can fit once but exceed the limit when duplicated
+	// as escaped JSON. Keep the full validated value in structuredContent.
+	const envelopeAllowance = 4096
+	if len(complete) > maxToolResponseBytes-envelopeAllowance {
+		switch output.(type) {
+		case inspectMemoryCitationsOutput, findMemoryCitationsOutput, listMemoryLinksOutput, queryMemoryOutput:
+			result = toolResult([]byte("Read the complete Memory report in structuredContent. For text-only clients, reduce the page limit where supported."), normalized, links)
+			complete, err = json.Marshal(result)
+			if err != nil {
+				return nil, err
+			}
+		}
 	}
 	if len(complete) > maxToolResponseBytes {
 		return nil, fmt.Errorf("%w: %d bytes", errToolResultTooLarge, len(complete))

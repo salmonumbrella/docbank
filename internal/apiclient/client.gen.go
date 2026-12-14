@@ -6306,6 +6306,100 @@ func (c *Client) ReleaseArchiveMemoryHold(ctx context.Context, options *ReleaseA
 	return responseParser(ctx, resp)
 }
 
+// FindMemoryCitations Find current Memory notes citing an exact resource
+func (c *Client) FindMemoryCitations(ctx context.Context, options *FindMemoryCitationsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*FindMemoryCitationsResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/citations/find",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*FindMemoryCitationsResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(FindMemoryCitationsResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "FindMemoryCitationsResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[FindMemoryCitationsErrorResponse](resp, "FindMemoryCitationsErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/citations/find")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// InspectMemoryCitations Inspect literal footnote attribution in one current Memory source
+func (c *Client) InspectMemoryCitations(ctx context.Context, options *InspectMemoryCitationsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*InspectMemoryCitationsResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/citations/inspect",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*InspectMemoryCitationsResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(InspectMemoryCitationsResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "InspectMemoryCitationsResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[InspectMemoryCitationsErrorResponse](resp, "InspectMemoryCitationsErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/citations/inspect")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // ListMemoryCollections List enrolled Memory collections in this vault
 func (c *Client) ListMemoryCollections(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*ListMemoryCollectionsResponse, error) {
 	var err error
@@ -6596,6 +6690,53 @@ func (c *Client) ListMemoryHistory(ctx context.Context, options *ListMemoryHisto
 	return responseParser(ctx, resp)
 }
 
+// ListMemoryLinks Follow authored links between current indexed Memory notes
+func (c *Client) ListMemoryLinks(ctx context.Context, options *ListMemoryLinksRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListMemoryLinksResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/links",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListMemoryLinksResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListMemoryLinksResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListMemoryLinksResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListMemoryLinksErrorResponse](resp, "ListMemoryLinksErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/links")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // InspectMemoryBundle Validate current Memory Markdown, navigate a folder or read an editorial day
 func (c *Client) InspectMemoryBundle(ctx context.Context, options *InspectMemoryBundleRequestOptions, reqEditors ...runtime.RequestEditorFn) (*InspectMemoryBundleResponse, error) {
 	var err error
@@ -6681,6 +6822,53 @@ func (c *Client) GetMemoryOutline(ctx context.Context, options *GetMemoryOutline
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/outline")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// QueryMemory Query and count current indexed Memory notes
+func (c *Client) QueryMemory(ctx context.Context, options *QueryMemoryRequestOptions, reqEditors ...runtime.RequestEditorFn) (*QueryMemoryResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/memory/query",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*QueryMemoryResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(QueryMemoryResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "QueryMemoryResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[QueryMemoryErrorResponse](resp, "QueryMemoryErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/query")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}
@@ -22418,6 +22606,62 @@ func (o *ReleaseArchiveMemoryHoldRequestOptions) GetHeader() (map[string]string,
 	return nil, nil
 }
 
+// FindMemoryCitationsRequestOptions is the options needed to make a request to FindMemoryCitations.
+type FindMemoryCitationsRequestOptions struct {
+	Body *FindMemoryCitationsBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *FindMemoryCitationsRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *FindMemoryCitationsRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *FindMemoryCitationsRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *FindMemoryCitationsRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// InspectMemoryCitationsRequestOptions is the options needed to make a request to InspectMemoryCitations.
+type InspectMemoryCitationsRequestOptions struct {
+	Body *InspectMemoryCitationsBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *InspectMemoryCitationsRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *InspectMemoryCitationsRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *InspectMemoryCitationsRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *InspectMemoryCitationsRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // ListMemoryHoldsRequestOptions is the options needed to make a request to ListMemoryHolds.
 type ListMemoryHoldsRequestOptions struct {
 	PathParams *ListMemoryHoldsPath
@@ -22588,6 +22832,34 @@ func (o *ListMemoryHistoryRequestOptions) GetHeader() (map[string]string, error)
 	return nil, nil
 }
 
+// ListMemoryLinksRequestOptions is the options needed to make a request to ListMemoryLinks.
+type ListMemoryLinksRequestOptions struct {
+	Body *ListMemoryLinksBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ListMemoryLinksRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *ListMemoryLinksRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ListMemoryLinksRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *ListMemoryLinksRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // InspectMemoryBundleRequestOptions is the options needed to make a request to InspectMemoryBundle.
 type InspectMemoryBundleRequestOptions struct {
 	Body *InspectMemoryBundleBody
@@ -22641,6 +22913,34 @@ func (o *GetMemoryOutlineRequestOptions) GetBody() any {
 
 // GetHeader returns the headers as a map.
 func (o *GetMemoryOutlineRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
+// QueryMemoryRequestOptions is the options needed to make a request to QueryMemory.
+type QueryMemoryRequestOptions struct {
+	Body *QueryMemoryBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *QueryMemoryRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *QueryMemoryRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *QueryMemoryRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *QueryMemoryRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
@@ -31550,13 +31850,21 @@ type ImportMediaArtifactBody struct {
 
 type RetryMediaSourceBody = MediaRetryBody
 
+type FindMemoryCitationsBody = FindMemoryCitationsRequest
+
+type InspectMemoryCitationsBody = InspectMemoryCitationsRequest
+
 type CreateMemoryHoldBody = MemoryHoldRequest
 
 type ListMemoryHistoryBody = MemoryHistoryRequest
 
+type ListMemoryLinksBody = ListMemoryLinksRequest
+
 type InspectMemoryBundleBody = MemoryOKFRequest
 
 type GetMemoryOutlineBody = MemoryOutlineRequest
+
+type QueryMemoryBody = QueryMemoryRequest
 
 type ReadMemoryBody = MemoryReadRequest
 
@@ -32889,6 +33197,54 @@ type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Erro
 
 type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
 
+type FindMemoryCitationsResponse = api.FindMemoryCitationsReport
+
+type FindMemoryCitationsErrorResponse api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type FindMemoryCitationsErrorResponseApplicationProblemPlusJSON504 api.Error
+
+type InspectMemoryCitationsResponse = api.InspectMemoryCitationsReport
+
+type InspectMemoryCitationsErrorResponse api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type InspectMemoryCitationsErrorResponseApplicationProblemPlusJSON504 api.Error
+
 type ListMemoryCollectionsResponse = api.MemoryCollectionPage
 
 type ListMemoryCollectionsErrorResponse api.Error
@@ -32977,6 +33333,30 @@ type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON503 api.Error
 
 type ListMemoryHistoryErrorResponseApplicationProblemPlusJSON504 api.Error
 
+type ListMemoryLinksResponse = api.ListMemoryLinksReport
+
+type ListMemoryLinksErrorResponse api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ListMemoryLinksErrorResponseApplicationProblemPlusJSON504 api.Error
+
 type InspectMemoryBundleResponse = api.MemoryOKFReport
 
 type InspectMemoryBundleErrorResponse api.Error
@@ -33028,6 +33408,30 @@ type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON500 api.Error
 type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON503 api.Error
 
 type GetMemoryOutlineErrorResponseApplicationProblemPlusJSON504 api.Error
+
+type QueryMemoryResponse = api.QueryMemoryReport
+
+type QueryMemoryErrorResponse api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON403 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type QueryMemoryErrorResponseApplicationProblemPlusJSON504 api.Error
 
 type ReadMemoryResponse = api.MemoryReadPage
 
@@ -34813,6 +35217,10 @@ type FactExternal = api.FactExternal
 
 type Filters = query.Filters
 
+type FindMemoryCitationsReport = api.FindMemoryCitationsReport
+
+type FindMemoryCitationsRequest = api.FindMemoryCitationsRequest
+
 type ForgetBackupSnapshotsRequest struct {
 	// Schema A URL to the JSON Schema for this object.
 	Schema      *string  `json:"$schema,omitempty"`
@@ -34891,6 +35299,10 @@ type InitBackupRepositoryRequest struct {
 	Repo   *string `json:"repo,omitempty"`
 }
 
+type InspectMemoryCitationsReport = api.InspectMemoryCitationsReport
+
+type InspectMemoryCitationsRequest = api.InspectMemoryCitationsRequest
+
 type Issue = kataevidence.Issue
 
 type IssueTermReportDownloadRequest struct {
@@ -34919,6 +35331,10 @@ type LanesOutputBody struct {
 	Lanes  []LocalTextLane `json:"lanes"`
 	Reason *string         `json:"reason,omitempty"`
 }
+
+type ListMemoryLinksReport = api.ListMemoryLinksReport
+
+type ListMemoryLinksRequest = api.ListMemoryLinksRequest
 
 type LocalTextApplyRequest = api.LocalTextApplyRequest
 
@@ -35018,6 +35434,14 @@ type MediaTranscriptUnit = api.MediaTranscriptUnit
 
 type Member = bundle.Member
 
+type MemoryCitationDiagnostic = api.MemoryCitationDiagnostic
+
+type MemoryCitationLabel = processing.MemoryCitationLabel
+
+type MemoryCitationSpan = processing.MemoryCitationSpan
+
+type MemoryCitingNote = api.MemoryCitingNote
+
 type MemoryCollectionPage = api.MemoryCollectionPage
 
 type MemoryCollectionRef = api.MemoryCollectionRef
@@ -35035,6 +35459,10 @@ type MemoryHold = store.MemoryHold
 type MemoryHoldPage = api.MemoryHoldPage
 
 type MemoryHoldRequest = store.MemoryHoldRequest
+
+type MemoryLinkCount = api.MemoryLinkCount
+
+type MemoryLinkItem = api.MemoryLinkItem
 
 type MemoryLogEntry = api.MemoryLogEntry
 
@@ -35055,6 +35483,10 @@ type MemoryObservation = store.MemoryObservation
 type MemoryOutlinePage = api.MemoryOutlinePage
 
 type MemoryOutlineRequest = api.MemoryOutlineRequest
+
+type MemoryQueryBucket = api.MemoryQueryBucket
+
+type MemoryQueryItem = api.MemoryQueryItem
 
 type MemoryReadPage = api.MemoryReadPage
 
@@ -35642,6 +36074,10 @@ type Query = query.Query
 type QueryDependency = api.QueryDependency
 
 type QueryHighlightPreview = api.QueryHighlightPreview
+
+type QueryMemoryReport = api.QueryMemoryReport
+
+type QueryMemoryRequest = api.QueryMemoryRequest
 
 type QueryPreview = api.QueryPreview
 

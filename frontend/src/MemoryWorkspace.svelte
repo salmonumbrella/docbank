@@ -17,6 +17,7 @@
     type Receipt,
   } from "./memoryClient.js";
   import { memoryPath, type Scope, type Selection } from "./memoryRoute.js";
+  import MemoryDiscovery from "./MemoryDiscovery.svelte";
   import MemoryOKF from "./MemoryOKF.svelte";
   import MemoryReader from "./MemoryReader.svelte";
 
@@ -37,7 +38,7 @@
   let page = $state.raw<Page>();
   let historyPage = $state.raw<HistoryPage>();
   let historyFilter = $state.raw<HistoryFilter>();
-  let mode = $state<"notes" | "history" | "identify">("notes");
+  let mode = $state<"notes" | "history" | "identify" | "discovery">("notes");
   let search = $state("");
   let query = $state("");
   let path = $state("");
@@ -198,8 +199,14 @@
     mode = next;
     historyFilter = undefined;
     if (target && next === "notes") return; // The reader focuses the authorized note.
-    const selector = next === "notes" ? ".open-" + previous : target ? "h1" : "form input";
+    const selector =
+      next === "notes" ? ".open-" + previous : target || next === "discovery" ? "h1" : "form input";
     void tick().then(() => main?.querySelector<HTMLElement>(selector)?.focus());
+  }
+
+  function showDiscovery() {
+    if (target?.kind === "current") scope = { v: target.v, c: target.c };
+    changeMode("discovery");
   }
 
   function showHistory(r?: Receipt) {
@@ -261,9 +268,14 @@
     <p role="alert">Invalid Memory link. Check the complete reference.</p>
     <Button onclick={() => navigate({ kind: "home" })}>Back to Memory</Button>
   {:else if target && mode === "notes"}
-    <Button onclick={() => navigate({ kind: "list", v: target.v, c: target.c })}
-      ><ArrowLeft size={16} aria-hidden="true" />Back to results</Button
-    >
+    <div class="actions">
+      <Button onclick={() => navigate({ kind: "list", v: target.v, c: target.c })}
+        ><ArrowLeft size={16} aria-hidden="true" />Back to results</Button
+      >
+      {#if client.discover && target.kind === "current"}
+        <Button onclick={showDiscovery}>Discovery</Button>
+      {/if}
+    </div>
     <div class="reading">
       {#key memoryPath(target)}
         <MemoryReader
@@ -278,7 +290,13 @@
   {:else}
     <header>
       <h1 tabindex="-1">
-        {mode === "history" ? "History" : mode === "identify" ? "Open exact version" : "Memory"}
+        {mode === "history"
+          ? "History"
+          : mode === "identify"
+            ? "Open exact version"
+            : mode === "discovery"
+              ? "Discovery"
+              : "Memory"}
       </h1>
       <div class="actions">
         {#if mode !== "notes"}
@@ -288,6 +306,9 @@
               : "Back to results"}</Button
           >
         {:else if scope}
+          {#if client.discover}
+            <Button class="open-discovery" onclick={showDiscovery}>Discovery</Button>
+          {/if}
           <Button class="open-history" label="History" onclick={() => showHistory()}>
             <History size={16} aria-hidden="true" />
           </Button>
@@ -382,6 +403,20 @@
           {#if page.next}<Button busy={loading} onclick={() => notes(selected, page)}
               >Load more</Button
             >{/if}
+        {/if}
+      {:else if mode === "discovery"}
+        {#if client.discover && target?.kind !== "exact"}
+          {#key client}
+            {#key memoryPath(selection)}
+              <MemoryDiscovery
+                discover={client.discover}
+                scope={selected}
+                lineage={target?.l}
+                {navigate}
+                {onauthfailure}
+              />
+            {/key}
+          {/key}
         {/if}
       {:else if mode === "identify"}
         <form

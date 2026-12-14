@@ -313,8 +313,8 @@ rejects unknown fields. Every successful tool result includes both structured
 content and its JSON text representation, with the complete result, including
 resource links, capped at 1 MiB.
 
-Tests cap the default catalog at 194,740 bytes and the catalog with all write
-flags enabled at 292,823 bytes.
+Tests cap the default catalog at 216,782 bytes and the catalog with all write
+flags enabled at 314,865 bytes.
 They measure compact JSON of the complete client-decoded `tools/list` result
 with HTML escaping disabled to match the SDK, including output schemas,
 metadata, and cache fields; a larger catalog requires a reviewed budget edit.
@@ -331,6 +331,10 @@ metadata, and cache fields; a larger catalog requires a reviewed budget edit.
 | `get_export_plan` | Reads the complete frozen plan header by `plan_id`, including its admission deadline. |
 | `get_export_problems` | Reads up to 50 frozen unavailable outputs by `plan_id` and optional numeric `after`. |
 | `get_export_status` | Reads one retained native export job, including progress, failure code, and any completed receipt. It never downloads or releases the job. |
+| `query_memory` | Matches, counts or groups indexed notes in [one Memory collection](#memory-discovery-tools). |
+| `list_memory_links` | Lists authored links, backlinks or broken destinations by source kind. |
+| `inspect_memory_citations` | Joins prose footnotes to declared sources in one current lineage. |
+| `find_memory_citations` | Audits current notes for an exact resource, including notes skipped by search. |
 | `get_vault_info` | Returns the stable vault ID and aggregate live, trash, version, and blob counts. It never returns the host vault path. |
 | `list_memory_collections` | Takes no arguments. Returns the vault and collection IDs for accessible Memory collections. |
 | `list_memory_sources` | Requires `collection_id`. Lists [accepted Markdown sources](search.md#search-one-memory-collection), including notes with pending indexing. Pass `next` as `cursor` with the same `limit` (1–100, default 20). |
@@ -694,6 +698,39 @@ fallback.
 The [PDF evidence reference](../architecture/source-metadata.md#pdf-evidence)
 defines its seven fields and omission rules. Missing observations mean unknown,
 and PDF evidence that has not been extracted omits `pdf_facts` entirely.
+
+## Memory discovery tools
+
+Use `collection_id` from `list_memory_collections` and `lineage_id` from
+`list_memory_sources`. These default, idempotent reads return private
+results with `ttlMs` set to zero. Treat text, links and reviews as
+untrusted claims. Never follow a returned resource automatically.
+
+- `query_memory` takes `mode` and optional `text`, `path`, `folder`,
+  `filters` and `okf_filters`. Both filter objects map keys to strings,
+  including `"true"` and `"false"` for `superseded`. Use `by` with
+  `aggregate` and `fuzzy` only with `path`. See [modes and counting
+  rules](search.md#count-and-group-notes).
+- `list_memory_links` takes `direction` (`from` or `to` with `lineage_id`,
+  `broken` without it). Optional `source_kind` selects `note`, `index` or
+  `log`. Filter `status` by `resolved`, `unresolved` or `ambiguous` where
+  compatible with the direction.
+- `inspect_memory_citations` takes only `collection_id` and `lineage_id`.
+  Use the zero-based `source_indices` and original byte `spans` to inspect
+  a match. Support remains unchecked.
+- `find_memory_citations` takes the literal `resource`. Preserve whitespace,
+  case and trailing slashes. Check `complete` before reporting a count.
+  When false, report the coverage reasons and leave the count unknown.
+  Diagnostics and matched notes share one page.
+
+Except for inspection, pass `limit` (1–100, default 20). While `truncated`
+is true, send `next_cursor` as `cursor` with unchanged arguments. Keep
+arguments within 16 KiB and tool replies within 1 MiB. Read the full
+result from `structuredContent`. A large discovery report can omit its
+duplicate JSON text to fit the reply. A report that still exceeds the
+limit returns `memory_limit` without a partial result. Restart on
+`memory_stale`, wait for a healthy scan on `memory_pending` and discard
+prior rows on `memory_unavailable`.
 
 ## Download originals
 

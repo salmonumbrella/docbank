@@ -2487,6 +2487,58 @@ values from 1 to 100. To continue, pass `next` to `--cursor` with the same colle
 query and limit. An unavailable collection exits 3. A stale cursor exits 4.
 See [scan times and indexing status](usage/search.md#search-one-memory-collection).
 
+## docbank memory query
+
+Not in the latest release yet
+
+```text
+docbank memory query --collection <uuid> --mode <mode> [--text <literal>] [--path <file>] [--folder <folder>] [--filter <key=value>]... [--okf-filter <key=value>]... [--by <field>] [--fuzzy] [--limit <n>] [--cursor <cursor>] [--json | --agent]
+```
+
+Choose `metadata`, `body`, `note`, `count`, `aggregate` or `path`. Omit
+`--text` to select all eligible notes. Paths are collection-relative.
+Use `--by` only with `aggregate`, where it is required. Only `path` accepts
+`--fuzzy`. Repeat either filter with different keys. All conditions must
+match. See [Memory discovery](usage/search.md#memory-discovery) for field
+types, OKF keys and the meaning of each count.
+
+All four discovery commands require the UUID from `memory collections`.
+Choose human output, compact `--agent` text or one `--json` report. For
+`query`, `links` and `citations find`, the default limit is 20 rows
+(1–100). While `truncated` is true, pass `next_cursor` to `--cursor`
+with the same selectors and limit. Restart from page one after a stale
+cursor. Requests are limited to 16 KiB and reports to 1 MiB. Reduce the
+page size if a report is too large.
+
+## docbank memory links
+
+Not in the latest release yet
+
+```text
+docbank memory links --collection <uuid> --direction <from|to|broken> [--lineage-id <uuid>] [--status <status>] [--source-kind <kind>] [--limit <n>] [--cursor <cursor>] [--json | --agent]
+```
+
+Use the lineage UUID from `memory list` with `from` or `to`. Omit it for
+`broken`. Filter `from` by `resolved`, `ambiguous` or `unresolved`. Only
+resolved links qualify for `to`. Only ambiguous or unresolved links qualify
+for `broken`. Choose `note`, `index` or `log` to restrict referring sources.
+
+## docbank memory citations
+
+Not in the latest release yet
+
+```text
+docbank memory citations inspect --collection <uuid> --lineage-id <uuid> [--json | --agent]
+docbank memory citations find --collection <uuid> --resource <literal> [--limit <n>] [--cursor <cursor>] [--json | --agent]
+```
+
+Use `inspect` with a lineage UUID from `memory list` to see original byte
+spans and zero-based source indices. Copy the exact nonblank resource into
+`find`, preserving case, whitespace and trailing slashes. Matches and
+diagnostics share the page limit. When `complete` is false, read `reasons`.
+An incomplete audit omits `total`, even if the page is empty. Both commands
+report attribution only and create no hold.
+
 ## docbank memory holds
 
 ```text

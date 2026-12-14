@@ -253,6 +253,17 @@ func daemonRead[T any](
 	lease *daemonLease,
 	read func(context.Context, *daemonconn.Connection) (T, error),
 ) (T, error) {
+	return daemonReadWithRetry(ctx, lease, true, read)
+}
+
+// A scoped read can forbid replay against a replacement daemon, even when
+// the connection failed before the first byte of the vault identity reply.
+func daemonReadWithRetry[T any](
+	ctx context.Context,
+	lease *daemonLease,
+	retry bool,
+	read func(context.Context, *daemonconn.Connection) (T, error),
+) (T, error) {
 	var zero T
 	current, err := lease.acquire(ctx)
 	if err != nil {
@@ -274,7 +285,7 @@ func daemonRead[T any](
 	if !daemonconn.IsTransportError(err) {
 		return zero, sanitizedDaemonError(errDaemonRequestFailed, err)
 	}
-	if responseStarted.Load() {
+	if !retry || responseStarted.Load() {
 		lease.discard(current)
 		return zero, sanitizedDaemonError(errDaemonRequestFailed, err)
 	}
