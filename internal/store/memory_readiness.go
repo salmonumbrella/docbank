@@ -7,7 +7,7 @@ import (
 	"fmt"
 )
 
-// MemoryReadiness reports lexical coverage separately from the saved receipt.
+// MemoryReadiness reports lexical coverage separately from the durable observation.
 // Use the accepted UUID even if another revision contains identical bytes.
 func (s *Store) MemoryReadiness(ctx context.Context, o MemoryObservation) (bool, string, error) {
 	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
@@ -15,21 +15,20 @@ func (s *Store) MemoryReadiness(ctx context.Context, o MemoryObservation) (bool,
 		return false, "", err
 	}
 	defer func() { _ = tx.Rollback() }()
-	receipt, err := s.memoryReceiptTx(ctx, tx, o)
-	if err != nil {
+	if err := s.memoryReadEvidenceTx(ctx, tx, o); err != nil {
 		return false, "", err
 	}
-	node, err := nodeByIDTx(ctx, tx, receipt.NodeID)
+	node, err := nodeByIDTx(ctx, tx, o.NodeID)
 	if err != nil {
 		return false, "", err
 	}
 	if node.TrashedAt != nil {
 		return false, "", ErrMemoryUnavailable
 	}
-	current := node.CurrentVersionID == receipt.ContentVersionID
+	current := node.CurrentVersionID == o.ContentVersionID
 	lexical := "not_current"
 	if current {
-		lexical, err = s.memoryLexicalStateTx(ctx, tx, receipt)
+		lexical, err = s.memoryLexicalStateTx(ctx, tx, o)
 		if err != nil {
 			return false, "", err
 		}

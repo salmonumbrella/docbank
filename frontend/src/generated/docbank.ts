@@ -4550,6 +4550,19 @@ export interface MemoryCollectionPage {
   items: MemoryCollectionRef[];
 }
 
+export interface MemoryHeading {
+  end: number;
+  /**
+     * @minimum 1
+     * @maximum 6
+     */
+  level: number;
+  start: number;
+  /** @maxLength 160 */
+  title_markdown: string;
+  title_truncated: boolean;
+}
+
 export interface MemoryObservation {
   collection_id: string;
   content_version_id: string;
@@ -4560,6 +4573,36 @@ export interface MemoryObservation {
   sha256: string;
   size: number;
   vault_id: string;
+}
+
+export interface MemoryHistoryItem {
+  /** @maxItems 16 */
+  checkpoint_times: string[];
+  checkpoint_times_truncated?: boolean;
+  observation: MemoryObservation;
+  same_path_unproven?: MemoryObservation;
+}
+
+export interface MemoryHistoryPage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @maxItems 100 */
+  items: MemoryHistoryItem[];
+  next_cursor?: string;
+}
+
+export interface MemoryHistoryRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  cursor?: string;
+  /**
+     * @minimum 1
+     * @maximum 100
+     */
+  limit: number;
+  lineage_id?: string;
+  path?: string;
 }
 
 export interface MemoryHold {
@@ -4587,6 +4630,104 @@ export interface MemoryHoldRequest {
   idempotency_key: string;
   observation: MemoryObservation;
   reason: string;
+}
+
+export type MemoryOutlinePageSelection = typeof MemoryOutlinePageSelection[keyof typeof MemoryOutlinePageSelection];
+
+
+export const MemoryOutlinePageSelection = {
+  current: 'current',
+  historical: 'historical',
+} as const;
+
+export type WatchedSourceIndexingLexical = typeof WatchedSourceIndexingLexical[keyof typeof WatchedSourceIndexingLexical];
+
+
+export const WatchedSourceIndexingLexical = {
+  ready: 'ready',
+  partial: 'partial',
+  pending: 'pending',
+  not_indexed: 'not_indexed',
+  not_current: 'not_current',
+} as const;
+
+export interface WatchedSourceIndexing {
+  lexical: WatchedSourceIndexingLexical;
+}
+
+export interface MemoryOutlinePage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  complete: boolean;
+  /** @maxItems 50 */
+  headings: MemoryHeading[];
+  indexing: WatchedSourceIndexing;
+  is_current: boolean;
+  next_offset?: number;
+  observation: MemoryObservation;
+  offset: number;
+  selection: MemoryOutlinePageSelection;
+  total: number;
+}
+
+export interface MemoryOutlineRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  content_version_id?: string;
+  lineage_id?: string;
+  observed_at?: string;
+  /**
+     * @minimum 0
+     * @maximum 4096
+     */
+  offset: number;
+  path?: string;
+}
+
+export type MemoryReadPageSelection = typeof MemoryReadPageSelection[keyof typeof MemoryReadPageSelection];
+
+
+export const MemoryReadPageSelection = {
+  current: 'current',
+  historical: 'historical',
+} as const;
+
+export interface MemoryReadPage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  complete: boolean;
+  data_base64: string;
+  end: number;
+  indexing: WatchedSourceIndexing;
+  is_current: boolean;
+  next_offset?: number;
+  observation: MemoryObservation;
+  offset: number;
+  section_end: number;
+  section_start: number;
+  selection: MemoryReadPageSelection;
+  start: number;
+}
+
+export interface MemoryReadRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  collection_id: string;
+  content_version_id?: string;
+  heading?: string;
+  /** @minimum 0 */
+  heading_start?: number;
+  lineage_id?: string;
+  /**
+     * @minimum 1
+     * @maximum 65536
+     */
+  max_bytes: number;
+  observed_at?: string;
+  /** @minimum 0 */
+  offset: number;
+  path?: string;
 }
 
 export type MemorySourceReadiness = typeof MemorySourceReadiness[keyof typeof MemorySourceReadiness];
@@ -10016,21 +10157,6 @@ export interface WatchedInboxList {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   items: WatchedInbox[];
-}
-
-export type WatchedSourceIndexingLexical = typeof WatchedSourceIndexingLexical[keyof typeof WatchedSourceIndexingLexical];
-
-
-export const WatchedSourceIndexingLexical = {
-  ready: 'ready',
-  partial: 'partial',
-  pending: 'pending',
-  not_indexed: 'not_indexed',
-  not_current: 'not_current',
-} as const;
-
-export interface WatchedSourceIndexing {
-  lexical: WatchedSourceIndexingLexical;
 }
 
 export type WatchedSourceWaitOutcome = typeof WatchedSourceWaitOutcome[keyof typeof WatchedSourceWaitOutcome];
@@ -16175,6 +16301,120 @@ export const listMemorySources = async (collectionId: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export const getListMemoryHistoryUrl = () => {
+
+
+
+
+  return `/api/v1/memory/history`
+}
+
+/**
+ * @summary List recoverable observations by historical path or lineage
+ */
+export const listMemoryHistory = async (memoryHistoryRequest: MemoryHistoryRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryHistoryPage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<MemoryHistoryPage>(getListMemoryHistoryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(memoryHistoryRequest)
+  }
+);}
+
+
+
+export const getGetMemoryOutlineUrl = () => {
+
+
+
+
+  return `/api/v1/memory/outline`
+}
+
+/**
+ * @summary List headings in the original Memory source
+ */
+export const getMemoryOutline = async (memoryOutlineRequest: MemoryOutlineRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryOutlinePage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<MemoryOutlinePage>(getGetMemoryOutlineUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(memoryOutlineRequest)
+  }
+);}
+
+
+
+export const getReadMemoryUrl = () => {
+
+
+
+
+  return `/api/v1/memory/read`
+}
+
+/**
+ * @summary Read original bytes of a Memory source or section
+ */
+export const readMemory = async (memoryReadRequest: MemoryReadRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryReadPage> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<MemoryReadPage>(getReadMemoryUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(memoryReadRequest)
   }
 );}
 

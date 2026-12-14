@@ -2683,6 +2683,8 @@ var backendSuites = []backendSuite{
 		{"PageHealth", func(t *testing.T) { t.Helper(); checkMemoryPageHealth(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryPageHealth(t, newPostgresQueryStore(t)) }},
 		{"RetiresOnce", func(t *testing.T) { t.Helper(); checkMemoryRetiresOnce(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryRetiresOnce(t, newPostgresQueryStore(t)) }},
 		{"RetirementFence", func(t *testing.T) { t.Helper(); checkMemoryRetirementFence(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryRetirementFence(t, newPostgresQueryStore(t)) }},
+		{"VersionRead", func(t *testing.T) { t.Helper(); checkMemoryVersionRead(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryVersionRead(t, newPostgresQueryStore(t)) }},
+		{"History", func(t *testing.T) { t.Helper(); checkMemoryHistory(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryHistory(t, newPostgresQueryStore(t)) }},
 	}},
 	{name: "memory-holds", postgres: "native operations", scope: "Scoped checkpoint claims, replay, release, retention and portable history.", scenarios: []backendScenario{
 		{"MemoryHoldReplay", func(t *testing.T) { t.Helper(); checkMemoryHoldReplay(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryHoldReplay(t, newPostgresQueryStore(t)) }},

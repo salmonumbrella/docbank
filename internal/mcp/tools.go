@@ -82,6 +82,7 @@ var readToolDefinitions = []toolDefinition{
 	originalDownloadTool,
 	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool,
 	memoryCollectionsTool, memoryListTool, memorySearchTool,
+	memoryReadTool, memoryOutlineTool, memoryHistoryTool,
 	kataContextTool,
 	exportPlanTool, exportProblemsTool,
 	reportSummaryTool, reportDatesTool,
@@ -376,6 +377,9 @@ func decodeToolArguments(raw jsontext.Value) (map[string]any, error) {
 
 func validToolSemantics(name string, arguments map[string]any) bool {
 	switch name {
+	case memoryHistoryTool.name:
+		cursor, present := arguments[schemaCursorField].(string)
+		return !present || strings.TrimSpace(cursor) != ""
 	case "get_document_dates", "get_document_people":
 		_, node := arguments["node_id"]
 		_, version := arguments["content_version_id"]
@@ -669,6 +673,9 @@ func stableDomainError(err error) (string, int) {
 	if !ok {
 		return "", 0
 	}
+	if _, known := memoryReadMessages[facts.Code]; known {
+		return facts.Code, 0
+	}
 	switch facts.Code {
 	case "memory_unavailable", "memory_unknown", "memory_stale", "memory_unsupported":
 		return facts.Code, 0
@@ -727,6 +734,9 @@ func stableDomainError(err error) (string, int) {
 }
 
 func domainErrorMessage(code string) string {
+	if message, ok := memoryReadMessages[code]; ok {
+		return message
+	}
 	if message, ok := preparationMessages[code]; ok {
 		return message
 	}

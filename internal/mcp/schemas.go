@@ -13,6 +13,7 @@ import (
 )
 
 const (
+	jsonSchemaProperties      = "properties"
 	allocationIDField         = "allocation_id"
 	jsonSchemaDraft           = "https://json-schema.org/draft/2020-12/schema"
 	packageIDField            = "package_id"
@@ -54,7 +55,7 @@ type schema = map[string]any
 func objectSchema(properties schema, required ...string) schema {
 	result := schema{
 		"type":                 "object", //nolint:goconst // JSON Schema vocabulary is intentionally repeated.
-		"properties":           properties,
+		jsonSchemaProperties:   properties,
 		"additionalProperties": false,
 	}
 	if len(required) != 0 {
@@ -764,18 +765,18 @@ func searchDocumentsSchemas() (schema, schema) {
 		"actual_mode", "skipped_reasons", "results", "truncated")...)
 	// Only a keyword search across profiles can omit profile coverage.
 	output["dependentSchemas"] = schema{"profile": schema{
-		"if": schema{"properties": schema{"profile": enumSchema("")}},
+		"if": schema{jsonSchemaProperties: schema{"profile": enumSchema("")}},
 		"then": schema{
-			"properties": schema{"actual_mode": enumSchema("lexical")},
-			"not":        schema{kataRequiredField: []string{"coverage"}},
+			jsonSchemaProperties: schema{"actual_mode": enumSchema("lexical")},
+			"not":                schema{kataRequiredField: []string{"coverage"}},
 		},
 		"else": schema{kataRequiredField: []string{"coverage"}},
 	}}
 	output["if"] = schema{kataRequiredField: []string{"fence"}}
 	output["then"] = schema{
 		kataRequiredField: []string{schemaVaultIDField, "fence_fingerprint", "observed_scope_count"},
-		"properties": schema{
-			"coverage": schema{"properties": schema{
+		jsonSchemaProperties: schema{
+			"coverage": schema{jsonSchemaProperties: schema{
 				"scoped_documents":   integerSchema(0, 4096),
 				"complete_documents": integerSchema(0, 4096),
 			}},

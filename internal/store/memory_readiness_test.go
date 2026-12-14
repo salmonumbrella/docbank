@@ -32,8 +32,11 @@ func checkMemoryReadiness(t *testing.T, s *Store) {
 	capture.Checkpoint = false
 	_, automatic, err := s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "auto.md", a.SHA256, a.Size, "text/plain", "auto.md", "", nil, capture)
 	require.NoError(t, err)
-	_, _, err = s.MemoryReadiness(ctx, automatic)
-	require.Error(t, err)
+	check(automatic, true, "pending")
+	forged = automatic
+	forged.ObservedAt = forged.ObservedAt.Add(1)
+	_, _, err = s.MemoryReadiness(ctx, forged)
+	require.ErrorIs(t, err, ErrMemoryUnavailable)
 	capture.Checkpoint = true
 	for _, tc := range []struct{ name, status string }{{"failed", ExtractionFailed}, {"empty", ExtractionOK}} {
 		hash := testSHA256([]byte("synthetic " + tc.name))

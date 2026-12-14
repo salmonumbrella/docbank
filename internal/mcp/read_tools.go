@@ -71,6 +71,12 @@ func executeReadTool(
 		output, err = getTextOutline(ctx, lease, raw)
 	case textSectionTool.name:
 		output, err = readTextSection(ctx, lease, raw)
+	case memoryReadTool.name:
+		output, err = readMemory(ctx, lease, raw)
+	case memoryOutlineTool.name:
+		output, err = getMemoryOutline(ctx, lease, raw)
+	case memoryHistoryTool.name:
+		output, err = listMemoryHistory(ctx, lease, raw)
 	case textCitationTool.name:
 		output, err = resolveTextCitation(ctx, lease, raw)
 	case checkAnswerTool.name:
