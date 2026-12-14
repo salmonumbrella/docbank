@@ -51,7 +51,9 @@ type memoryRunner struct {
 
 	// Everything below belongs to the same goroutine as w.observations.
 	beforeOpen func(string)
-	missing    map[string]struct{}
+	missing    map[string]store.MemoryObservation
+	gaps       map[string]struct{}
+	readFailed bool
 	protected  map[string]struct{}
 	entries    int
 	rotation   int
@@ -66,6 +68,7 @@ func newMemoryRunner() *memoryRunner {
 		requests:  make(chan memoryRequest, 8),
 		reconcile: make(chan struct{}, 1),
 		quiet:     make(map[string]time.Time),
+		gaps:      make(map[string]struct{}),
 		mismatch:  make(map[string]watchFingerprint),
 	}
 }
@@ -194,6 +197,9 @@ func (w *Watcher) serveMemory(ctx context.Context, root *watchRoot, req memoryRe
 		changed := true
 		if known {
 			current, err := w.memoryObserve(work, root, req.ref)
+			if err != nil {
+				w.memoryReadFailed()
+			}
 			if prior.info == nil {
 				changed = !errors.Is(err, ErrMemoryMissing)
 			} else {
@@ -214,10 +220,7 @@ func (w *Watcher) serveMemory(ctx context.Context, root *watchRoot, req memoryRe
 	if errors.Is(err, ErrMemoryUnobserved) {
 		// Only a complete inventory can settle an apparent rename. Coalesce
 		// these like filesystem hints, never enter a scan recursively.
-		select {
-		case m.reconcile <- struct{}{}:
-		default:
-		}
+		m.requestScan()
 	}
 }
 

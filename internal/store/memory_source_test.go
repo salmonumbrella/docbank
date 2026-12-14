@@ -80,7 +80,7 @@ func checkMemoryPolicyChanges(t *testing.T, s *Store) {
 		t.Helper()
 		empty := WatchPresenceScan{ListedDirs: []string{""}}
 		require.ErrorIs(t, s.ReconcileWatchSourcePresence(ctx, "notes", empty, capture.ObservedAt), ErrMemoryBinding)
-		require.ErrorIs(t, s.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, empty, capture.ObservedAt), ErrMemoryBinding)
+		require.ErrorIs(t, s.ReconcileMemoryPresence(ctx, captureScope(s, capture), empty, []MemoryObservation{first}, capture.ObservedAt), ErrMemoryBinding)
 		var retiredCount int
 		require.NoError(t, s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM watch_source_absences").Scan(&retiredCount))
 		require.Zero(t, retiredCount)
@@ -89,7 +89,7 @@ func checkMemoryPolicyChanges(t *testing.T, s *Store) {
 		require.Zero(t, blocked)
 		_, _, err = s.IngestMemoryFileExactTagged(ctx, run, s.RootID(), "b.md", first.SHA256, first.Size, "text/markdown", "tmp/b.md", "", nil, capture)
 		require.ErrorIs(t, err, ErrMemoryBinding)
-		_, err = s.RebindMemorySource(ctx, c.WatchName, first.Path, "tmp/b.md", first.NodeID, capture)
+		_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "tmp/b.md")
 		require.ErrorIs(t, err, ErrMemoryBinding)
 	}
 	checkStale()
@@ -123,7 +123,7 @@ func checkMemoryPolicyChanges(t *testing.T, s *Store) {
 	require.NoError(t, err)
 	require.Equal(t, first, got)
 	capture.Generation = latest.Generation
-	_, err = s.RebindMemorySource(ctx, c.WatchName, first.Path, "new.md", first.NodeID, capture)
+	_, err = s.RebindMemorySource(ctx, captureScope(s, capture), first, "new.md")
 	require.ErrorIs(t, err, ErrMemoryBinding, "a cleared native identity cannot prove a rename")
 	resumed, err := syncMemoryObservation(t, s, c.WatchName, first.Path, first.SHA256, first.Size, "text/markdown", capture)
 	require.NoError(t, err)

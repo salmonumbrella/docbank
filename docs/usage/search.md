@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-10-14
+last_edited: 2026-12-14
 title: Automatic and processing search
 description: Choose automatic retrieval or an explicit profile and source-version set.
 ---
@@ -67,6 +67,50 @@ Removed candidates make the report `truncated`, and the surviving result ranks
 and coverage reflect this final check. This revalidation runs for both
 automatic and explicit semantic or hybrid searches, even when expansion and
 reranking are disabled.
+
+## Search one Memory collection
+
+Use `memory collections` to find the vault and collection IDs for an
+[enrolled Markdown watch](importing.md#checkpoint-an-exact-markdown-save).
+Choose the collection by ID. The list includes notes whose text is still
+waiting for indexing. Search matches indexed text within that collection.
+Neither command expands the search to the rest of the vault.
+
+Not in the latest release yet
+
+```bash
+docbank memory collections --json
+docbank memory list --collection "$collection_id" --limit 10 --json
+docbank memory search --collection "$collection_id" "restore drill" --json
+```
+
+Set `collection_id` to the selected ID before running the last two commands.
+Results use paths relative to the watched folder, in path order. Each item
+identifies the lineage and exact accepted content version, including its
+SHA-256 and byte count. A replacement can have the same path and a new
+lineage. Use the version ID to identify the bytes you saw. Discovery
+creates no checkpoint or [hold](../cli-reference.md#docbank-memory-holds).
+
+Check scan freshness and text coverage before relying on the results.
+
+- `complete_as_of` gives the UTC start time of the last complete healthy scan.
+  `capture_mode` reports how the watcher is running.
+- `observed_at` records when the daemon observed that item's bytes. A remote
+  writer may have saved changes that have yet to reach the daemon.
+- `readiness` describes lexical indexing. With `partial`, some text may be
+  missing from search. Check the list for `pending` or `not_indexed` notes
+  before treating an empty search as conclusive. `ready` means the text
+  index is ready.
+
+Pages default to 20 items. Set `--limit` from 1 to 100. The `total` counts
+matches across pages. If a page includes `next`, pass it as `--cursor` with
+the same collection, query and limit. A cursor expires after 15 minutes
+and can become stale sooner when the collection changes. Restart from
+the first page after a stale cursor error.
+
+An unavailable collection can be unknown or outside your access. If scan
+health is unknown, check the watched folder and retry after a healthy scan.
+Neither error means the collection is empty.
 
 ## Search by effective date
 

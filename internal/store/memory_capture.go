@@ -22,6 +22,8 @@ type MemoryCapture struct {
 	CollectionID, Generation, IdentityDigest string
 	ObservedAt                               time.Time
 	Checkpoint                               bool
+	// Discontinuous breaks lineage without a same-path candidate after a gap.
+	Discontinuous bool
 }
 
 // memoryCaptureWrite carries the result out of the existing ingest transaction.
@@ -46,6 +48,7 @@ func (s *Store) IngestMemoryFileExactTagged(ctx context.Context, run IngestRun, 
 	if err != nil {
 		return Node{}, MemoryObservation{}, err
 	}
+	s.advanceMemoryEpoch(capture.CollectionID, capture.Generation)
 	return receipt.Node, write.observation, nil
 }
 
@@ -61,6 +64,7 @@ func (s *Store) SyncMemoryContent(ctx context.Context, watchName, sourceRef, blo
 	if err != nil {
 		return Node{}, ContentVersion{}, false, MemoryObservation{}, err
 	}
+	s.advanceMemoryEpoch(capture.CollectionID, capture.Generation)
 	return n, v, changed, write.observation, nil
 }
 
@@ -76,7 +80,7 @@ func (s *Store) checkMemoryCaptureTx(ctx context.Context, tx *sql.Tx, watch stri
 	return s.checkMemoryGenerationTx(ctx, tx, watch, write.CollectionID, write.Generation)
 }
 
-func (s *Store) checkMemoryGenerationTx(ctx context.Context, tx *sql.Tx, watch, collectionID, expected string) error {
+func (s *Store) checkMemoryGenerationTx(ctx context.Context, tx metadataQuerier, watch, collectionID, expected string) error {
 	var id, vault, generation, witness string
 	err := tx.QueryRowContext(ctx, `SELECT collection_id,vault_id,generation,root_witness
 		FROM memory_collections WHERE watch_name=$1`, storedString(s.postgresSchema != "", watch)).
@@ -97,16 +101,22 @@ func (s *Store) checkMemoryGenerationTx(ctx context.Context, tx *sql.Tx, watch, 
 	return requireLogicalMutationSupported(ctx, tx)
 }
 
+type memoryFileWitness struct {
+	digest        string
+	gapGeneration string
+}
+
 // memoryCaptureCursorTx verifies the previously accepted version itself.
 // Missing authority is terminal for this binding, even if the head happens
 // to contain identical bytes. Only an absent watch cursor permits first ingest.
-func (s *Store) memoryCaptureCursorTx(ctx context.Context, tx *sql.Tx, watch, ref, id string, cursor watchSourceState) (MemoryObservation, string, error) {
+func (s *Store) memoryCaptureCursorTx(ctx context.Context, tx *sql.Tx, watch, ref, id string, cursor watchSourceState) (MemoryObservation, memoryFileWitness, error) {
 	var o MemoryObservation
-	var digest, observed string
+	var witness memoryFileWitness
+	var observed string
 	var retired, retained bool
 	pg := s.postgresSchema != ""
 	err := tx.QueryRowContext(ctx, `
-		SELECT m.lineage_id, m.identity_digest, m.content_version_id, m.observed_at,
+		SELECT m.lineage_id, m.identity_digest, m.gap_generation, m.content_version_id, m.observed_at,
 		       a.source_ref IS NOT NULL, h.content_version_id IS NOT NULL
 		FROM memory_sources m
 		LEFT JOIN watch_source_absences a ON a.watch_name=m.watch_name AND a.source_ref=m.source_ref
@@ -117,23 +127,23 @@ func (s *Store) memoryCaptureCursorTx(ctx context.Context, tx *sql.Tx, watch, re
 			AND h.node_id=$1 AND h.sha256=$2 AND h.size=$3 AND h.vault_id=$4
 		WHERE m.watch_name=$5 AND m.source_ref=$6 AND m.collection_id=$7`,
 		cursor.nodeID, cursor.blobHash, cursor.size, s.VaultID(), storedString(pg, watch), storedString(pg, ref), id).
-		Scan(&o.LineageID, &digest, &o.ContentVersionID, &observed, &retired, &retained)
+		Scan(&o.LineageID, &witness.digest, &witness.gapGeneration, &o.ContentVersionID, &observed, &retired, &retained)
 	if errors.Is(err, sql.ErrNoRows) {
-		return MemoryObservation{}, "", ErrMemoryUnavailable
+		return MemoryObservation{}, memoryFileWitness{}, ErrMemoryUnavailable
 	}
 	if err != nil {
-		return MemoryObservation{}, "", fmt.Errorf("checking prior Memory observation: %w", err)
+		return MemoryObservation{}, memoryFileWitness{}, fmt.Errorf("checking prior Memory observation: %w", err)
 	}
 	if retired {
-		return MemoryObservation{}, "", ErrMemoryRetired
+		return MemoryObservation{}, memoryFileWitness{}, ErrMemoryRetired
 	}
 	o.CollectionID, o.VaultID, o.Path = id, s.VaultID(), ref
 	o.NodeID, o.SHA256, o.Size = cursor.nodeID, cursor.blobHash, cursor.size
 	o.ObservedAt = parseStoredTime(observed)
 	if !retained || observed != o.ObservedAt.UTC().Format(timestampLayout) || validateMemoryObservation(o) != nil {
-		return MemoryObservation{}, "", ErrMemoryUnavailable
+		return MemoryObservation{}, memoryFileWitness{}, ErrMemoryUnavailable
 	}
-	return o, digest, nil
+	return o, witness, nil
 }
 
 func (s *Store) recordMemoryCaptureTx(ctx context.Context, tx *sql.Tx, watch string,
@@ -151,11 +161,15 @@ func (s *Store) recordMemoryCaptureTx(ctx context.Context, tx *sql.Tx, watch str
 	}
 	pg := s.postgresSchema != ""
 	stamp := o.ObservedAt.Format(timestampLayout)
-	_, err := tx.ExecContext(ctx, `INSERT INTO memory_sources(watch_name,source_ref,collection_id,lineage_id,identity_digest,content_version_id,observed_at)
- VALUES($1,$2,$3,$4,$5,$6,$7)
+	var gapGeneration string
+	if write.Discontinuous {
+		gapGeneration = write.Generation
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO memory_sources(watch_name,source_ref,collection_id,lineage_id,identity_digest,content_version_id,observed_at,gap_generation)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8)
  ON CONFLICT(watch_name,source_ref) DO UPDATE SET lineage_id=excluded.lineage_id,
- identity_digest=excluded.identity_digest,content_version_id=excluded.content_version_id,observed_at=excluded.observed_at`,
-		storedString(pg, watch), storedString(pg, o.Path), o.CollectionID, o.LineageID, write.IdentityDigest, o.ContentVersionID, stamp)
+ identity_digest=excluded.identity_digest,gap_generation=excluded.gap_generation,content_version_id=excluded.content_version_id,observed_at=excluded.observed_at`,
+		storedString(pg, watch), storedString(pg, o.Path), o.CollectionID, o.LineageID, write.IdentityDigest, o.ContentVersionID, stamp, gapGeneration)
 	if err != nil {
 		return fmt.Errorf("recording Memory cursor: %w", err)
 	}

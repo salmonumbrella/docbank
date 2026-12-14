@@ -496,12 +496,27 @@ func (s *Store) syncWatchedContent(
 		acceptedID := n.CurrentVersionID
 		var lineage string
 		if memory != nil {
-			prior, digest, err := s.memoryCaptureCursorTx(ctx, tx, watchName, sourceRef, memory.CollectionID, cursor)
+			prior, witness, err := s.memoryCaptureCursorTx(ctx, tx, watchName, sourceRef, memory.CollectionID, cursor)
 			if err != nil {
 				return err
 			}
-			if digest == memory.IdentityDigest {
+			// Equal bytes and time alone cannot distinguish the first capture
+			// after a gap from a retry after the commit response was lost.
+			replay := unchanged && witness.gapGeneration == memory.Generation && prior.ObservedAt.Equal(memory.ObservedAt)
+			if witness.digest == memory.IdentityDigest && (!memory.Discontinuous || replay) {
 				lineage = prior.LineageID
+			} else {
+				lineage, err = newUUIDv4()
+				if err != nil {
+					return err
+				}
+				next := lineage
+				if memory.Discontinuous || witness.digest == "" {
+					next = ""
+				}
+				if err := s.recordMemoryRetirementTx(ctx, tx, watchName, memory.Generation, prior, memorySuperseded, next, memory.ObservedAt); err != nil {
+					return err
+				}
 			}
 			// Repeated bytes never promote a manual version into source evidence.
 			if unchanged {

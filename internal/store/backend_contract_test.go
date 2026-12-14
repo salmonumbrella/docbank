@@ -2676,6 +2676,14 @@ var backendSuites = []backendSuite{
 		{"TrashPageSnapshot", nil, checkTrashPageSnapshotPostgres},
 		{"PhotoTrashRestore", nil, checkPhotoTrashRestorePostgres},
 	}},
+	{name: "memory-live", postgres: "native operations", scope: "Scoped live observations, exact lexical membership, retirement and stale scan rejection.", scenarios: []backendScenario{
+		{"ScopedPage", func(t *testing.T) { t.Helper(); checkMemoryScopedPage(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryScopedPage(t, newPostgresQueryStore(t)) }},
+		{"PageOrder", func(t *testing.T) { t.Helper(); checkMemoryPageOrder(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryPageOrder(t, newPostgresQueryStore(t)) }},
+		{"PagePublication", func(t *testing.T) { t.Helper(); checkMemoryPagePublication(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryPagePublication(t, newPostgresQueryStore(t)) }},
+		{"PageHealth", func(t *testing.T) { t.Helper(); checkMemoryPageHealth(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryPageHealth(t, newPostgresQueryStore(t)) }},
+		{"RetiresOnce", func(t *testing.T) { t.Helper(); checkMemoryRetiresOnce(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryRetiresOnce(t, newPostgresQueryStore(t)) }},
+		{"RetirementFence", func(t *testing.T) { t.Helper(); checkMemoryRetirementFence(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryRetirementFence(t, newPostgresQueryStore(t)) }},
+	}},
 	{name: "memory-holds", postgres: "native operations", scope: "Scoped checkpoint claims, replay, release, retention and portable history.", scenarios: []backendScenario{
 		{"MemoryHoldReplay", func(t *testing.T) { t.Helper(); checkMemoryHoldReplay(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryHoldReplay(t, newPostgresQueryStore(t)) }},
 		{"MemoryHoldProof", func(t *testing.T) { t.Helper(); checkMemoryHoldProof(t, newTestStore(t)) }, func(t *testing.T) { t.Helper(); checkMemoryHoldProof(t, newPostgresQueryStore(t)) }},

@@ -233,6 +233,9 @@ func (s *Store) bindMemoryCollection(ctx context.Context, c MemoryCollection, p 
 				!slices.Equal(prior.ExcludePatterns, p.ExcludePatterns) {
 				return ErrMemoryBinding
 			}
+			if p.RootWitness != "" {
+				return s.retireLegacyMemoryAbsencesTx(ctx, tx, existing)
+			}
 			return nil
 		}
 		if !errors.Is(err, ErrNotFound) {
@@ -309,6 +312,12 @@ func (s *Store) changeMemoryPolicy(ctx context.Context, previous string, c Memor
 		} else if prior.RootWitness != p.RootWitness || !strictMemoryExclusions(prior.Exclude, p.Exclude) {
 			return ErrMemoryBinding
 		}
+		if err := s.retireLegacyMemoryAbsencesTx(ctx, tx, current); err != nil {
+			return err
+		}
+		// Withdraw the old publication before changing authority. Even a
+		// rolled-back transition requires a fresh scan to publish again.
+		s.SetMemoryHealth(current, false)
 		result, err := tx.ExecContext(ctx, `
             UPDATE memory_collections SET generation=$1,previous_generation=$2,root_witness=$3,exclude_json=$4
             WHERE collection_id=$5 AND generation=$6`,
@@ -324,7 +333,7 @@ func (s *Store) changeMemoryPolicy(ctx context.Context, previous string, c Memor
 			return ErrMemoryBinding
 		}
 		if reattach {
-			if _, err := tx.ExecContext(ctx, `UPDATE memory_sources SET identity_digest='' WHERE collection_id=$1`, c.CollectionID); err != nil {
+			if _, err := tx.ExecContext(ctx, `UPDATE memory_sources SET identity_digest='',gap_generation='' WHERE collection_id=$1`, c.CollectionID); err != nil {
 				return fmt.Errorf("clearing Memory file witnesses: %w", err)
 			}
 		}

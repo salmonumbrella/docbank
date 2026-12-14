@@ -1232,6 +1232,7 @@ CREATE TABLE IF NOT EXISTS memory_sources (
     identity_digest    TEXT NOT NULL DEFAULT '',
     content_version_id TEXT NOT NULL,
     observed_at        TEXT NOT NULL,
+    gap_generation     TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (watch_name, source_ref),
     FOREIGN KEY (watch_name, source_ref) REFERENCES watch_sources(watch_name, source_ref)
         ON UPDATE CASCADE ON DELETE CASCADE,
@@ -1272,6 +1273,27 @@ CREATE INDEX IF NOT EXISTS memory_receipts_version ON memory_receipts(content_ve
 
 CREATE INDEX IF NOT EXISTS memory_history_recovery
     ON memory_history(collection_id, path, observed_at, content_version_id);
+
+-- A final missing binding owns its archive node. Retirement never pins bytes.
+CREATE TABLE IF NOT EXISTS memory_retirements (
+    collection_id      TEXT NOT NULL,
+    lineage_id         TEXT NOT NULL,
+    watch_name         TEXT NOT NULL,
+    generation         TEXT NOT NULL,
+    source_ref         TEXT NOT NULL,
+    node_id            INTEGER NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
+    content_version_id TEXT NOT NULL,
+    sha256             TEXT NOT NULL,
+    size               INTEGER NOT NULL,
+    observed_at        TEXT NOT NULL,
+    reason             TEXT NOT NULL,
+    next_lineage_id    TEXT NOT NULL,
+    retired_at         TEXT NOT NULL,
+    PRIMARY KEY (collection_id, lineage_id),
+    FOREIGN KEY (collection_id, watch_name) REFERENCES memory_collections(collection_id, watch_name)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS memory_retirements_node ON memory_retirements(node_id, reason);
+CREATE UNIQUE INDEX IF NOT EXISTS memory_sources_lineage ON memory_sources(collection_id, lineage_id);
 
 -- A pushed source remembers its last accepted digest independently of its
 -- prunable content-version history. Each source owns its node. The digest is

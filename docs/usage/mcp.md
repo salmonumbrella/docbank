@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-14
 title: Model Context Protocol
 description: Connect a local MCP client to Docbank's read-mostly document tools through the daemon.
 ---
@@ -313,8 +313,8 @@ rejects unknown fields. Every successful tool result includes both structured
 content and its JSON text representation, with the complete result, including
 resource links, capped at 1 MiB.
 
-Tests cap the default catalog at 164,647 bytes and the catalog with all write
-flags enabled at 262,730 bytes.
+Tests cap the default catalog at 171,964 bytes and the catalog with all write
+flags enabled at 270,047 bytes.
 They measure compact JSON of the complete client-decoded `tools/list` result
 with HTML escaping disabled to match the SDK, including output schemas,
 metadata, and cache fields; a larger catalog requires a reviewed budget edit.
@@ -332,6 +332,9 @@ metadata, and cache fields; a larger catalog requires a reviewed budget edit.
 | `get_export_problems` | Reads up to 50 frozen unavailable outputs by `plan_id` and optional numeric `after`. |
 | `get_export_status` | Reads one retained native export job, including progress, failure code, and any completed receipt. It never downloads or releases the job. |
 | `get_vault_info` | Returns the stable vault ID and aggregate live, trash, version, and blob counts. It never returns the host vault path. |
+| `list_memory_collections` | Takes no arguments. Returns the vault and collection IDs for accessible Memory collections. |
+| `list_memory_sources` | Requires `collection_id`. Lists [accepted Markdown sources](search.md#search-one-memory-collection), including notes with pending indexing. Pass `next` as `cursor` with the same `limit` (1–100, default 20). |
+| `search_memory_sources` | Requires `collection_id` and a nonblank `q`. Searches indexed text in that collection. Use the same query and page size to continue. Restart on `memory_stale`, retry after a healthy scan on `memory_unknown`, and check collection access on `memory_unavailable`. |
 | `list_changes` | Returns up to 500 retained events with `cursor`, `kind`, `node_id`, and `revision`. Pass the saved `next_cursor` to resume; call again while `has_more` is true. |
 | `list_documents` | Lists current, live files. `path_prefix` defaults to `/` and is capped at 16,384 Unicode characters and 16 KiB of UTF-8. Sorts are `path`, `name`, `modified_at`, `size`, and `media_type`, in `asc` or `desc` order. Page size defaults to 50 and is capped at 250. |
 | `answer_question` | Searches for evidence with a question and returns passages, leads, coverage, and a receipt. Optional caller key terms add separate lexical searches. Optional filters, including a daemon-resolved `under_path`, narrow the scope; profile, binding, reranking, and output limits can be selected explicitly. |

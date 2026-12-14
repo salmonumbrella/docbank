@@ -5,10 +5,12 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"strings"
 	"time"
 
 	"go.kenn.io/docbank/internal/jobs"
+	"go.kenn.io/docbank/internal/store"
 )
 
 type watchObjectKey struct {
@@ -16,8 +18,9 @@ type watchObjectKey struct {
 	file  uint64
 }
 type watchFileIdentity struct {
-	object watchObjectKey
-	birth  watchBirthStamp
+	object    watchObjectKey
+	birth     watchBirthStamp
+	nonUnique bool // multiple or unverified native links to a regular file
 }
 type watchBirthStamp struct {
 	seconds     int64
@@ -31,9 +34,10 @@ type watchFileState struct {
 	info        fs.FileInfo
 }
 type watchAcceptedSource struct {
-	nodeID   int64
-	identity watchFileIdentity
-	info     fs.FileInfo
+	nodeID    int64
+	lineageID string
+	identity  watchFileIdentity
+	info      fs.FileInfo
 }
 type watchInventoryEntry struct {
 	state      watchFileState
@@ -50,6 +54,16 @@ type watchInventory struct {
 	blocked   []error
 	known     map[string]struct{}
 	knownDirs map[string]struct{}
+	// Memory bindings at scan entry, minus successful rebinds.
+	bindings map[string]store.MemoryObservation
+}
+
+func (inventory *watchInventory) markKnown(rel string) {
+	inventory.known[rel] = struct{}{}
+	for dir := path.Dir(rel); dir != "."; dir = path.Dir(dir) {
+		inventory.known[dir] = struct{}{}
+		inventory.knownDirs[dir] = struct{}{}
+	}
 }
 
 func validWatchBirth(seconds, nanoseconds int64) watchBirthStamp {
@@ -195,6 +209,13 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 	for _, candidate := range matchWatchRenames(w.observations, inventory) {
 		old := w.observations[candidate.oldRef]
 		entry := inventory.files[candidate.newRef]
+		if w.config.Memory != "" {
+			prior := inventory.bindings[candidate.oldRef]
+			_, occupied := inventory.bindings[candidate.newRef]
+			if entry.state.identity.nonUnique || occupied || prior.NodeID != old.accepted.nodeID || prior.LineageID != old.accepted.lineageID {
+				continue
+			}
+		}
 		source := watchSource{root: root, ref: candidate.newRef}
 		if w.beforeRebind != nil {
 			w.beforeRebind(candidate.newRef)
@@ -242,7 +263,9 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 				if err != nil {
 					return err
 				}
-				_, err = w.ing.Store.RebindMemorySource(ctx, w.config.Name, candidate.oldRef, candidate.newRef, old.accepted.nodeID, capture)
+				scope := w.memoryScope()
+				scope.MoveProof = &capture
+				_, err = w.ing.Store.RebindMemorySource(ctx, scope, inventory.bindings[candidate.oldRef], candidate.newRef)
 				return err
 			}
 			_, err := w.ing.Store.RebindWatchedSource(ctx, w.config.Name, candidate.oldRef, candidate.newRef, old.accepted.nodeID)
@@ -261,6 +284,7 @@ func (w *Watcher) rebindCandidates(ctx context.Context, root *watchRoot, invento
 		old.stableSince = entry.observedAt
 		old.processed = false
 		if w.config.Memory != "" {
+			delete(inventory.bindings, candidate.oldRef)
 			delete(w.memory.quiet, candidate.oldRef)
 			delete(w.memory.quiet, candidate.newRef)
 			delete(w.memory.mismatch, candidate.oldRef)

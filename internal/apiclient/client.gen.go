@@ -6306,6 +6306,51 @@ func (c *Client) ReleaseArchiveMemoryHold(ctx context.Context, options *ReleaseA
 	return responseParser(ctx, resp)
 }
 
+// ListMemoryCollections List enrolled Memory collections in this vault
+func (c *Client) ListMemoryCollections(ctx context.Context, reqEditors ...runtime.RequestEditorFn) (*ListMemoryCollectionsResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL: c.apiClient.GetBaseURL() + "/api/v1/memory/collections",
+		Method:     "GET",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListMemoryCollectionsResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListMemoryCollectionsResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListMemoryCollectionsResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListMemoryCollectionsErrorResponse](resp, "ListMemoryCollectionsErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // ListMemoryHolds List active and released Memory holds in one collection
 func (c *Client) ListMemoryHolds(ctx context.Context, options *ListMemoryHoldsRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListMemoryHoldsResponse, error) {
 	var err error
@@ -6442,6 +6487,59 @@ func (c *Client) ReleaseMemoryHold(ctx context.Context, options *ReleaseMemoryHo
 	}
 
 	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections/{collection_id}/holds/{hold_id}/release")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
+// ListMemorySources List or search current accepted sources in one Memory collection
+func (c *Client) ListMemorySources(ctx context.Context, options *ListMemorySourcesRequestOptions, reqEditors ...runtime.RequestEditorFn) (*ListMemorySourcesResponse, error) {
+	var err error
+
+	queryEncoding := map[string]runtime.QueryEncoding{
+		"cursor": {Style: "form", Explode: &[]bool{false}[0]},
+		"limit":  {Style: "form", Explode: &[]bool{false}[0]},
+		"q":      {Style: "form", Explode: &[]bool{false}[0]},
+	}
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:    c.apiClient.GetBaseURL() + "/api/v1/memory/collections/{collection_id}/sources",
+		Method:        "GET",
+		Options:       options,
+		QueryEncoding: queryEncoding,
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*ListMemorySourcesResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(ListMemorySourcesResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "ListMemorySourcesResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[ListMemorySourcesErrorResponse](resp, "ListMemorySourcesErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/memory/collections/{collection_id}/sources")
 	if err != nil {
 		return nil, fmt.Errorf("error executing request: %w", err)
 	}
@@ -22236,6 +22334,44 @@ func (o *ReleaseMemoryHoldRequestOptions) GetHeader() (map[string]string, error)
 	return nil, nil
 }
 
+// ListMemorySourcesRequestOptions is the options needed to make a request to ListMemorySources.
+type ListMemorySourcesRequestOptions struct {
+	PathParams *ListMemorySourcesPath
+	Query      *ListMemorySourcesQuery
+}
+
+// GetPathParams returns the path params as a map.
+func (o *ListMemorySourcesRequestOptions) GetPathParams() (map[string]any, error) {
+	encoded, err := json.Marshal(o.PathParams, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetQuery returns the query params as a map.
+func (o *ListMemorySourcesRequestOptions) GetQuery() (map[string]any, error) {
+	encoded, err := json.Marshal(o.Query, json.StringifyNumbers(true))
+	if err != nil {
+		return nil, err
+	}
+	var params map[string]any
+	err = json.Unmarshal(encoded, &params)
+	return params, err
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *ListMemorySourcesRequestOptions) GetBody() any {
+	return nil
+}
+
+// GetHeader returns the headers as a map.
+func (o *ListMemorySourcesRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // PreviewMemoryWatchRequestOptions is the options needed to make a request to PreviewMemoryWatch.
 type PreviewMemoryWatchRequestOptions struct {
 	PathParams *PreviewMemoryWatchPath
@@ -30465,6 +30601,10 @@ type ReleaseMemoryHoldPath struct {
 	HoldID       uuid.UUID `json:"hold_id"`
 }
 
+type ListMemorySourcesPath struct {
+	CollectionID uuid.UUID `json:"collection_id"`
+}
+
 type PreviewMemoryWatchPath struct {
 	Name string `json:"name"`
 }
@@ -31562,6 +31702,15 @@ type ListMemoryHoldsQuery struct {
 	Limit *int64     `json:"limit,omitempty"`
 }
 
+type ListMemorySourcesQuery struct {
+	// Q Search accepted text. Omit to list all current sources.
+	Q     *string `json:"q,omitempty"`
+	Limit *int64  `json:"limit,omitempty"`
+
+	// Cursor Next from a page with the same collection, query and limit.
+	Cursor *string `json:"cursor,omitempty"`
+}
+
 type ListMissLogQuery struct {
 	Limit *int64 `json:"limit,omitempty"`
 
@@ -32432,6 +32581,14 @@ type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Erro
 
 type ReleaseArchiveMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
 
+type ListMemoryCollectionsResponse = api.MemoryCollectionPage
+
+type ListMemoryCollectionsErrorResponse api.Error
+
+type ListMemoryCollectionsErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListMemoryCollectionsErrorResponseApplicationProblemPlusJSON500 api.Error
+
 type ListMemoryHoldsResponse = api.MemoryHoldPage
 
 type ListMemoryHoldsErrorResponse api.Error
@@ -32471,6 +32628,20 @@ type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON422 api.Error
 type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON500 api.Error
 
 type ReleaseMemoryHoldErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type ListMemorySourcesResponse = api.MemorySourcePage
+
+type ListMemorySourcesErrorResponse api.Error
+
+type ListMemorySourcesErrorResponseApplicationProblemPlusJSON api.Error
+
+type ListMemorySourcesErrorResponseApplicationProblemPlusJSON409 api.Error
+
+type ListMemorySourcesErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type ListMemorySourcesErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type ListMemorySourcesErrorResponseApplicationProblemPlusJSON503 api.Error
 
 type PreviewMemoryWatchResponse = api.MemoryWatchPreview
 
@@ -34435,6 +34606,10 @@ type MediaTranscriptUnit = api.MediaTranscriptUnit
 
 type Member = bundle.Member
 
+type MemoryCollectionPage = api.MemoryCollectionPage
+
+type MemoryCollectionRef = api.MemoryCollectionRef
+
 type MemoryHold = store.MemoryHold
 
 type MemoryHoldPage = api.MemoryHoldPage
@@ -34442,6 +34617,10 @@ type MemoryHoldPage = api.MemoryHoldPage
 type MemoryHoldRequest = store.MemoryHoldRequest
 
 type MemoryObservation = store.MemoryObservation
+
+type MemorySource = api.MemorySource
+
+type MemorySourcePage = api.MemorySourcePage
 
 type MemoryWatchPreview = api.MemoryWatchPreview
 

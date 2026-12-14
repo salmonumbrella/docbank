@@ -56,8 +56,9 @@ restore brings them back. Select nodes by absolute virtual path or id:N.`,
 
 var memoryCmd = &cobra.Command{
 	Use:   "memory",
-	Short: "Manage retained versions of watched Markdown files",
-	Long: `Use watch wait to confirm a save in an enrolled Markdown collection.
+	Short: "Find watched Markdown files and manage retained versions",
+	Long: `Use collections to find a collection ID, then list or search its sources.
+Use watch wait to confirm a save in an enrolled Markdown collection.
 Use holds to protect that exact version, inspect existing holds, or release
 one after checking who still needs it.`,
 	GroupID:     groupDocuments,

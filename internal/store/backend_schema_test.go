@@ -450,6 +450,7 @@ var backendByteStringColumns = map[string][]string{
 	"package_import_receipts":             {"occurrence_id"},
 	"memory_collections":                  {"watch_name"},
 	"memory_sources":                      {"watch_name", "source_ref"},
+	"memory_retirements":                  {"watch_name", "source_ref"},
 	"memory_history":                      {"path"},
 	"memory_version_holds":                {"path"},
 	"memory_receipts":                     {"path"},

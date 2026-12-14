@@ -40,7 +40,7 @@ func (s *Store) MemoryReadiness(ctx context.Context, o MemoryObservation) (bool,
 	return current, lexical, nil
 }
 
-func (s *Store) memoryLexicalStateTx(ctx context.Context, tx *sql.Tx, o MemoryObservation) (string, error) {
+func (s *Store) memoryLexicalStateTx(ctx context.Context, tx metadataQuerier, o MemoryObservation) (string, error) {
 	generation, err := collectionGenerationTx(ctx, tx)
 	if err != nil {
 		return "", err

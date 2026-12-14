@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"time"
+
+	"go.kenn.io/docbank/internal/canonical"
 )
 
 // Host witnesses deliberately have no wire or db tags here. Import uses the
@@ -112,12 +114,17 @@ func validateMemoryAbsenceMetadata(r metadataMemoryAbsence) error {
 	if ValidatePushName(r.WatchName) != nil || validateMemoryPath(r.SourceRef) != nil {
 		return ErrMemoryBinding
 	}
+	_, err := memoryAbsenceTime(r.AbsentSince)
+	return err
+}
+
+func memoryAbsenceTime(since string) (time.Time, error) {
 	// ReconcileWatchSourcePresence persists whole UTC seconds.
-	stamp, err := time.Parse(time.RFC3339, r.AbsentSince)
-	if err != nil || stamp.IsZero() || stamp.Year() < 1 || stamp.UTC().Format(time.RFC3339) != r.AbsentSince {
-		return errors.New("invalid Memory absence timestamp")
+	stamp, err := time.Parse(time.RFC3339, since)
+	if err != nil || stamp.IsZero() || stamp.Year() < 1 || stamp.UTC().Format(time.RFC3339) != since {
+		return time.Time{}, errors.New("invalid Memory absence timestamp")
 	}
-	return nil
+	return stamp, nil
 }
 
 // The underlying foreign key accepts any watch. Only restore a mark against
@@ -229,4 +236,92 @@ func validateMemorySourceMetadataState(ctx context.Context, q metadataQuerier, v
 		}
 	}
 	return nil
+}
+
+type metadataMemoryRetirement struct {
+	Type             string `json:"type"`
+	CollectionID     string `json:"collection_id" db:"collection_id"`
+	LineageID        string `json:"lineage_id" db:"lineage_id"`
+	WatchName        string `json:"watch_name" db:"watch_name,bytes"`
+	Generation       string `json:"generation" db:"generation"`
+	SourceRef        string `json:"source_ref" db:"source_ref,bytes"`
+	NodeID           int64  `json:"node_id" db:"node_id"`
+	ContentVersionID string `json:"content_version_id" db:"content_version_id"`
+	SHA256           string `json:"sha256" db:"sha256"`
+	Size             int64  `json:"size" db:"size"`
+	ObservedAt       string `json:"observed_at" db:"observed_at"`
+	Reason           string `json:"reason" db:"reason"`
+	NextLineageID    string `json:"next_lineage_id" db:"next_lineage_id"`
+	RetiredAt        string `json:"retired_at" db:"retired_at"`
+}
+
+var memoryRetirementMetadata = newMetadataTable(metadataTable[metadataMemoryRetirement]{
+	record: metadataMemoryRetirement{Type: "memory_retirement"}, table: "memory_retirements",
+	suffix: "ORDER BY collection_id,lineage_id", validate: validateMemoryRetirement,
+})
+
+func validateMemoryRetirement(r metadataMemoryRetirement) error {
+	if r.NodeID <= 0 || r.Size < 0 || !canonical.IsSHA256Hex(r.SHA256) || !canonical.IsSHA256Hex(r.Generation) ||
+		r.Reason != "missing" && r.Reason != memorySuperseded ||
+		r.NextLineageID != "" && (r.Reason != memorySuperseded || validateUUIDv4(r.NextLineageID) != nil || r.NextLineageID == r.LineageID) {
+		return ErrMemoryBinding
+	}
+	if _, err := memoryMetadataTime(r.RetiredAt); err != nil {
+		return err
+	}
+	return validateMemorySourceMetadata(metadataMemorySource{
+		CollectionID: r.CollectionID, LineageID: r.LineageID, WatchName: r.WatchName, SourceRef: r.SourceRef,
+		ContentVersionID: r.ContentVersionID, ObservedAt: r.ObservedAt,
+	})
+}
+
+// Remove each final owner exactly once. Superseded lineages can share a
+// node with its successor but cannot take the place of a final owner.
+func validateMemoryRetirements(ctx context.Context, q metadataQuerier, owners map[int64]watchSourceKey) error {
+	if err := memoryRetirementMetadata.validateRows(ctx, q); err != nil {
+		return err
+	}
+	var invalid bool
+	err := q.QueryRowContext(ctx, `SELECT EXISTS(
+  SELECT 1 FROM memory_retirements r
+  LEFT JOIN memory_collections c ON c.collection_id=r.collection_id AND c.watch_name=r.watch_name
+  LEFT JOIN content_versions v ON v.version_id=r.content_version_id
+  LEFT JOIN memory_history h ON h.collection_id=r.collection_id AND h.lineage_id=r.lineage_id
+    AND h.path=r.source_ref AND h.content_version_id=r.content_version_id
+  WHERE c.collection_id IS NULL OR
+   (v.version_id IS NOT NULL AND (v.node_id<>r.node_id OR v.blob_hash<>r.sha256 OR v.size<>r.size OR h.node_id IS NULL))
+   OR EXISTS(SELECT 1 FROM memory_sources m WHERE m.collection_id=r.collection_id AND m.lineage_id=r.lineage_id)
+   OR EXISTS(SELECT 1 FROM memory_history x WHERE x.collection_id=r.collection_id AND x.lineage_id=r.lineage_id AND x.node_id<>r.node_id)
+   OR (r.next_lineage_id<>'' AND NOT EXISTS(
+    SELECT 1 FROM memory_sources m JOIN watch_sources w ON w.watch_name=m.watch_name AND w.source_ref=m.source_ref
+    WHERE m.collection_id=r.collection_id AND m.lineage_id=r.next_lineage_id AND w.node_id=r.node_id AND m.source_ref=r.source_ref
+    UNION ALL SELECT 1 FROM memory_retirements n WHERE n.collection_id=r.collection_id AND n.lineage_id=r.next_lineage_id
+    AND n.node_id=r.node_id AND n.source_ref=r.source_ref))
+ )`).Scan(&invalid)
+	if err != nil {
+		return err
+	}
+	if invalid {
+		return ErrMemoryBinding
+	}
+	rows, err := q.QueryContext(ctx, `SELECT watch_name,node_id,SUM(CASE WHEN reason='missing' THEN 1 ELSE 0 END)
+  FROM memory_retirements GROUP BY watch_name,node_id`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var name string
+		var id, finalOwners int64
+		if err := rows.Scan(&name, &id, &finalOwners); err != nil {
+			return err
+		}
+		if owner, ok := owners[id]; !ok || owner.watchName != name || finalOwners > 1 {
+			return errors.New("memory retirement does not match provenance owner")
+		}
+		if finalOwners == 1 {
+			delete(owners, id)
+		}
+	}
+	return rows.Err()
 }

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-14
 title: HTTP API
 description: The agent-first HTTP API, with filesystem-shaped endpoints, revision preconditions, and the daemon's error contract.
 ---
@@ -212,6 +212,8 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `GET /jobs` | inspect daemon-owned background tasks and terminal failures; a `running` job with `busy: false` is waiting for work or its next run, and clients show it as idle | Implemented |
 | `GET /memory/watches/{name}/preview` | inspect a local inactive Markdown watch before enrollment | Implemented |
 | `POST /memory/watches/{name}/wait` | check one expected Markdown digest and record an exact accepted version | Implemented |
+| `GET /memory/collections` | list accessible vault and collection IDs | Implemented |
+| `GET /memory/collections/{collection_id}/sources` | list or search observed Markdown sources within one collection | Implemented |
 | `GET /watches` | inspect effective watched-inbox configuration and runner state | Implemented |
 | `GET\|PUT /settings` · `POST /settings/restart` · `GET\|POST\|PUT\|DELETE /settings/watches` | read or update machine-local settings (backup folder, date-search time zone, photo map provider), restart Docbank after settings changes (an optional `{"open_window": false}` body restarts without opening a browser window; a missing body or field opens one), or manage saved watched folders (backup folder, map provider, watched folders, and restart are loopback-only). `map_provider` is `off`, `geoapify`, `usgs`, or `custom` for a hand-written `[web.map_tiles]`; `PUT` accepts `off`, `geoapify` with `map_key`, or `usgs`. The key and tile address are never returned, and `map_restart_required` reports a saved map that differs from the running one | Implemented |
 | `GET /providers` · `GET /providers/{name}/vaults` · `POST /providers/{name}/vaults/{vault_id}/cancel-upload` | list configured hosted vault providers, discover vaults on demand, or cancel a pending upload-widening approval | Implemented |
@@ -1750,6 +1752,19 @@ Memory preview is local and authenticated. The wait request names a
 It can import a file. Check `outcome` even on HTTP 200. Only `accepted`
 authorizes using the returned observation as evidence. See the
 [writer workflow](../usage/importing.md#checkpoint-an-exact-markdown-save).
+
+Use a `collection_id` from `GET /memory/collections` to request
+`GET /memory/collections/{collection_id}/sources`. Omit `q` to list sources
+or supply a nonblank query of up to 8,192 characters to search indexed
+text. See [Memory search](../usage/search.md#search-one-memory-collection)
+for observation times and indexing states. The page contains `items`,
+`total`, `complete_as_of`, `capture_mode` and an optional `next`. Pass
+`next` as `cursor` with the same collection, query and `limit` (1–100,
+default 20). Repeated parameters and invalid or misapplied cursors
+return HTTP 422. Restart on HTTP 409 (`memory_stale`). HTTP 503
+(`memory_unknown`) means the scan cannot establish current membership.
+Unknown and inaccessible collections both return HTTP 404
+(`memory_unavailable`).
 
 The master API key identifies one vault operator. On an active Memory
 watch, `POST /memory/collections/{collection_id}/holds` takes the exact

@@ -164,7 +164,7 @@ next_after from the previous page until that value is empty.`,
 		if *after != "" && !daemonconn.IsCanonicalUUIDv4(*after) {
 			return usageError(errors.New("--after must be a hold UUID"))
 		}
-		c, err := memoryHoldConnection(cmd.Context(), *collection)
+		c, err := memoryCollectionConnection(cmd.Context(), *collection)
 		if err != nil {
 			return err
 		}
@@ -213,7 +213,7 @@ version.`,
 		if !daemonconn.IsCanonicalUUIDv4(args[0]) {
 			return usageError(errors.New("hold ID must be a UUID"))
 		}
-		c, err := memoryHoldConnection(cmd.Context(), *collection)
+		c, err := memoryCollectionConnection(cmd.Context(), *collection)
 		if err != nil {
 			return err
 		}
@@ -230,7 +230,7 @@ version.`,
 	return cmd
 }
 
-func memoryHoldConnection(ctx context.Context, collection string) (*daemonconn.Connection, error) {
+func memoryCollectionConnection(ctx context.Context, collection string) (*daemonconn.Connection, error) {
 	if !daemonconn.IsCanonicalUUIDv4(collection) {
 		return nil, usageError(errors.New("--collection must be a collection UUID"))
 	}

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-14
 title: CLI reference
 description: Every docbank command, with its flags, output formats, and error behavior.
 ---
@@ -2469,6 +2469,23 @@ for its fields.
 
 This command is inspection only. To change a watch, edit `config.toml` and
 restart the daemon.
+
+## docbank memory collections, list and search
+
+Not in the latest release yet
+
+```text
+docbank memory collections [--json]
+docbank memory list --collection <uuid> [--limit <n>] [--cursor <cursor>] [--json]
+docbank memory search --collection <uuid> <query> [--limit <n>] [--cursor <cursor>] [--json]
+```
+
+Use `collections` to find an accessible collection ID. List its observed
+Markdown files or search their indexed text. Quote a multiword query.
+Both commands return one page. The limit defaults to 20 and accepts
+values from 1 to 100. To continue, pass `next` to `--cursor` with the same collection,
+query and limit. An unavailable collection exits 3. A stale cursor exits 4.
+See [scan times and indexing status](usage/search.md#search-one-memory-collection).
 
 ## docbank memory holds
 

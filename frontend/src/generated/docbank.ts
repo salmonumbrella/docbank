@@ -4517,6 +4517,17 @@ export interface Member {
   version_id: string;
 }
 
+export interface MemoryCollectionRef {
+  collection_id: string;
+  vault_id: string;
+}
+
+export interface MemoryCollectionPage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  items: MemoryCollectionRef[];
+}
+
 export interface MemoryObservation {
   collection_id: string;
   content_version_id: string;
@@ -4554,6 +4565,40 @@ export interface MemoryHoldRequest {
   idempotency_key: string;
   observation: MemoryObservation;
   reason: string;
+}
+
+export type MemorySourceReadiness = typeof MemorySourceReadiness[keyof typeof MemorySourceReadiness];
+
+
+export const MemorySourceReadiness = {
+  ready: 'ready',
+  partial: 'partial',
+  pending: 'pending',
+  not_indexed: 'not_indexed',
+} as const;
+
+export interface MemorySource {
+  collection_id: string;
+  content_version_id: string;
+  lineage_id: string;
+  node_id: number;
+  observed_at: string;
+  path: string;
+  readiness: MemorySourceReadiness;
+  sha256: string;
+  size: number;
+  snippet?: string;
+  vault_id: string;
+}
+
+export interface MemorySourcePage {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  capture_mode: string;
+  complete_as_of: string;
+  items: MemorySource[];
+  next?: string;
+  total: number;
 }
 
 export type MemoryWatchPreviewAction = typeof MemoryWatchPreviewAction[keyof typeof MemoryWatchPreviewAction];
@@ -10623,6 +10668,24 @@ after?: string;
 limit?: number;
 };
 
+export type ListMemorySourcesParams = {
+/**
+ * Search accepted text. Omit to list all current sources.
+ * @maxLength 8192
+ */
+q?: string;
+/**
+ * @minimum 1
+ * @maximum 100
+ */
+limit?: number;
+/**
+ * Next from a page with the same collection, query and limit.
+ * @maxLength 32768
+ */
+cursor?: string;
+};
+
 export type ListMissLogParams = {
 /**
  * @minimum 1
@@ -15940,6 +16003,30 @@ export const releaseArchiveMemoryHold = async (collectionId: string,
 
 
 
+export const getListMemoryCollectionsUrl = () => {
+
+
+
+
+  return `/api/v1/memory/collections`
+}
+
+/**
+ * @summary List enrolled Memory collections in this vault
+ */
+export const listMemoryCollections = async ( options?: Parameters<typeof sessionJSON>[1]): Promise<MemoryCollectionPage> => {
+
+  return sessionJSON<MemoryCollectionPage>(getListMemoryCollectionsUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
 export const getListMemoryHoldsUrl = (collectionId: string,
     params?: ListMemoryHoldsParams,) => {
   const normalizedParams = new URLSearchParams();
@@ -16031,6 +16118,39 @@ export const releaseMemoryHold = async (collectionId: string,
   {
     ...options,
     method: 'POST'
+
+
+  }
+);}
+
+
+
+export const getListMemorySourcesUrl = (collectionId: string,
+    params?: ListMemorySourcesParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/sources?${stringifiedParams}` : `/api/v1/memory/collections/${encodeURIComponent(String(collectionId))}/sources`
+}
+
+/**
+ * @summary List or search current accepted sources in one Memory collection
+ */
+export const listMemorySources = async (collectionId: string,
+    params?: ListMemorySourcesParams, options?: Parameters<typeof sessionJSON>[1]): Promise<MemorySourcePage> => {
+
+  return sessionJSON<MemorySourcePage>(getListMemorySourcesUrl(collectionId,params),
+  {
+    ...options,
+    method: 'GET'
 
 
   }

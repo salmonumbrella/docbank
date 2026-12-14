@@ -3,12 +3,16 @@ package ingest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/google/uuid"
 
 	"go.kenn.io/docbank/internal/canonical"
 	"go.kenn.io/docbank/internal/jobs"
@@ -164,7 +168,7 @@ func (w *Watcher) memoryCapture(state watchFileState, checkpoint bool) (store.Me
 	return store.MemoryCapture{CollectionID: collection, Generation: generation, IdentityDigest: identity, ObservedAt: w.now().UTC(), Checkpoint: checkpoint}, nil
 }
 
-func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expected string) (store.MemoryObservation, error) {
+func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expected string) (_ store.MemoryObservation, retErr error) {
 	var zero store.MemoryObservation
 	if err := ctx.Err(); err != nil {
 		return zero, err
@@ -172,6 +176,11 @@ func (w *Watcher) checkpointOne(ctx context.Context, root *watchRoot, ref, expec
 	if !canonical.IsSHA256Hex(expected) || w.MemoryCollectionID() == "" || !w.MemoryEligible(ref, false) {
 		return zero, ErrMemoryInaccessible
 	}
+	defer func() {
+		if retErr != nil {
+			w.memoryReadFailed()
+		}
+	}()
 	if err := w.checkpointRoot(ctx, root); err != nil {
 		return zero, err
 	}
@@ -263,7 +272,28 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 			if _, err := w.ing.admitWatchedSource(ctx, w.config.Name, w.config.Destination, ref, w.config.Tags); err != nil {
 				return err
 			}
-			open := func() (*os.File, error) { return w.openMemoryFile(ctx, root, ref) }
+			// readLocalFileWith reopens the path after publishing the blob.
+			// Carry native birth and mount proof across both descriptor checks,
+			// even if size, mtime and the file number were all reused.
+			open := func() (*os.File, error) {
+				f, err := w.openMemoryFile(ctx, root, ref)
+				if err != nil {
+					return nil, err
+				}
+				info, err := f.Stat()
+				if err == nil {
+					var id watchFileIdentity
+					_, id, err = watchMetadataForFile(f, info)
+					if err == nil && (id != state.identity || !os.SameFile(info, state.info)) {
+						err = ErrSourceChanged
+					}
+				}
+				if err != nil {
+					_ = f.Close()
+					return nil, err
+				}
+				return f, nil
+			}
 			content, err := w.ing.readLocalFileWith(ctx, open, ref, nil, &state.fingerprint)
 			if err != nil {
 				return err
@@ -285,6 +315,7 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			_, capture.Discontinuous = w.memory.gaps[ref]
 			result, receipt, err = w.recordMemory(ctx, ref, content, capture)
 			return err
 		})
@@ -300,9 +331,16 @@ func (w *Watcher) captureMemory(ctx context.Context, root *watchRoot, ref string
 		return store.MemoryObservation{}, err
 	}
 	delete(w.memory.missing, ref)
+	delete(w.memory.gaps, ref)
 	delete(w.memory.mismatch, ref)
 	delete(w.memory.quiet, ref)
+	if len(w.memory.quiet) == 0 {
+		// A checkpoint can satisfy the last pending quiet read. Its
+		// cancelled timer must not trigger a scan of unrelated files.
+		w.memory.next = time.Time{}
+	}
 	w.finishWatchImport(ctx, ref, state, watchObservation{fingerprint: state.fingerprint, stableSince: receipt.ObservedAt, digest: receipt.SHA256}, result)
+	w.observations[ref].accepted.lineageID = receipt.LineageID
 	return receipt, nil
 }
 
@@ -345,6 +383,26 @@ func (w *Watcher) recordMemory(ctx context.Context, ref string, c localFileConte
 	if err != nil {
 		return WatchResult{}, store.MemoryObservation{}, err
 	}
-	n, obs, err = s.IngestMemoryFileExactTagged(ctx, run, parent.ID, path.Base(ref), c.hash, c.size, c.mimeType, ref, c.mtime, w.config.Tags, capture, c.physical)
+	ingest := func(parentID int64) (store.Node, store.MemoryObservation, error) {
+		return s.IngestMemoryFileExactTagged(ctx, run, parentID, path.Base(ref), c.hash, c.size, c.mimeType, ref, c.mtime, w.config.Tags, capture, c.physical)
+	}
+	n, obs, err = ingest(parent.ID)
+	if errors.Is(err, store.ErrExists) {
+		// The old archive leaf still belongs to its document after a
+		// retirement or rename. Never deduplicate by bytes or overwrite it.
+		reuse, mkErr := s.MkdirAll(ctx, path.Join(w.config.Destination, ".memory-reuse"))
+		if mkErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, mkErr
+		}
+		id, idErr := uuid.NewRandom()
+		if idErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, fmt.Errorf("choosing a Memory archive destination: %w", idErr)
+		}
+		dir, mkErr := s.Mkdir(ctx, reuse.ID, id.String())
+		if mkErr != nil {
+			return WatchResult{}, store.MemoryObservation{}, mkErr
+		}
+		n, obs, err = ingest(dir.ID)
+	}
 	return WatchResult{Node: n, Outcome: WatchAdded}, obs, err
 }

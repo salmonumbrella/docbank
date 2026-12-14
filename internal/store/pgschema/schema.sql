@@ -1005,6 +1005,7 @@ CREATE TABLE {{schema}}.memory_sources (
     identity_digest    TEXT COLLATE "C" NOT NULL DEFAULT '',
     content_version_id TEXT COLLATE "C" NOT NULL,
     observed_at        TEXT COLLATE "C" NOT NULL,
+    gap_generation     TEXT COLLATE "C" NOT NULL DEFAULT '',
     PRIMARY KEY (watch_name, source_ref),
     FOREIGN KEY (watch_name, source_ref) REFERENCES {{schema}}.watch_sources(watch_name, source_ref)
         ON UPDATE CASCADE ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
@@ -1045,6 +1046,27 @@ CREATE INDEX memory_receipts_version ON {{schema}}.memory_receipts(content_versi
 
 CREATE INDEX memory_history_recovery
     ON {{schema}}.memory_history(collection_id, path, observed_at, content_version_id);
+
+-- A final missing binding owns its archive node. Retirement never pins bytes.
+CREATE TABLE {{schema}}.memory_retirements (
+    collection_id      TEXT COLLATE "C" NOT NULL,
+    lineage_id         TEXT COLLATE "C" NOT NULL,
+    watch_name         BYTEA NOT NULL,
+    generation         TEXT COLLATE "C" NOT NULL,
+    source_ref         BYTEA NOT NULL,
+    node_id            BIGINT NOT NULL REFERENCES {{schema}}.nodes(id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
+    content_version_id TEXT COLLATE "C" NOT NULL,
+    sha256             TEXT COLLATE "C" NOT NULL,
+    size               BIGINT NOT NULL,
+    observed_at        TEXT COLLATE "C" NOT NULL,
+    reason             TEXT COLLATE "C" NOT NULL,
+    next_lineage_id    TEXT COLLATE "C" NOT NULL,
+    retired_at         TEXT COLLATE "C" NOT NULL,
+    PRIMARY KEY (collection_id, lineage_id),
+    FOREIGN KEY (collection_id, watch_name) REFERENCES {{schema}}.memory_collections(collection_id, watch_name) DEFERRABLE INITIALLY IMMEDIATE
+);
+CREATE INDEX memory_retirements_node ON {{schema}}.memory_retirements(node_id, reason);
+CREATE UNIQUE INDEX memory_sources_lineage ON {{schema}}.memory_sources(collection_id, lineage_id);
 
 CREATE TABLE {{schema}}.push_sources (
     push_name          TEXT COLLATE "C" NOT NULL,

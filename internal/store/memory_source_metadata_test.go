@@ -253,9 +253,9 @@ func TestMemoryMetadataConfirmedAbsence(t *testing.T) {
 		ctx := t.Context()
 		restored := newTestStore(t)
 		for _, tc := range []struct{ field, value string }{
-			{"watch_name", "ordinary"}, {"source_ref", "missing.md"}, {"absent_since", "invalid"},
+			{"watch_name", "ordinary"}, {"source_ref", "missing.md"}, {"retired_at", "invalid"},
 		} {
-			bad := mutateFirstProcessingMetadataRecord(t, backup, "memory_absence", func(row map[string]jsontext.Value) {
+			bad := mutateFirstProcessingMetadataRecord(t, backup, "memory_retirement", func(row map[string]jsontext.Value) {
 				raw, err := json.Marshal(tc.value)
 				require.NoError(t, err)
 				row[tc.field] = raw
@@ -292,24 +292,24 @@ func checkMemoryMetadataConfirmedAbsence(t *testing.T, source *Store, restore fu
 	gone := WatchPresenceScan{ListedDirs: []string{""}}
 	when := capture.ObservedAt.Add(time.Minute)
 	require.NoError(t, source.ReconcileWatchSourcePresence(ctx, "ordinary", gone, when))
-	require.NoError(t, source.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, gone, when))
+	require.NoError(t, source.ReconcileMemoryPresence(ctx, captureScope(source, capture), gone, []MemoryObservation{first}, when))
 	snap, err := source.BeginMetadataSnapshot(ctx)
 	require.NoError(t, err)
 	var backup bytes.Buffer
 	err = snap.ExportBackup(ctx, &backup)
 	require.NoError(t, snap.Close())
 	require.NoError(t, err)
-	require.Equal(t, 1, bytes.Count(backup.Bytes(), []byte(`"type":"memory_absence"`)))
+	require.Equal(t, 1, bytes.Count(backup.Bytes(), []byte(`"type":"memory_retirement"`)))
 
 	restored := restore(backup.Bytes())
 	var watch, ref, mark string
 	var count int
-	require.NoError(t, restored.db.QueryRowContext(ctx, `SELECT watch_name, source_ref, absent_since, COUNT(*) OVER ()
-		FROM watch_source_absences`).Scan(&watch, &ref, &mark, &count))
+	require.NoError(t, restored.db.QueryRowContext(ctx, `SELECT watch_name, source_ref, retired_at, COUNT(*) OVER ()
+		FROM memory_retirements`).Scan(&watch, &ref, &mark, &count))
 	require.Equal(t, 1, count)
 	require.Equal(t, "notes", watch)
 	require.Equal(t, first.Path, ref)
-	require.Equal(t, when.UTC().Format(time.RFC3339), mark)
+	require.Equal(t, when.UTC().Format(timestampLayout), mark)
 	var again bytes.Buffer
 	require.NoError(t, restored.ExportMetadata(ctx, &again))
 	require.Equal(t, memoryMetadataRows(backup.Bytes()), memoryMetadataRows(again.Bytes()))
@@ -323,8 +323,8 @@ func checkMemoryMetadataConfirmedAbsence(t *testing.T, source *Store, restore fu
 	capture.ObservedAt = when.Add(time.Minute)
 	capture.IdentityDigest = fakeHash("b5")
 	present := WatchPresenceScan{ListedDirs: []string{""}, RegularFiles: []string{first.Path}, ListedEntries: []string{first.Path}}
-	require.NoError(t, restored.ReconcileMemoryPresence(ctx, "notes", capture.CollectionID, capture.Generation, present, capture.ObservedAt))
+	require.NoError(t, restored.ReconcileMemoryPresence(ctx, captureScope(restored, capture), present, nil, capture.ObservedAt))
 	got, err := syncMemoryObservation(t, restored, "notes", first.Path, first.SHA256, first.Size, "text/plain", capture)
-	require.ErrorIs(t, err, ErrMemoryRetired)
+	require.ErrorIs(t, err, ErrNotFound)
 	require.Zero(t, got)
 }

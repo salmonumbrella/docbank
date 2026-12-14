@@ -22,8 +22,9 @@ func watchMetadataForFile(file *os.File, _ fs.FileInfo) (watchMount, watchFileId
 	mount := watchMount(info.VolumeSerialNumber)
 	ticks := uint64(info.CreationTime.HighDateTime)<<32 | uint64(info.CreationTime.LowDateTime)
 	identity := watchFileIdentity{
-		object: watchObjectKey{mount: mount, file: uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)},
-		birth:  watchBirthFromFiletimeTicks(ticks),
+		object:    watchObjectKey{mount: mount, file: uint64(info.FileIndexHigh)<<32 | uint64(info.FileIndexLow)},
+		birth:     watchBirthFromFiletimeTicks(ticks),
+		nonUnique: info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY == 0 && info.NumberOfLinks != 1,
 	}
 	return mount, identity, nil
 }

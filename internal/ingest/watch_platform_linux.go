@@ -14,10 +14,10 @@ import (
 
 type watchMount uint64
 
-func watchMetadataForFile(file *os.File, _ fs.FileInfo) (watchMount, watchFileIdentity, error) {
+func watchMetadataForFile(file *os.File, info fs.FileInfo) (watchMount, watchFileIdentity, error) {
 	var stat unix.Statx_t
 	err := unix.Statx(int(file.Fd()), "", unix.AT_EMPTY_PATH|unix.AT_STATX_DONT_SYNC,
-		unix.STATX_MNT_ID|unix.STATX_INO|unix.STATX_BTIME, &stat)
+		unix.STATX_MNT_ID|unix.STATX_INO|unix.STATX_BTIME|unix.STATX_NLINK, &stat)
 	if err != nil {
 		return 0, watchFileIdentity{}, fmt.Errorf("reading reliable mount identity: %w", err)
 	}
@@ -25,7 +25,9 @@ func watchMetadataForFile(file *os.File, _ fs.FileInfo) (watchMount, watchFileId
 		return 0, watchFileIdentity{}, errors.New("kernel did not provide a reliable mount identity")
 	}
 	mount := watchMount(stat.Mnt_id)
-	return mount, watchIdentityFromStatx(mount, stat), nil
+	identity := watchIdentityFromStatx(mount, stat)
+	identity.nonUnique = info.Mode().IsRegular() && (stat.Mask&unix.STATX_NLINK == 0 || stat.Nlink != 1)
+	return mount, identity, nil
 }
 func watchIdentityFromStatx(mount watchMount, stat unix.Statx_t) watchFileIdentity {
 	identity := watchFileIdentity{object: watchObjectKey{mount: mount}}
