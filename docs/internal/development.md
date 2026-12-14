@@ -2699,6 +2699,34 @@ subtests of a test that dominates its package. Add a package to it when its
 serial tests set the length of the suite. A `-run` pattern that selects
 subtests, coverage, profiles and benchmarks run in one process.
 
+### Test a saved Markdown version with Kata
+
+The opt-in suite in `scripts/memory-acceptance` follows a synthetic
+runbook from the writer's SHA-256 through a version hold, a Kata issue
+attachment and a verified restore. It retries lost replies and checks
+that the issue still identifies A after the writer saves B. A corrupt
+backup must fail before publishing a vault.
+
+Build Docbank from this checkout. In a separate Kata checkout at
+`11e0ee95848f37fc5027349824169348f549b1e7`, build the CLI with
+`go build -tags fts5 -o bin/kata ./cmd/kata`. Set `KATA_BIN` to that
+executable's absolute path. Supply regular files for both binaries.
+Run from the Docbank repository root on a filesystem with symlink support.
+
+```sh
+go build -tags fts5 -o bin/docbank ./cmd/docbank
+GOMAXPROCS=2 go test -count=1 -timeout 40m -v -tags 'fts5 memory_acceptance' \
+  ./scripts/memory-acceptance -args \
+  -docbank-bin "$PWD/bin/docbank" -kata-bin "$KATA_BIN"
+```
+
+The fixture copies both executables into a private directory, sets an
+empty search path and starts foreground daemons with a disposable vault,
+Kata database and workspace. It logs both executable digests, checks the
+daemon PIDs and vault identity, stops the children and removes the
+directory. No personal vault, Git checkout of the notes, provider account
+or external notes service is needed.
+
 ### Timing checks
 
 Tests never wait on the real clock. A wait on the wall clock passes on a quiet
