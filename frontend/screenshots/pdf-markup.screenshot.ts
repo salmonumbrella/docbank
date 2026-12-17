@@ -135,16 +135,17 @@ const sha256 = (bytes: Buffer | string) => createHash("sha256").update(bytes).di
 async function pagePoint(editor: Locator) {
   // Opening a toolbar row resizes the page, so wait for it to hold still.
   const image = editor.locator("embedpdf-container img").first();
-  let box = await image.boundingBox();
-  for (let stable = 0; stable < 3;) {
-    await image.page().waitForTimeout(150);
-    const next = await image.boundingBox();
-    stable =
-      next && box && next.x === box.x && next.y === box.y && next.width === box.width
-        ? stable + 1
-        : 0;
-    box = next;
-  }
+  let previous = "";
+  let stable = 0;
+  await expect
+    .poll(async () => {
+      const current = JSON.stringify(await image.boundingBox());
+      stable = current !== "null" && current === previous ? stable + 1 : 0;
+      previous = current;
+      return stable;
+    })
+    .toBeGreaterThanOrEqual(3);
+  const box = await image.boundingBox();
   expect(box).not.toBeNull();
   return (x: number, y: number) => ({
     x: box!.x + (x / 360) * box!.width,
@@ -237,7 +238,7 @@ async function markUp(page: Page, editor: Locator, name: string) {
       [44, 192],
       [310, 160],
     ]);
-    await page.waitForTimeout(400);
+    await expect(editor.locator('[contenteditable="true"]')).toBeFocused();
     await page.keyboard.press("ControlOrMeta+a");
     await page.keyboard.type("2 kayaks, 4 life vests");
   };
@@ -245,6 +246,10 @@ async function markUp(page: Page, editor: Locator, name: string) {
     // Ink becomes a mark a moment after the pen lifts. Switching tools straight
     // away must not lose it.
     await ink();
+    await expect(editor.getByRole("button", { name: "Delete selected annotation" })).toBeVisible();
+    const empty = (await pagePoint(editor))(300, 30);
+    await page.mouse.click(empty.x, empty.y);
+    await expect(editor.getByRole("button", { name: "Delete selected annotation" })).toBeHidden();
     await text();
     // Leave the text box: back to the pointer where there is a button for it.
     await editor.getByText("Unsaved changes", { exact: true }).click();
@@ -324,7 +329,6 @@ test("fills a form and marks up a PDF as a new incremental version", async ({ pa
   await expect(again.getByRole("textbox", { name: "Name", exact: true })).toHaveValue("Sam Harbor");
   await expect(again.getByText("No changes", { exact: true })).toBeVisible();
   await page.emulateMedia({ colorScheme: "light" });
-  await page.waitForTimeout(500);
   await page.screenshot({ path: path.join(output!, "markup-reopened-light.png") });
   expect(problems).toEqual([]);
 });
@@ -359,7 +363,6 @@ test("saves a PDF with a signature field only as a new file", async ({ page, vau
   await expect(editor.getByRole("button", { name: "Save version" })).toHaveCount(0);
   await expect(editor.getByRole("button", { name: "Save as new file" })).toBeEnabled();
   await page.mouse.move(5, 5);
-  await page.waitForTimeout(600);
   await page.screenshot({ path: path.join(output!, "markup-signature-dark.png") });
   await editor.getByRole("button", { name: "Save as new file" }).click();
   await saveCopy(page, editor, "Signed form (filled).pdf");
@@ -428,7 +431,6 @@ test.describe("on a phone", () => {
     await markUp(page, editor, "Sam Harbor");
     await page.screenshot({ path: path.join(output!, "markup-edited-mobile-light.png") });
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.waitForTimeout(500);
     await page.screenshot({ path: path.join(output!, "markup-edited-mobile-dark.png") });
     await editor.getByRole("button", { name: "Save version" }).click();
     await expect(page.getByText("Saved a new version of Registration.pdf")).toBeVisible();

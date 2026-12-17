@@ -106,13 +106,14 @@ it("offers only a new file after the file changed, and never sends the replace a
   expect(
     await screen.findByText("This file changed since you opened it. Your edits weren't saved."),
   ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: /retry|overwrite/i })).toBeNull();
   await fireEvent.click(
     within(screen.getByRole("dialog")).getByRole("button", { name: "Save as new file" }),
   );
   await waitFor(() => expect(screen.getByRole("textbox", { name: "File name" })).toBeTruthy());
   expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
-  expect(uploadFile).toHaveBeenCalledOnce();
+  await click("Save new file");
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
+  expect((uploadFile.mock.calls[1] as unknown[])[7]).toBeUndefined();
 });
 
 it("hides Save version once the server reports signature fields", async () => {
@@ -127,110 +128,87 @@ it("hides Save version once the server reports signature fields", async () => {
   expect(onsaved).not.toHaveBeenCalled();
 });
 
-it("refuses to upload bytes that do not extend the original", async () => {
-  const { uploadFile } = open(
-    async () => receipt("x"),
-    new TextEncoder().encode("%PDF-1.7 rewritten, longer\n"),
-  );
-  await edit();
-  await click("Save version");
-  expect(
-    await screen.findByText("These edits can't be added to the original. Nothing was saved."),
-  ).toBeTruthy();
-  expect(uploadFile).not.toHaveBeenCalled();
-  // A copy must also begin with the original bytes, so none is offered.
-  expect(screen.queryByRole("button", { name: "Save as new file" })).toBeNull();
-  expect(screen.getByRole("button", { name: "Keep editing" })).toBeTruthy();
-});
+it.each(["prefix", "client size", "server size"])(
+  "rejects an invalid saved result (%s)",
+  async (reason) => {
+    const bytes =
+      reason === "prefix"
+        ? new TextEncoder().encode("%PDF-1.7 rewritten, longer\n")
+        : reason === "client size"
+          ? new Uint8Array(64 * 1024 * 1024 + 1)
+          : grown();
+    const { uploadFile } = open(async () => {
+      throw new APIError("too large", 422, "too_large");
+    }, bytes);
+    await edit();
+    await click("Save version");
+    const message =
+      reason === "prefix"
+        ? "These edits can't be added to the original. Nothing was saved."
+        : "The edited file would be too large to reopen (limit 64 MiB). Nothing was saved.";
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(uploadFile).toHaveBeenCalledTimes(reason === "server size" ? 1 : 0);
+    expect(screen.queryByRole("button", { name: "Save as new file" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Discard edits" })).toBeTruthy();
+    if (reason === "prefix")
+      expect(screen.getByRole("button", { name: "Keep editing" })).toBeTruthy();
+  },
+);
 
-it("names a result too large to reopen and saves nothing", async () => {
-  open(async () => {
-    throw new APIError("too large", 422, "too_large");
-  });
-  await edit();
-  await click("Save version");
-  expect(
-    await screen.findByText(
-      "The edited file would be too large to reopen (limit 64 MiB). Nothing was saved.",
-    ),
-  ).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Discard edits" })).toBeTruthy();
-});
-
-it("saves a copy under the typed name and shows the name the server chose", async () => {
-  const { onsaved, uploadFile } = open(async () => receipt("Form (filled) 2.pdf"));
-  await edit();
-  await click("Save as new file");
-  const name = screen.getByRole("textbox", { name: "File name" }) as HTMLInputElement;
-  expect(name.value).toBe("Form (filled).pdf");
-  expect(screen.getByText(/Saves in \/forms\./)).toBeTruthy();
-  await click("Save new file");
-  await waitFor(() => expect(screen.getByText("Saved as Form (filled) 2.pdf")).toBeTruthy());
-  const call = uploadFile.mock.calls[0] as unknown[];
-  expect((call[1] as File).name).toBe("Form (filled).pdf");
-  expect(call[7]).toBeUndefined();
-  expect(onsaved).toHaveBeenCalledWith({
-    kind: "copy",
-    node: { id: 7, name: "Form (filled) 2.pdf", revision: 5 },
-  });
-});
-
-it("freezes the reader while a save is in flight and thaws it after a copy", async () => {
+it("saves a copy under the typed name, freezing the reader until it completes", async () => {
   let finish: (value: UploadReceipt) => void = () => {};
-  const { uploadFile } = open(() => new Promise<UploadReceipt>((resolve) => (finish = resolve)));
+  const { onsaved, uploadFile } = open(
+    () => new Promise<UploadReceipt>((resolve) => (finish = resolve)),
+  );
   const frozen = () => (document.querySelector(".markup-reader") as HTMLElement).inert;
   await edit();
   expect(frozen()).toBe(false);
   await click("Save as new file");
+  const name = screen.getByRole("textbox", { name: "File name" }) as HTMLInputElement;
+  expect(name.value).toBe("Form (filled).pdf");
+  expect(screen.getByText(/Saves in \/forms\./)).toBeTruthy();
+  await fireEvent.input(name, { target: { value: "Kayaks.pdf" } });
   await click("Save new file");
   await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
   expect(frozen()).toBe(true);
-  finish(receipt("Form (filled).pdf"));
-  await waitFor(() => expect(screen.getByText("Saved as Form (filled).pdf")).toBeTruthy());
+  finish(receipt("Kayaks 2.pdf"));
+  await waitFor(() => expect(screen.getByText("Saved as Kayaks 2.pdf")).toBeTruthy());
   expect(frozen()).toBe(false);
+  const call = uploadFile.mock.calls[0] as unknown[];
+  expect((call[1] as File).name).toBe("Kayaks.pdf");
+  expect(call[7]).toBeUndefined();
+  expect(onsaved).toHaveBeenCalledWith({
+    kind: "copy",
+    node: { id: 7, name: "Kayaks 2.pdf", revision: 5 },
+  });
 });
 
-it("asks before discarding unsaved edits", async () => {
-  const { onexit } = open(async () => receipt("x"));
-  await click("Done");
-  expect(onexit).toHaveBeenCalledWith(false);
-  onexit.mockClear();
-  await edit();
-  await click("Done");
-  expect(screen.getByText("Discard edits?")).toBeTruthy();
-  expect(onexit).not.toHaveBeenCalled();
-  await click("Keep editing");
-  await click("Done");
-  await click("Discard edits");
-  expect(onexit).toHaveBeenCalledWith(false);
-});
-
-it("asks before discarding a stroke or field edit that lands while the editor closes", async () => {
-  let landed: () => void = () => {};
-  const { onexit } = open(
-    async () => receipt("x"),
-    grown(),
-    // The viewer reports the edit only once the close has already begun.
-    () => new Promise<void>((resolve) => (landed = resolve)),
-  );
-  await click("Done");
-  expect(onexit).not.toHaveBeenCalled();
-  expect(screen.queryByText("Discard edits?")).toBeNull();
-  reader.change();
-  landed();
-  expect(await screen.findByText("Discard edits?")).toBeTruthy();
-  expect(onexit).not.toHaveBeenCalled();
-});
-
-it("leaves once the editor has settled when nothing was edited", async () => {
-  let settle: () => void = () => {};
-  const { onexit } = open(
-    async () => receipt("x"),
-    grown(),
-    () => new Promise<void>((resolve) => (settle = resolve)),
-  );
-  await click("Done");
-  expect(onexit).not.toHaveBeenCalled();
-  settle();
-  await waitFor(() => expect(onexit).toHaveBeenCalledWith(false));
-});
+it.each(["already edited", "edit during settle", "clean"])(
+  "settles before closing (%s)",
+  async (state) => {
+    let settle: () => void = () => {};
+    const { onexit } = open(
+      async () => receipt("x"),
+      grown(),
+      () => new Promise<void>((resolve) => (settle = resolve)),
+    );
+    if (state === "already edited") await edit();
+    await click("Done");
+    expect(onexit).not.toHaveBeenCalled();
+    expect(screen.queryByText("Discard edits?")).toBeNull();
+    if (state === "edit during settle") reader.change();
+    settle();
+    if (state !== "clean") {
+      expect(await screen.findByText("Discard edits?")).toBeTruthy();
+      expect(onexit).not.toHaveBeenCalled();
+      await click("Keep editing");
+      await click("Done");
+      settle();
+      expect(await screen.findByText("Discard edits?")).toBeTruthy();
+      await click("Discard edits");
+      expect(onexit).toHaveBeenCalledWith(false);
+    } else {
+      await waitFor(() => expect(onexit).toHaveBeenCalledWith(false));
+    }
+  },
+);

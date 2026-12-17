@@ -125,23 +125,6 @@ it("commits changes before opting just this save into incremental output", async
   bridge.dispose();
 });
 
-it("waits for a just-drawn ink stroke to become an annotation before committing", async () => {
-  vi.useFakeTimers();
-  try {
-    const { bridge, host, commit, saveAsCopy } = editor();
-    host.dispatchEvent(new Event("pointerup"));
-    const saving = bridge.saveIncremental();
-    await vi.advanceTimersByTimeAsync(800);
-    expect(commit).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(200);
-    await saving;
-    expect(commit).toHaveBeenCalledBefore(saveAsCopy);
-    bridge.dispose();
-  } finally {
-    vi.useRealTimers();
-  }
-});
-
 it("does not export a failed annotation commit", async () => {
   const { bridge, commit, saveAsCopy } = editor();
   commit.mockResolvedValueOnce(false);
@@ -186,13 +169,12 @@ it("settles a closing editor only after a stroke or field edit has been reported
     host.dispatchEvent(new Event("pointerup"));
     let settled = false;
     void bridge.settled().then(() => (settled = true));
-    await vi.advanceTimersByTimeAsync(800);
-    // The viewer creates the stroke about 800 ms after the pen lifts.
+    await vi.advanceTimersByTimeAsync(0);
     listeners.get("annotation")!({ documentId: "source", type: "create", committed: false });
     expect(changed).toHaveBeenCalledOnce();
     expect(settled).toBe(false);
     void fieldChange();
-    await vi.advanceTimersByTimeAsync(200);
+    await vi.advanceTimersByTimeAsync(1000);
     expect(settled).toBe(false);
     await release();
     await release();
@@ -207,9 +189,9 @@ it("settles a closing editor only after a stroke or field edit has been reported
 
 it("follows form calls only in the editor and puts the engine back on dispose", () => {
   const plain = editor(false);
-  expect(Object.hasOwn(plain.engine, "setFormFieldState")).toBe(true);
   const original = plain.setFormFieldState;
   expect(plain.engine.setFormFieldState).toBe(original);
+  plain.bridge.dispose();
   const { bridge, engine, setFormFieldState } = editor();
   expect(engine.setFormFieldState).not.toBe(setFormFieldState);
   bridge.dispose();

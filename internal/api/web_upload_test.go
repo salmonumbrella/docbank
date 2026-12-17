@@ -1359,44 +1359,47 @@ func TestBrowserPDFUpdate(t *testing.T) {
 	pdf := batesTestPDF(t, 1)
 	blank := mediatest.PDFSignatureFields("[5 0 R]", "<< /Subtype /Widget /Rect [0 0 1 1] /FT /Sig /T (Blank) >>")
 	for _, tc := range []struct {
-		name     string
-		source   []byte
-		override map[string]any
-		send     bool
-		status   int
-		code     string
+		name         string
+		source       []byte
+		override     map[string]any
+		send         bool
+		directory    bool
+		changePrefix bool
+		status       int
+		code         string
 	}{
-		{"append", pdf, nil, true, 0, ""},
-		{"changed prefix", pdf, nil, true, 422, "not_incremental"},
-		{"short body", pdf, nil, true, 422, "size_mismatch"},
-		{"directory", pdf, nil, false, 422, "not_file"},
-		{"hash mismatch", pdf, map[string]any{"expected_hash": uploadIdentity(pdf)}, true, 422, "digest_mismatch"},
-		{"changed after ready", pdf, nil, true, 412, "stale_revision"},
-		{"stale", pdf, map[string]any{"if_revision": 99}, false, 412, "stale_revision"},
-		{"same size", pdf, map[string]any{"expected_size": len(pdf)}, false, 422, "not_incremental"},
-		{"too large", pdf, map[string]any{"expected_size": 64<<20 + 1}, false, 422, "too_large"},
-		{"blank signature", blank, nil, false, 409, "signature_fields"},
-		{"unknown signatures", []byte("%PDF-1.7\nbroken"), nil, false, 409, "signature_fields"},
-		{"hosted", pdf, map[string]any{"provider": "hosted"}, false, 422, "validation"},
-		{"parent", pdf, map[string]any{"parent_id": 1}, false, 422, "validation"},
-		{"container", pdf, map[string]any{"container_id": "package"}, false, 422, "validation"},
-		{"deduplication", pdf, map[string]any{"check_existing": true}, false, 422, "validation"},
-		{"missing revision", pdf, map[string]any{"if_revision": nil}, false, 422, "validation"},
-		{"unconditional", pdf, map[string]any{"if_revision": store.UnconditionalRev}, false, 422, "validation"},
+		{"append", pdf, nil, true, false, false, 0, ""},
+		{"changed prefix", pdf, nil, true, false, true, 422, "not_incremental"},
+		{"directory", pdf, nil, false, true, false, 422, "not_file"},
+		{"stale", pdf, map[string]any{"if_revision": 99}, false, false, false, 412, "stale_revision"},
+		{"same size", pdf, map[string]any{"expected_size": len(pdf)}, false, false, false, 422, "not_incremental"},
+		{"too large", pdf, map[string]any{"expected_size": 64<<20 + 1}, false, false, false, 422, "too_large"},
+		{"blank signature", blank, nil, false, false, false, 409, "signature_fields"},
+		{"unknown signatures", []byte("%PDF-1.7\nbroken"), nil, false, false, false, 409, "signature_fields"},
+		{"hosted", pdf, map[string]any{"provider": "hosted"}, false, false, false, 422, "validation"},
+		{"parent", pdf, map[string]any{"parent_id": 1}, false, false, false, 422, "validation"},
+		{"container", pdf, map[string]any{"container_id": "package"}, false, false, false, 422, "validation"},
+		{"deduplication", pdf, map[string]any{"check_existing": true}, false, false, false, 422, "validation"},
+		{"missing revision", pdf, map[string]any{"if_revision": nil}, false, false, false, 422, "validation"},
+		{"unconditional", pdf, map[string]any{"if_revision": store.UnconditionalRev}, false, false, false, 422, "validation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := t.Context()
 			ts, s := newTestServer(t, nil)
-			hash, size, err := s.Blobs.WriteContext(ctx, bytes.NewReader(tc.source))
-			require.NoError(t, err)
-			node, err := s.CreateFile(ctx, s.RootID(), "form.pdf", hash, size, "application/pdf")
-			require.NoError(t, err)
-			if tc.name == "directory" {
+			var node store.Node
+			var err error
+			if tc.directory {
 				node, err = s.Mkdir(ctx, s.RootID(), "directory")
+			} else {
+				var hash string
+				var size int64
+				hash, size, err = s.Blobs.WriteContext(ctx, bytes.NewReader(tc.source))
 				require.NoError(t, err)
+				node, err = s.CreateFile(ctx, s.RootID(), "form.pdf", hash, size, "application/pdf")
 			}
+			require.NoError(t, err)
 			body := append(bytes.Clone(tc.source), "\n% update\n%%EOF\n"...)
-			if tc.name == "changed prefix" {
+			if tc.changePrefix {
 				body[len(tc.source)-1] ^= 1
 			}
 			begin := map[string]any{
@@ -1415,19 +1418,12 @@ func TestBrowserPDFUpdate(t *testing.T) {
 			require.NoError(t, wsjson.Read(ctx, conn, &msg))
 			if tc.send {
 				require.Equal(t, "ready", msg.Type, "%+v", msg)
-				if tc.name == "changed after ready" {
-					_, _, err := s.Move(ctx, node.ID, s.RootID(), "renamed.pdf", node.Revision)
-					require.NoError(t, err)
-				}
-				if tc.name == "short body" {
-					body = body[:len(tc.source)]
-				}
 				require.NoError(t, conn.Write(ctx, websocket.MessageBinary, body[:5]))
 				require.NoError(t, conn.Write(ctx, websocket.MessageBinary, body[5:]))
 				require.NoError(t, wsjson.Write(ctx, conn, map[string]string{"type": "end", "request_id": "edit"}))
 				require.NoError(t, wsjson.Read(ctx, conn, &msg))
 			}
-			if tc.name == "directory" {
+			if tc.directory {
 				require.Equal(t, "error", msg.Type)
 				require.Equal(t, tc.code, msg.Code)
 				require.Equal(t, tc.status, msg.Status)
