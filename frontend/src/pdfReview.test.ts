@@ -56,7 +56,6 @@ function editor(observe = true) {
         forDocument: () => scope,
         getActiveDocument: () => doc,
         onAnnotationEvent: hook("annotation"),
-        onFieldValueChange: hook("form"),
         onSelectionChange: passive,
         onBeginSelection: passive,
         onEndSelection: passive,
@@ -75,14 +74,13 @@ function editor(observe = true) {
   if (observe) bridge.onchange(changed);
   bridge.ready(registry as unknown as PluginRegistry);
   // What the form plugin does for one field change: read the widgets, set the
-  // state, read them back, and only then report the new value.
+  // state, and read them back.
   const fieldChange = async () => {
     const wait = (task: { wait(done: () => void): void }) =>
       new Promise<void>((resolve) => task.wait(resolve));
     await wait(engine.getPageAnnoWidgets());
     await wait(engine.setFormFieldState());
     await wait(engine.getPageAnnoWidgets());
-    listeners.get("form")!({ documentId: "source" });
   };
   // Finish the oldest unfinished engine call and let what it unblocks run.
   const release = async () => {
@@ -110,11 +108,9 @@ it("observes edits to the active PDF without treating load or commit as edits", 
   const annotation = listeners.get("annotation")!;
   annotation({ documentId: "source", type: "loaded" });
   annotation({ documentId: "source", type: "create", committed: true });
-  listeners.get("form")!({ documentId: "other" });
   expect(changed).not.toHaveBeenCalled();
   annotation({ documentId: "source", type: "create", committed: false });
-  listeners.get("form")!({ documentId: "source" });
-  expect(changed).toHaveBeenCalledTimes(2);
+  expect(changed).toHaveBeenCalledOnce();
   bridge.dispose();
   expect(listeners.size).toBe(0);
 });
@@ -202,7 +198,7 @@ it("settles a closing editor only after a stroke or field edit has been reported
     await release();
     await release();
     expect(settled).toBe(true);
-    expect(changed).toHaveBeenCalledTimes(3);
+    expect(changed).toHaveBeenCalledTimes(2);
     bridge.dispose();
   } finally {
     vi.useRealTimers();

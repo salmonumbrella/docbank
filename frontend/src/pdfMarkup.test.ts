@@ -42,7 +42,6 @@ it("names copies and rejects unusable names", () => {
   // Neither contains a slash, so the message must not claim one.
   expect(markupNameError(".")).toBe("A file name cannot be . or ..");
   expect(markupNameError(" .. ")).toBe("A file name cannot be . or ..");
-  expect(markupNameError("a\0b.pdf")).toBe("A file name cannot contain a null character.");
   expect(markupNameError("é".repeat(200))).not.toBe("");
 });
 

@@ -21,7 +21,7 @@ export function markupSaveProblem(original: Uint8Array, saved: Uint8Array): Mark
 
 export function markupCopyName(name: string): string {
   const stem = name.replace(/\.pdf$/i, "") || "Document";
-  return `${Array.from(stem).slice(0, 200).join("")} (filled).pdf`;
+  return `${stem} (filled).pdf`;
 }
 
 export function markupNameError(name: string): string {
@@ -29,7 +29,6 @@ export function markupNameError(name: string): string {
   if (!trimmed) return "Enter a file name.";
   if (trimmed === "." || trimmed === "..") return "A file name cannot be . or ..";
   if (/[/\\]/.test(trimmed)) return "A file name cannot contain slashes.";
-  if (trimmed.includes("\0")) return "A file name cannot contain a null character.";
   if (new TextEncoder().encode(trimmed.normalize("NFC")).length > maxNameBytes)
     return "That file name is too long.";
   return "";
@@ -51,12 +50,5 @@ export function markupFailure(cause: unknown): MarkupFailure {
   return { kind: "error", message: cause instanceof Error ? cause.message : String(cause) };
 }
 
-export function isAbort(cause: unknown): boolean {
-  return cause instanceof DOMException && cause.name === "AbortError";
-}
-
 // What a saved edit tells the app to reload.
-export type MarkupResult =
-  | { kind: "version"; node: Node }
-  | { kind: "copy"; node: Node }
-  | { kind: "refresh" };
+export type MarkupResult = { kind: "version"; node: Node } | { kind: "copy"; node: Node };

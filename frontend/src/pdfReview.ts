@@ -1,7 +1,6 @@
 import type {
   PluginRegistry,
   AnnotationPlugin,
-  FormPlugin,
   DocumentManagerPlugin,
   RedactionPlugin,
   ScrollPlugin,
@@ -322,7 +321,6 @@ export class PDFReviewBridge {
   ready(registry: PluginRegistry) {
     this.registry = registry;
     const annotation = registry.getPlugin<AnnotationPlugin>("annotation")?.provides();
-    const form = registry.getPlugin<FormPlugin>("form")?.provides();
     if (annotation)
       this.subscriptions.push(
         annotation.onAnnotationEvent((event) => {
@@ -336,12 +334,6 @@ export class PDFReviewBridge {
       );
     // Only the editor registers an observer; reading and redaction have no forms.
     if (this.editChanged) this.trackFormWork(registry.getEngine() as unknown as FormEngine);
-    if (form)
-      this.subscriptions.push(
-        form.onFieldValueChange(({ documentId }) => {
-          if (documentId === this.document()?.id) this.editChanged?.();
-        }),
-      );
     const selection = registry.getPlugin<SelectionPlugin>("selection")!.provides();
     this.subscriptions.push(
       selection.onSelectionChange(({ documentId, selection: range }) => {

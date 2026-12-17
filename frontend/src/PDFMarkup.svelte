@@ -6,7 +6,6 @@
   import type { Node } from "./generated/docbank.js";
   import type { PDFReviewBridge } from "./pdfReview.js";
   import {
-    isAbort,
     markupCopyName,
     markupFailure,
     markupNameError,
@@ -135,7 +134,7 @@
       notice = `Saved as ${receipt.node.name}`;
       onsaved({ kind: "copy", node: receipt.node });
     } catch (cause) {
-      if (isAbort(cause)) return;
+      if (cause instanceof DOMException && cause.name === "AbortError") return;
       if (cause instanceof APIError && cause.status === 401) {
         onauthfailure(cause);
         return;
@@ -164,7 +163,6 @@
   }
 
   function discardConflict(): void {
-    onsaved({ kind: "refresh" });
     onexit(true);
   }
 </script>

@@ -3587,11 +3587,7 @@
   async function markupSaved(result: MarkupResult): Promise<void> {
     const session = webSession;
     reloadAfterChange();
-    if (result.kind === "refresh") return;
-    if (result.kind === "copy") {
-      showToast(`Saved ${result.node.name}`);
-      return;
-    }
+    if (result.kind === "copy") return;
     try {
       const node = await generated.getNode(result.node.id, { session });
       if (session !== webSession || reader?.source.nodeID !== node.id) return;

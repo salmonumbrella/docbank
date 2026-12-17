@@ -334,7 +334,6 @@ async function saveCopy(page: Page, editor: Locator, expectedName: string, folde
   await expect(dialog.getByRole("textbox", { name: "File name" })).toHaveValue(expectedName);
   await expect(dialog.getByText(`Saves in ${folder}.`, { exact: false })).toBeVisible();
   await dialog.getByRole("button", { name: "Save new file" }).click();
-  await expect(page.getByText(`Saved ${expectedName}`)).toBeVisible();
   await expect(dialog).toBeHidden();
   await expect(editor.getByText(`Saved as ${expectedName}`)).toBeVisible();
 }
