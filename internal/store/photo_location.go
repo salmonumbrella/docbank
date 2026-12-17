@@ -67,10 +67,10 @@ func (r queryResolver) photoLocationSeek(ctx context.Context, b photoBounds) (ph
 		if !narrow {
 			return photoLocationSeek{}, nil
 		}
-		seek.drive = b.west <= b.east
+		seek.drive = true
 		seek.from = `photo_location_rtree r` + photoLocationJoin
 		seek.filter = compiledQueryFragment{sql: photoLocationOverlap, args: candidates.args}
-		if !seek.drive {
+		if b.west > b.east {
 			seek.from = `(` + candidates.sql + `) r` + photoLocationJoin
 			seek.filter.sql = `1=1`
 		}
@@ -87,7 +87,9 @@ func (b photoBounds) sqliteLocationCandidates() compiledQueryFragment {
 	south, north := float32(b.south), float32(b.north)
 	west, east := float32(b.west), float32(b.east)
 	if b.west > b.east {
-		return compiledQueryFragment{sql: box + ` UNION ALL ` + box, args: []any{south, north, west, 180.0, south, north, -180.0, east}}
+		// Rounded R*Tree boxes can overlap both ranges, even for a
+		// nonzero gap. Deduplicate before driving counts and pages.
+		return compiledQueryFragment{sql: box + ` UNION ` + box, args: []any{south, north, west, 180.0, south, north, -180.0, east}}
 	}
 	return compiledQueryFragment{sql: box, args: []any{south, north, west, east}}
 }

@@ -138,7 +138,7 @@ func TestPhotoLocationPlans(t *testing.T) {
 	plan := explainPlan(t, db, pop.sql)
 	require.Contains(t, plan, "SEARCH n USING INTEGER PRIMARY KEY")
 	require.Contains(t, plan, "SCAN r VIRTUAL TABLE INDEX")
-	for _, box := range []string{"-90,-180,90,180", "-85,-180,85,180", "-90,178,90,-178"} {
+	for _, box := range []string{"-90,-180,90,180", "-85,-180,85,180"} {
 		b, err := query.ParseGPSOperand(box)
 		require.NoError(t, err)
 		value.Filters.GPSBounds = &b
@@ -152,7 +152,49 @@ func TestPhotoLocationPlans(t *testing.T) {
 		}
 		sql := strings.Join(statements, " ")
 		require.Equal(t, box != "-90,-180,90,180", strings.Contains(sql, "photo_location_rtree"))
-		require.Equal(t, box == "-90,178,90,-178", strings.Contains(sql, "a.display_file_id IN"))
+		require.NotContains(t, sql, "a.display_file_id IN")
+	}
+}
+
+func TestPhotoLocationCrossingSeek(t *testing.T) {
+	s := newTestStore(t)
+	locatedPhoto(t, s, "east.jpg", 0, 179.5)
+	locatedPhoto(t, s, "west.jpg", 0, -179.5)
+	locatedPhoto(t, s, "rounding.jpg", 0, 0)
+	for i := range 8 {
+		locatedPhoto(t, s, fmt.Sprintf("far-%d.jpg", i), 40, float64(i))
+	}
+	for _, tc := range []struct {
+		box  string
+		want int64
+	}{
+		{"-1,179,1,-179", 2},
+		{"-1,0.00000000000000000000000000000000000000000000000001,1,-0.00000000000000000000000000000000000000000000000001", 2},
+	} {
+		bounds, err := query.ParseGPSOperand(tc.box)
+		require.NoError(t, err)
+		value := snapshotTestQuery(t, `{}`)
+		value.Filters.GPSBounds = &bounds
+		value.Sort = query.Sort{Field: "name", Direction: "asc"}
+		compiled := mustPhotoCompiled(t, s, value)
+		require.True(t, compiled.locationSeek.drive, tc.box)
+		var statements []string
+		recordPhotoStatements(t, s, func(sql string) { statements = append(statements, sql) })
+		page, err := s.ListPhotoAssets(t.Context(), PhotoBrowseRequest{Query: value}, nil)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, page.Total, tc.box)
+		require.Len(t, page.Items, int(tc.want), tc.box)
+		pages := 0
+		for _, sql := range statements {
+			if strings.HasPrefix(sql, "SELECT "+photoBrowseSelect) {
+				pages++
+				plan := explainPlan(t, s.db, sql)
+				require.True(t, strings.HasPrefix(plan, "CO-ROUTINE r") || strings.HasPrefix(plan, "MATERIALIZE r"), plan)
+				require.Contains(t, plan, "SCAN r VIRTUAL TABLE INDEX", plan)
+				require.NotContains(t, plan, "SCAN a", plan)
+			}
+		}
+		require.Positive(t, pages)
 	}
 }
 

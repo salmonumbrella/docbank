@@ -662,7 +662,8 @@ SQLite skips the spatial probe for the whole world, including the map's
 initial request. For other boxes it stops probing after half the largest
 location key plus one candidate. Gaps from deletions can make this estimate
 too generous without affecting results. A selective box drives sorted pages
-and counts directly from the R*Tree. Wide and antimeridian boxes, XMP queue
+and counts directly from the R*Tree, including antimeridian crossings, whose
+two ranges are deduplicated before use. Wide boxes, XMP queue
 queries and explicit asset selections keep their existing outer scan or
 lookup. Text `gps:` keeps its original predicate. PostgreSQL chooses its own
 join order and access path.
