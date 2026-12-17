@@ -147,8 +147,9 @@ func isNetworkMapPath(path string) bool {
 	if !strings.HasPrefix(p, "//") {
 		return false
 	}
-	return !(len(p) >= 7 && strings.HasPrefix(p, "//?/") &&
-		((p[4] >= 'A' && p[4] <= 'Z') || (p[4] >= 'a' && p[4] <= 'z')) && p[5:7] == ":/")
+	localDrive := len(p) >= 7 && strings.HasPrefix(p, "//?/") &&
+		((p[4] >= 'A' && p[4] <= 'Z') || (p[4] >= 'a' && p[4] <= 'z')) && p[5:7] == ":/"
+	return !localDrive
 }
 
 func (m MapTilesConfig) Validate() error {

@@ -51,7 +51,7 @@ func TestMapTiles(t *testing.T) {
 	valid.Attribution = "Example"
 	for _, zoom := range []int{-1, 23} {
 		valid.MaxZoom = zoom
-		assert.ErrorContains(t, valid.Validate(), "max_zoom must be between 0 and 22")
+		require.ErrorContains(t, valid.Validate(), "max_zoom must be between 0 and 22")
 	}
 	tiles := MapTilesConfig{PMTilesPath: filepath.Join(t.TempDir(), "world.pmtiles")}
 	require.NoError(t, tiles.Validate())
