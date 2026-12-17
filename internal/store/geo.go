@@ -42,7 +42,12 @@ type NaturalEarth struct {
 	cities      []cityFeature // retained for exact English labels in saved searches
 	settlements []placeName
 	places      map[string]*placeName
-	names       map[string][]string
+	names       []placeAlias
+}
+
+type placeAlias struct {
+	name  string
+	place *placeName
 }
 
 type placeName struct {
@@ -90,12 +95,10 @@ func NewNaturalEarth() (*NaturalEarth, error) {
 	if err := g.loadSettlements(); err != nil {
 		return nil, fmt.Errorf("load GeoNames: %w", err)
 	}
-	g.names = make(map[string][]string)
-	for id, place := range g.places {
+	for _, place := range g.places {
 		add := func(name string) {
 			if name != "" {
-				key := foldPlaceName(name)
-				g.names[key] = append(g.names[key], id)
+				g.names = append(g.names, placeAlias{foldPlaceName(name), place})
 			}
 		}
 		add(place.source)
@@ -103,11 +106,21 @@ func NewNaturalEarth() (*NaturalEarth, error) {
 			add(name)
 		}
 	}
-	for key, ids := range g.names {
-		slices.Sort(ids)
-		g.names[key] = slices.Compact(ids)
-	}
+	slices.SortFunc(g.names, func(a, b placeAlias) int {
+		if c := strings.Compare(a.name, b.name); c != 0 {
+			return c
+		}
+		return strings.Compare(a.place.id, b.place.id)
+	})
+	g.names = slices.Clone(slices.Compact(g.names))
 	return g, nil
+}
+
+func (n *NaturalEarth) placesNamed(name string) []placeAlias {
+	key := foldPlaceName(name)
+	start := sort.Search(len(n.names), func(i int) bool { return n.names[i].name >= key })
+	end := start + sort.Search(len(n.names)-start, func(i int) bool { return n.names[start+i].name > key })
+	return n.names[start:end]
 }
 
 func loadCountries(g *NaturalEarth) error {
@@ -438,9 +451,6 @@ func (n *NaturalEarth) loadSettlements() error {
 // Latitude bounds the great-circle distance even across the date line.
 // Check the candidate's actual polygons before accepting a nearer city.
 func (n *NaturalEarth) nearestSettlement(pt orb.Point, region *boundedFeature) *placeName {
-	if region == nil {
-		return nil
-	}
 	const span = cityMaxDistanceKm / earthRadiusKm * 180 / math.Pi
 	start := sort.Search(len(n.settlements), func(i int) bool { return n.settlements[i].point[1] >= pt[1]-span })
 	var city *placeName

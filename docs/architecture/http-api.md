@@ -2260,6 +2260,11 @@ request). It returns one item per eligible matching asset, the full `total`,
 distinct assets across the whole scope while omitting their own root filter.
 Camera and lens group Unicode-folded make/model identities and emit original
 spellings as keys; one asset can count under both make and model.
+Location facet keys are `city-`, `region-`, or `country-` IDs for the most
+specific known place. A selected name or exact legacy label can also appear as
+a key. IDs select their specific facet bucket; unknown or retired IDs match no
+photos and are not interpreted as names. A selected retired ID remains visible
+with a zero count.
 For `jump_month` requirements and continuation, see [photo asset browsing](../usage/photos.md#browse-photo-assets-over-http).
 
 Supported sort fields are `relevance`, `capture_time`, `import_time`,

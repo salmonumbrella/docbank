@@ -372,7 +372,7 @@ func (c queryCompiler) compilePhotoLocation(value string) (compiledQueryFragment
 		return c.compilePhotoTextMetadataPredicate(value, "1=0")
 	}
 	// A name can occur at several levels or in many different countries.
-	ids := places.names[foldPlaceName(value)]
+	ids := places.placesNamed(value)
 	var predicates []string
 	var args []any
 	// An unindexed label arm would force a scan for every name. The
@@ -383,7 +383,8 @@ func (c queryCompiler) compilePhotoLocation(value string) (compiledQueryFragment
 	}
 	for _, level := range []string{"city", "region", "country"} {
 		start := len(args)
-		for _, id := range ids {
+		for _, alias := range ids {
+			id := alias.place.id
 			if strings.HasPrefix(id, level+"-") {
 				args = append(args, id)
 			}

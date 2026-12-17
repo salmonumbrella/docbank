@@ -216,7 +216,6 @@ func TestPhotoPlaceBoundaries(t *testing.T) {
 	require.Equal(t, new("city-2988507"), paris.PlaceCityID)
 	require.Equal(t, new("region-FRA-5333"), paris.PlaceRegionID)
 	require.Equal(t, new("country-FRA"), paris.PlaceCountryID)
-	require.Nil(t, g.nearestSettlement(orb.Point{2.3522, 48.8566}, nil))
 	var ocean PhotoTechnicalFields
 	g.projectLocation(&ocean, 0, -30)
 	require.True(t, ocean.empty())

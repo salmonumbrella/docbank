@@ -5,7 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
+
+	"go.kenn.io/docbank/internal/query"
 )
 
 func TestWebLoginConfig(t *testing.T) {
@@ -59,7 +62,7 @@ func TestWebPlaceLanguage(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, code, cfg.Web.PlaceLanguage)
 		if code == "unknown" {
-			require.ErrorContains(t, cfg.Validate(), "place_language")
+			require.ErrorContains(t, cfg.Validate(), strings.Join(query.PlaceLanguages, ", "))
 		} else {
 			require.NoError(t, cfg.Validate())
 		}

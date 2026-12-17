@@ -2658,6 +2658,21 @@ func TestPhotoPlaceSelectedCounts(t *testing.T) {
 	checkPhotoPlaceSelectedCounts(t, newTestStore)
 }
 
+func TestPhotoPlaceAmbiguousNames(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	for i, coords := range [][2]string{{"39.7817", "-89.6501"}, {"42.1015", "-72.5898"}} {
+		name := fmt.Sprintf("springfield-%d.jpg", i)
+		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
+		browsePhotoMetadata(t, s, node, name,
+			photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString(coords[0])),
+			photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString(coords[1])))
+	}
+	for _, raw := range []string{`{"filters":{"locations":["Springfield"]}}`, `{"syntax":"advanced","text":"location:Springfield"}`} {
+		require.Equal(t, int64(2), browsePhotoPage(t, s, raw).Total)
+	}
+}
+
 func checkPhotoPlaceSelectedCounts(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	s := open(t)
