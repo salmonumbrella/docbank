@@ -102,28 +102,6 @@
     extension: facetFilterFields.extension[0],
     text_coverage: facetFilterFields.text_coverage[0],
   } as const;
-  // Location rows send ids, so a selected-only row (facets loading or
-  // unavailable) shows the label most recently reported for that id. The map
-  // belongs to this component, keeps the newest labels only, and is never
-  // shared; an id that was never reported shows as itself.
-  const seenLocationLimit = 100;
-  const seenLocationLabels = new Map<string, string>();
-  function rememberLocations(values: FacetValue[]): void {
-    for (const { key, label } of values) {
-      if (!label) continue;
-      seenLocationLabels.delete(key);
-      seenLocationLabels.set(key, label);
-    }
-    for (const key of seenLocationLabels.keys()) {
-      if (seenLocationLabels.size <= seenLocationLimit) break;
-      seenLocationLabels.delete(key);
-    }
-  }
-  // Runs before each render so the derived rows below only read the map.
-  $effect.pre(() => {
-    const reported = facets.find((facet) => facet.dimension === "location");
-    if (reported) rememberLocations(reported.values);
-  });
   const displayFacets = $derived.by(() => {
     const result: DisplayFacet[] = [...facets];
     const year = /^([0-9]{4})-01-01$/.exec(query.filters.capture_after ?? "")?.[1];
@@ -150,12 +128,7 @@
         missing: 0,
         other: 0,
         selectedOnly: true,
-        values: values.map((key) => ({
-          key,
-          label: (dimension === "location" && seenLocationLabels.get(key)) || key,
-          count: 0,
-          selected: true,
-        })),
+        values: values.map((key) => ({ key, label: key, count: 0, selected: true })),
       });
     }
     return result;

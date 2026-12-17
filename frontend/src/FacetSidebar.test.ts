@@ -547,33 +547,6 @@ it("submits original expanding names and leaves out invalid or over-cap operands
   expect(onchange.mock.calls.at(-1)?.[0].filters.cameras).toEqual(["strasse"]);
 });
 
-it("keeps a selected place's reported name while Location facets are unavailable", async () => {
-  const onchange = vi.fn();
-  const selected = (key: string): Query => ({
-    ...originalQuery,
-    filters: { locations: [key] },
-  });
-  const view = render(FacetSidebar, {
-    unit: "photos",
-    query: selected("city-1"),
-    onchange,
-    facets: [
-      facet("location", {
-        values: [{ key: "city-1", label: "Paris, Paris, Frankreich", count: 2, selected: true }],
-      }),
-    ],
-  });
-  await view.rerender({ facets: [], query: selected("city-1") });
-  expect(screen.getByRole("button", { name: "Paris, Paris, Frankreich, selected" })).toBeTruthy();
-  expect(screen.queryByText("city-1")).toBeNull();
-  await view.rerender({ facets: [], query: selected("city-2") });
-  expect(screen.getByText("city-2")).toBeTruthy();
-  expect(screen.queryByText(/Frankreich/)).toBeNull();
-  await view.rerender({ facets: [], query: selected("city-1") });
-  await fireEvent.click(screen.getByRole("button", { name: "Paris, Paris, Frankreich, selected" }));
-  expect(onchange.mock.calls.at(-1)?.[0].filters.locations).toBeUndefined();
-});
-
 it("omits the whole Filters panel when no group can narrow one result", () => {
   render(FacetSidebar, {
     query: originalQuery,
