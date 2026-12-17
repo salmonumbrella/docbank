@@ -63,10 +63,11 @@ Unknown paths, extra arguments and invalid flags exit 2.
 | --- | --- |
 | `path` | Full command including `docbank` |
 | `operation` | `introspect` uses built-in metadata or arguments alone. A `read` can save output to a named local file. A `write` can change other state. |
-| `write_targets` | All possible destinations among `vault`, `backup_repository`, `local_file`, `remote_daemon`, `agent_config`, `daemon_process`, `docbank_config` and `external_service` |
+| `write_targets` | Array of all possible destinations among `vault`, `backup_repository`, `local_file`, `remote_daemon`, `agent_config`, `daemon_process`, `docbank_config` and `external_service` |
 | `destructive` | True when Docbank cannot undo at least one possible change, including overwriting a local file |
-| `preview_default`, `apply_flag` | True and `--run` for a preview that requires that flag to apply. Otherwise false and an empty string. |
+| `preview_default`, `apply_flag` | True and `--run` for a preview that requires that flag to apply. Otherwise false and an empty string. Other preview options such as `--dry-run` and `--preflight` are not represented. |
 | `requires` | Dependencies of the default form among `daemon`, `backup_repository`, `processing_profile` and `remote` |
+| `conditional_requires` | Known additional requirements for specific forms, with `requirement` and `when` fields. Currently this identifies the `remote` requirement for a URL source to `document add`; consult command help for other conditional prerequisites. |
 | `exit_codes` | Conservative set of [process exit codes](#process-exit-codes). Includes 0, 1 and 2, plus possible domain failures. |
 
 Effects cover all flag combinations. For example, `trash empty` previews by
@@ -79,7 +80,8 @@ as consent or a preview token.
 Each MCP entry gives the tool's `name`, `write`, `destructive`, `idempotent`
 and `open_world` hints and its `allow_flag` (empty for ungated tools).
 The list covers this build, including disabled tools. Check the connected
-server's `tools/list` for what it actually exposes.
+server's `tools/list` for what it actually exposes. Hosted-vault tools can also
+be disabled by server policy.
 
 ## Try a synthetic vault
 

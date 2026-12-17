@@ -166,7 +166,7 @@ func (inv *demoInventory) walk(ctx context.Context, root *os.Root, prefix string
 			}
 			item := top
 			if item == nil {
-				inv.entries = append(inv.entries, demoEntry{name: name, kind: "file"})
+				inv.entries = append(inv.entries, demoEntry{name: name, kind: "regular"})
 				item = &inv.entries[len(inv.entries)-1]
 				if mode.IsDir() {
 					item.kind = "directory"
@@ -209,7 +209,7 @@ func inspectDemo(ctx context.Context, root *os.Root) (demoInventory, error) {
 	return inv, nil
 }
 
-func (inv demoInventory) warning(dir string) error {
+func (inv *demoInventory) warning(dir string) error {
 	var report strings.Builder
 	w := tabwriter.NewWriter(&report, 2, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "NAME\tKIND\tFILES\tBYTES")

@@ -21,14 +21,20 @@ type capabilityDocument struct {
 }
 
 type commandCapability struct {
-	Path           string   `json:"path"`
-	Operation      string   `json:"operation"`
-	WriteTargets   []string `json:"write_targets"`
-	Destructive    bool     `json:"destructive"`
-	PreviewDefault bool     `json:"preview_default"`
-	ApplyFlag      string   `json:"apply_flag"`
-	Requires       []string `json:"requires"`
-	ExitCodes      []int    `json:"exit_codes"`
+	Path                string                   `json:"path"`
+	Operation           string                   `json:"operation"`
+	WriteTargets        []string                 `json:"write_targets"`
+	Destructive         bool                     `json:"destructive"`
+	PreviewDefault      bool                     `json:"preview_default"`
+	ApplyFlag           string                   `json:"apply_flag"`
+	Requires            []string                 `json:"requires"`
+	ConditionalRequires []conditionalRequirement `json:"conditional_requires"`
+	ExitCodes           []int                    `json:"exit_codes"`
+}
+
+type conditionalRequirement struct {
+	Requirement string `json:"requirement"`
+	When        string `json:"when"`
 }
 
 // Start from the installed tree, including hidden workers. Compatibility
@@ -50,6 +56,9 @@ func buildCapabilities(root *cobra.Command) (capabilityDocument, error) {
 				entry := commandCapability{
 					Path: path, Operation: effect.operation, WriteTargets: effect.targets,
 					Destructive: effect.destructive, Requires: effect.requires, ExitCodes: effect.exitCodes(),
+				}
+				if path == "docbank document add" {
+					entry.ConditionalRequires = []conditionalRequirement{{Requirement: capRemote, When: "source is a URL"}}
 				}
 				if flag := cmd.Flags().Lookup("run"); flag != nil && flag.Value.Type() == "bool" && flag.DefValue == "false" {
 					entry.PreviewDefault, entry.ApplyFlag = true, "--run"
@@ -132,10 +141,14 @@ The MCP list includes disabled tools and the flags that expose them.`,
 
 func writeCapabilities(out io.Writer, doc capabilityDocument) error {
 	w := tabwriter.NewWriter(out, 2, 4, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "COMMAND\tOPERATION\tWRITE TARGETS\tDESTRUCTIVE\tPREVIEW\tAPPLY\tREQUIRES\tEXITS")
+	_, _ = fmt.Fprintln(w, "COMMAND\tOPERATION\tWRITE TARGETS\tDESTRUCTIVE\tPREVIEW\tAPPLY\tREQUIRES\tCONDITIONAL REQUIREMENTS\tEXITS")
 	for _, c := range doc.Commands {
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%v\n", c.Path, c.Operation,
-			strings.Join(c.WriteTargets, ","), c.Destructive, c.PreviewDefault, c.ApplyFlag, strings.Join(c.Requires, ","), c.ExitCodes)
+		var conditional []string
+		for _, requirement := range c.ConditionalRequires {
+			conditional = append(conditional, requirement.Requirement+" ("+requirement.When+")")
+		}
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%t\t%t\t%s\t%s\t%s\t%v\n", c.Path, c.Operation,
+			strings.Join(c.WriteTargets, ","), c.Destructive, c.PreviewDefault, c.ApplyFlag, strings.Join(c.Requires, ","), strings.Join(conditional, ","), c.ExitCodes)
 	}
 	if len(doc.MCPTools) > 0 {
 		_, _ = fmt.Fprintln(w, "\nMCP TOOL\tWRITE\tDESTRUCTIVE\tIDEMPOTENT\tOPEN WORLD\tALLOW FLAG")

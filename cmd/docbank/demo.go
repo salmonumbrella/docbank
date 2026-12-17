@@ -331,7 +331,7 @@ func seedDemo(ctx context.Context, c *daemonconn.Connection, dir string) (demoTo
 		return demoTour{}, err
 	}
 	return demoTour{Home: dir, VaultID: info.VaultID, Documents: info.LiveFiles, Commands: [][]string{
-		{"vault", "info"}, {"document", "tree"}, {"document", "versions", "list", folder + "/brief.md"},
-		{"document", "refs", duplicate}, {"tag", "list"}, {"trash", "list"}, {"vault", "verify"}, {"daemon", "stop"},
+		{"vault", "info"}, {"document", "tree"}, {"document", "versions", listCommand, folder + "/brief.md"},
+		{"document", "refs", duplicate}, {"tag", listCommand}, {"trash", listCommand}, {"vault", "verify"}, {"daemon", "stop"},
 	}}, nil
 }

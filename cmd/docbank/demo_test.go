@@ -215,7 +215,7 @@ func TestDemoReset(t *testing.T) {
 			config, err := os.ReadFile(filepath.Join(f.dir, "config.toml"))
 			require.NoError(t, err)
 			assert.Equal(t, demoConfig, string(config))
-			tags, _ := f.run(t, 0, "tag", "list")
+			tags, _ := f.run(t, 0, "tag", listCommand)
 			assert.NotContains(t, tags, "additional")
 			f.run(t, 0, "vault", "verify")
 			f.run(t, 0, "daemon", "stop")
@@ -297,13 +297,14 @@ func TestDemoRefusesUnrecognizedReset(t *testing.T) {
 			default:
 				want = "linked"
 				link := filepath.Join(f.dir, want)
-				if name == "nested-link" {
+				switch name {
+				case "nested-link":
 					require.NoError(t, os.Mkdir(filepath.Join(f.dir, "blobs"), 0o700))
 					link = filepath.Join(f.dir, "blobs", want)
-				} else if name == "marker-link" {
+				case "marker-link":
 					want, link = demoMarker, marker
 					require.NoError(t, os.Remove(marker))
-				} else if name == "lock-link" {
+				case "lock-link":
 					want = "vault.lock"
 					link = filepath.Join(f.dir, want)
 				}

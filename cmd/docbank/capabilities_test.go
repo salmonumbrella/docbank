@@ -52,9 +52,14 @@ func TestCapabilitiesDrift(t *testing.T) {
 	before := snapshotCapabilityTree(rootCmd)
 	doc, err := buildCapabilities(rootCmd)
 	require.NoError(t, err)
-	assert.Equal(t, capabilityDocumentJSON(), capabilityDocumentJSON())
+	first := capabilityDocumentJSON()
+	second := capabilityDocumentJSON()
+	assert.Equal(t, first, second)
 	assert.Equal(t, before, snapshotCapabilityTree(rootCmd))
 	require.Equal(t, 1, doc.SchemaVersion)
+	add := slices.IndexFunc(doc.Commands, func(entry commandCapability) bool { return entry.Path == "docbank document add" })
+	require.NotEqual(t, -1, add)
+	assert.Equal(t, []conditionalRequirement{{Requirement: capRemote, When: "source is a URL"}}, doc.Commands[add].ConditionalRequires)
 	require.Len(t, doc.Commands, len(commandEffects))
 	seen := map[string]bool{}
 	var pins []string
