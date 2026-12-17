@@ -293,9 +293,9 @@ func (n *NaturalEarth) projectLocation(f *PhotoTechnicalFields, lat, lon float64
 		if city := nearestCity(pt, n.cities, country.name, region.name); city != "" {
 			label = city + ", " + label
 		}
-		if city := n.nearestSettlement(pt, region); city != nil {
-			f.PlaceCityID = new(city.id)
-		}
+	}
+	if city := n.nearestSettlement(pt, country); city != nil {
+		f.PlaceCityID = new(city.id)
 	}
 	f.LocationLabel = &label
 }
@@ -450,24 +450,27 @@ func (n *NaturalEarth) loadSettlements() error {
 
 // Latitude bounds the great-circle distance even across the date line.
 // Check the candidate's actual polygons before accepting a nearer city.
-func (n *NaturalEarth) nearestSettlement(pt orb.Point, region *boundedFeature) *placeName {
+func (n *NaturalEarth) nearestSettlement(pt orb.Point, country *boundedFeature) *placeName {
 	const span = cityMaxDistanceKm / earthRadiusKm * 180 / math.Pi
 	start := sort.Search(len(n.settlements), func(i int) bool { return n.settlements[i].point[1] >= pt[1]-span })
 	var city *placeName
-	best := cityMaxDistanceKm
+	bestRatio, bestKm := math.Inf(1), math.Inf(1)
 	for i := start; i < len(n.settlements); i++ {
 		candidate := &n.settlements[i]
 		if candidate.point[1] > pt[1]+span {
 			break
 		}
+		if candidate.radiusKm <= 0 {
+			continue
+		}
 		km := haversineKm(pt, candidate.point)
-		// Rank by the estimated city edge so a district centre does not
-		// displace its city. The 25 km centre cutoff still applies.
-		edge := km - candidate.radiusKm
-		if km <= cityMaxDistanceKm && edge <= best {
-			if _, r := n.boundaries(candidate.point); r == region {
-				best, city = edge, candidate
-			}
+		ratio := km / candidate.radiusKm
+		if km > cityMaxDistanceKm || ratio > bestRatio ||
+			(ratio == bestRatio && (km > bestKm || (km == bestKm && city != nil && candidate.id >= city.id))) {
+			continue
+		}
+		if containingFeature(candidate.point, n.countries, "") == country {
+			bestRatio, bestKm, city = ratio, km, candidate
 		}
 	}
 	return city
@@ -499,11 +502,24 @@ func (n *NaturalEarth) placeLabel(id string, language int) string {
 	var label strings.Builder
 	label.WriteString(p.localized(language))
 	if strings.HasPrefix(id, "city-") {
-		if _, region := n.boundaries(p.point); region != nil {
-			p = region.place
-			label.WriteString(", ")
-			label.WriteString(p.localized(language))
+		country, region := n.boundaries(p.point)
+		if country == nil {
+			return label.String()
 		}
+		for _, alias := range n.placesNamed(p.localized(language)) {
+			other := alias.place
+			if other == p || !strings.HasPrefix(other.id, "city-") || foldPlaceName(other.localized(language)) != foldPlaceName(p.localized(language)) {
+				continue
+			}
+			if containingFeature(other.point, n.countries, "") == country && region != nil {
+				label.WriteString(", ")
+				label.WriteString(region.place.localized(language))
+				break
+			}
+		}
+		p = country.place
+		label.WriteString(", ")
+		label.WriteString(p.localized(language))
 	}
 	for p = p.parent; p != nil; p = p.parent {
 		label.WriteString(", ")

@@ -423,8 +423,8 @@ func TestPhotoTechnicalMetadataRecipeChangeReprojectsOnOpen(t *testing.T) {
 		} else {
 			require.Equal(t, new("Liestal, Basel-Landschaft, Switzerland"), projection.Fields.LocationLabel)
 			require.NotNil(t, projection.Fields.PlaceCityID)
-			// Münchenstein is the nearest eligible city inside the Basel-Landschaft polygon.
-			require.Equal(t, "city-2659551", *projection.Fields.PlaceCityID)
+			// Basel ranks closest relative to its estimated radius.
+			require.Equal(t, "city-2661604", *projection.Fields.PlaceCityID)
 			require.NotNil(t, projection.Fields.PlaceRegionID)
 			require.Equal(t, new("country-CHE"), projection.Fields.PlaceCountryID)
 		}

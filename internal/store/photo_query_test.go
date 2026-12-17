@@ -2468,7 +2468,7 @@ func checkPhotoFacetsCountSharedValuesOnce(t *testing.T, open func(*testing.T) *
 			want["label"] = []SnapshotFacetValue{{Key: "red", Label: "red", Count: 2}}
 		}
 		want["lens"] = []SnapshotFacetValue{{Key: "Lens", Label: "Lens", Count: total}}
-		want["location"] = []SnapshotFacetValue{{Key: "city-2988507", Label: "Paris, Paris, France", Count: total - missingLocation}}
+		want["location"] = []SnapshotFacetValue{{Key: "city-2988507", Label: "Paris, France", Count: total - missingLocation}}
 		want["set"] = []SnapshotFacetValue{{Key: sets[0].ID, Label: "Live", Count: live}, {Key: sets[1].ID, Label: "Second", Count: 1}}
 		request := PhotoBrowseRequest{Query: snapshotTestQuery(t, raw)}
 		for _, dimension := range []string{"camera", "set"} {
@@ -2615,7 +2615,7 @@ func checkPhotoBrowseStructuredFilterPages(t *testing.T, open func(*testing.T) *
 func TestPhotoPlaceFacets(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
-	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.9066", "2.4022"}, {"41.9028", "12.4964"}, {"0", "-30"}} {
+	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.8944", "2.4094"}, {"41.9028", "12.4964"}, {"0", "-30"}} {
 		name := fmt.Sprintf("place-%d.jpg", i)
 		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
 		browsePhotoMetadata(t, s, node, name,
@@ -2632,7 +2632,7 @@ func TestPhotoPlaceFacets(t *testing.T) {
 	}
 	req := PhotoBrowseRequest{Query: snapshotTestQuery(t, `{"text":""}`), Facets: []string{"location"}}
 	for _, tc := range []struct{ language, label string }{
-		{"de", "Paris, Paris, Frankreich"}, {"es", "París, París, Francia"}, {"", "Paris, Paris, France"},
+		{"de", "Paris, Frankreich"}, {"es", "París, Francia"}, {"", "Paris, France"},
 	} {
 		ctx := WithQueryPlaceLanguage(t.Context(), tc.language)
 		page, err := s.ListPhotoAssets(ctx, req, nil)
@@ -2654,8 +2654,22 @@ func TestPhotoPlaceFacets(t *testing.T) {
 	}
 }
 
-func TestPhotoPlaceSelectedCounts(t *testing.T) {
-	checkPhotoPlaceSelectedCounts(t, newTestStore)
+func TestPhotoPlaceCrossRegionSearch(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	g, err := photoNaturalEarth()
+	require.NoError(t, err)
+	var photo PhotoTechnicalFields
+	g.projectLocation(&photo, 51.515, -0.04)
+	require.NotNil(t, photo.PlaceRegionID)
+	region := g.places[*photo.PlaceRegionID].localized(0)
+	node := browsePhotoNode(t, s, "london.jpg", browseHash("london.jpg"), "image/jpeg")
+	browsePhotoMetadata(t, s, node, "london.jpg",
+		photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString("51.515")),
+		photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString("-0.04")))
+	for _, place := range []string{"London", region} {
+		require.Equal(t, int64(1), browsePhotoPage(t, s, fmt.Sprintf(`{"filters":{"locations":[%q]}}`, place)).Total, place)
+	}
 }
 
 func TestPhotoPlaceAmbiguousNames(t *testing.T) {
@@ -2671,12 +2685,17 @@ func TestPhotoPlaceAmbiguousNames(t *testing.T) {
 	for _, raw := range []string{`{"filters":{"locations":["Springfield"]}}`, `{"syntax":"advanced","text":"location:Springfield"}`} {
 		require.Equal(t, int64(2), browsePhotoPage(t, s, raw).Total)
 	}
+	req := PhotoBrowseRequest{Query: snapshotTestQuery(t, `{"text":""}`), Facets: []string{"location"}}
+	page, err := s.ListPhotoAssets(t.Context(), req, nil)
+	require.NoError(t, err)
+	require.Contains(t, page.Facets[0].Values, SnapshotFacetValue{Key: "city-4250542", Label: "Springfield, Illinois, United States of America", Count: 1})
+	require.Contains(t, page.Facets[0].Values, SnapshotFacetValue{Key: "city-4951788", Label: "Springfield, Massachusetts, United States of America", Count: 1})
 }
 
 func checkPhotoPlaceSelectedCounts(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	s := open(t)
-	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.9066", "2.4022"}, {"41.9028", "12.4964"}} {
+	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.8944", "2.4094"}, {"41.9028", "12.4964"}} {
 		name := fmt.Sprintf("selected-place-%d.jpg", i)
 		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
 		browsePhotoMetadata(t, s, node, name,

@@ -216,6 +216,53 @@ func TestPhotoPlaceBoundaries(t *testing.T) {
 	require.Equal(t, new("city-2988507"), paris.PlaceCityID)
 	require.Equal(t, new("region-FRA-5333"), paris.PlaceRegionID)
 	require.Equal(t, new("country-FRA"), paris.PlaceCountryID)
+	for _, tc := range []struct {
+		name     string
+		lat, lon float64
+		city     string
+	}{
+		{"Tower Hamlets", 51.515, -0.04, "London"},
+		{"Glendale", 34.1425, -118.2551, "Glendale"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var photo PhotoTechnicalFields
+			g.projectLocation(&photo, tc.lat, tc.lon)
+			require.NotNil(t, photo.PlaceCityID)
+			require.Equal(t, tc.city, g.places[*photo.PlaceCityID].localized(0))
+		})
+	}
+	// A country polygon can contain a photo even where no region polygon does.
+	withoutRegions := *g
+	withoutRegions.regions = nil
+	var noRegion PhotoTechnicalFields
+	withoutRegions.projectLocation(&noRegion, 48.8566, 2.3522)
+	require.Equal(t, new("country-FRA"), noRegion.PlaceCountryID)
+	require.Nil(t, noRegion.PlaceRegionID)
+	require.Equal(t, new("city-2988507"), noRegion.PlaceCityID)
+	require.Equal(t, "Paris, France", g.placeLabel(*noRegion.PlaceCityID, 0))
+
+	// Zero-population settlements cannot be ranked by radius.
+	zeroRadius := *g
+	zeroRadius.settlements = []placeName{{id: "city-zero", point: orb.Point{2.3522, 48.8566}}}
+	var zero PhotoTechnicalFields
+	zeroRadius.projectLocation(&zero, 48.8566, 2.3522)
+	require.Nil(t, zero.PlaceCityID)
+	// Equal ratios prefer the nearer centre, then the stable city ID.
+	ties := *g
+	ties.settlements = []placeName{
+		{id: "city-b", point: orb.Point{2.3522, 48.8566}, radiusKm: 1},
+		{id: "city-a", point: orb.Point{2.3522, 48.8566}, radiusKm: 1},
+	}
+	country, _ := g.boundaries(orb.Point{2.3522, 48.8566})
+	require.Equal(t, "city-a", ties.nearestSettlement(orb.Point{2.3522, 48.8566}, country).id)
+	// A closer centre across the border must not claim the photo.
+	border := *g
+	border.settlements = []placeName{
+		{id: "city-mexico", point: orb.Point{-117.03, 32.51}, radiusKm: 1},
+		{id: "city-us", point: orb.Point{-117.03, 32.54}, radiusKm: 100},
+	}
+	mexico, _ := g.boundaries(orb.Point{-117.03, 32.52})
+	require.Equal(t, "city-mexico", border.nearestSettlement(orb.Point{-117.03, 32.52}, mexico).id)
 	var ocean PhotoTechnicalFields
 	g.projectLocation(&ocean, 0, -30)
 	require.True(t, ocean.empty())

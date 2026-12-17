@@ -240,8 +240,11 @@ Location labels hold coarse country, region, and nearby-city text:
 The projection keeps the original Natural Earth label for text search and
 saved filters. Separate IDs identify the country and region polygons and the
 nearby [GeoNames](https://www.geonames.org/) settlement. City matching ranks
-centres within 25 km in the same region by distance minus an estimated radius
-of `sqrt(population) / 100` km. This lets an urban district match its city.
+centres within 25 km in the same country by distance divided by an estimated
+radius of `sqrt(population) / 100` km. Settlements without a positive radius
+are skipped. The photo retains its own region for region searches. City facet
+labels show the city and country, adding the region when another city in that
+country shares the localized name.
 
 Both the HTTP node and content-version detail endpoints return the active
 generation. In embedded Go applications, call `Vault.EnsureSourceMetadata` with
