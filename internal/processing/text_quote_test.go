@@ -1,6 +1,7 @@
 package processing
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -120,6 +121,13 @@ func TestTextQuoteNormalized(t *testing.T) {
 	}
 	r.Quote = "a b"
 	span := "a" + strings.Repeat(" ", 15998) + "b"
+	omitted := strings.Repeat("a b;", 20) + "a" + strings.Repeat(" ", 16000) + "b"
+	many, err := locateTextQuote(t.Context(), r, []byte(omitted))
+	require.NoError(t, err)
+	require.Equal(t, "ambiguous", many.Status)
+	require.Equal(t, 21, many.TotalMatches)
+	require.Len(t, many.Matches, 20)
+	require.True(t, many.Truncated)
 	got, err := locateTextQuote(t.Context(), r, []byte(span))
 	require.NoError(t, err)
 	require.Equal(t, span, got.Matches[0].Text)
@@ -158,6 +166,12 @@ func TestTextQuoteEnvelope(t *testing.T) {
 	require.Empty(t, m.Before)
 	require.Empty(t, m.After)
 	require.Equal(t, 1, m.LineStart)
-	_, err = locateTextQuote(t.Context(), r, []byte("---\nbroken"))
-	require.ErrorIs(t, err, document.ErrCitationIntegrity)
+	for _, malformed := range [][]byte{
+		[]byte("---\nbroken"),
+		[]byte("---\n\nA thematic break without an envelope"),
+		bytes.Replace(rendition.Markdown, []byte("docbank:"), []byte("damaged:"), 1),
+	} {
+		_, err = locateTextQuote(t.Context(), r, malformed)
+		require.ErrorIs(t, err, document.ErrCitationIntegrity)
+	}
 }

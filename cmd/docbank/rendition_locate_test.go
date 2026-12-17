@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json/v2"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
@@ -59,7 +60,7 @@ func TestRenditionLocateCLI(t *testing.T) {
 		quote, status string
 		exit          int
 	}{
-		{"é界🙂", "unique", exitSuccess}, {"repeat", "ambiguous", exitUsage}, {"absent", "not_found", exitNotFound},
+		{"é界🙂", "unique", exitSuccess}, {"repeat", "ambiguous", exitQuoteNotUnique}, {"absent", "not_found", exitQuoteNotUnique},
 	} {
 		cmd, out := processingTestCommand()
 		err := runRenditionLocate(cmd, client, options, tc.quote, "exact")
@@ -101,4 +102,33 @@ func TestRenditionLocateCLI(t *testing.T) {
 		require.Error(t, runRenditionLocate(cmd, client, options, "replacement", "exact"))
 		require.Empty(t, out.String())
 	}
+}
+
+func TestRenditionLocateVerifiedEmpty(t *testing.T) {
+	profile, attachment, build := sha256Hex("profile"), sha256Hex("attachment"), sha256Hex("build")
+	server := windowTestServer(t, func(w http.ResponseWriter, r *http.Request) bool {
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/processing/profiles":
+			require.NoError(t, json.MarshalWrite(w, []api.ProcessingProfileSummary{{Name: "archive", Fingerprint: profile}}))
+		case "POST /api/v1/documents/resolve":
+			require.NoError(t, json.MarshalWrite(w, api.DocumentSummaryResolveResponse{Items: []api.DocumentSummary{{NodeID: 42, ContentVersionID: processingTestVersionID, Name: "notes.pdf", Path: "/notes.pdf", ModifiedAt: "2026-10-04T12:00:00Z", ActiveRenditions: []api.DocumentRenditionIdentity{{ProfileFingerprint: profile, AttachmentID: attachment, BuildID: build}}}}}))
+		case "POST /api/v1/renditions/text":
+			require.NoError(t, json.MarshalWrite(w, map[string]any{"state": "verified_empty"}))
+		case "POST /api/v1/renditions/windows":
+			require.NoError(t, json.MarshalWrite(w, api.RenditionTextWindow{VaultID: inspectionTestVaultID, NodeID: 42, ContentVersionID: processingTestVersionID, AttachmentID: attachment, BuildID: build, ProfileFingerprint: profile, Checksum: sha256Hex("artifact"), MediaType: "text/markdown", Text: "-", ActualEnd: 1, NextOffset: 1, ResponseBytes: 1}))
+		case "POST /api/v1/text-citations/locate":
+			require.NoError(t, json.MarshalWrite(w, document.TextQuoteResult{Status: document.TextQuoteNotFound, Match: document.TextQuoteExact, Matches: []document.TextQuoteMatch{}}))
+		default:
+			return false
+		}
+		return true
+	})
+	client := daemonconn.New(server.URL, "test-key")
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
+	cmd, out := processingTestCommand()
+	err := runRenditionLocate(cmd, client, renditionWindowOptions{selector: nodeSelector{id: 42}}, "missing", "exact")
+	require.Equal(t, exitQuoteNotUnique, commandExitCode(err, true))
+	var result document.TextQuoteResult
+	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
+	require.Equal(t, document.TextQuoteNotFound, result.Status)
 }

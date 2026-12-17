@@ -853,7 +853,8 @@ It is read-only on stdio and HTTP, with private cache scope and zero TTL.
   Choose the intended occurrence or retry with `within` set to the `start` and
   `end` of a section from `get_text_outline`. Check `total_matches` because only
   the first 20 appear.
-- For `not_found`, check whether the excerpt is contiguous. If a line break or
+- For `not_found`, check whether the excerpt is contiguous. Exact matching does
+  not trim leading or trailing whitespace from the quote. If a line break or
   Markdown escape could explain the miss, ask for `match: "normalized"`.
   For example, `INV-5` can find `INV\-5`. Use the stored `text` in the result
   when quoting the source.

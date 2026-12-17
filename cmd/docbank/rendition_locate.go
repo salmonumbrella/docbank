@@ -21,7 +21,7 @@ func newRenditionLocateCommand() *cobra.Command {
 		Short: "Find citation ranges for a quote in retained Markdown",
 		Long: `Searches the verified Markdown body and prints JSON.
 For a historical version, supply its active attachment ID.
-Exits 0 for a unique match, 2 for ambiguity, and 3 for no match.`,
+Exits 0 for a unique match and 8 for ambiguity or no match.`,
 		Example: `  docbank rendition locate id:12 --quote "Payment due"
   docbank rendition locate /invoice.pdf --quote INV-5 --match normalized`,
 		Args: cobra.ExactArgs(1),
@@ -67,6 +67,7 @@ func runRenditionLocate(cmd *cobra.Command, c *daemonconn.Connection, options re
 		}
 	} else {
 		options.maxChars = 1
+		options.includeEmpty = true
 		window, err := readCurrentWindow(ctx, c, node, &options)
 		if err != nil {
 			return err
@@ -85,9 +86,9 @@ func runRenditionLocate(cmd *cobra.Command, c *daemonconn.Connection, options re
 	}
 	switch result.Status {
 	case document.TextQuoteAmbiguous:
-		return usageError(errors.New("quote is ambiguous; choose a candidate or provide more context"))
+		return &exitError{code: exitQuoteNotUnique, err: errors.New("quote is ambiguous; choose a candidate or provide more context")}
 	case document.TextQuoteNotFound:
-		return &exitError{code: exitNotFound, err: errors.New("quote not found in this rendition")}
+		return &exitError{code: exitQuoteNotUnique, err: errors.New("quote not found in this rendition")}
 	}
 	return nil
 }

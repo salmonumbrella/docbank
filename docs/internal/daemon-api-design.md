@@ -311,9 +311,9 @@ and client limits.
 
 Quote location shares the navigation slots and capture gate. A short
 normalized quote can span a long whitespace run, so the input bound alone
-cannot bound the output. The service checks each stored span against the
-citation limit and budgets both JSON copies plus envelope space before any
-transport returns a result. A limit error preserves the distinction between
+cannot bound the output. The service counts every match, checks each returned
+span against the citation limit, and budgets both JSON copies plus envelope
+space before any transport returns a result. A limit error preserves the distinction between
 an unrepresentable result and a verified miss.
 
 ### Photo browsing and preview reads

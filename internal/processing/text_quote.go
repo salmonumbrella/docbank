@@ -89,6 +89,9 @@ func locateTextQuote(ctx context.Context, r document.TextQuoteRequest, data []by
 		_, width := utf8.DecodeRuneInString(region[hit:])
 		pos = hit + width // Include overlaps.
 		result.TotalMatches++
+		if result.TotalMatches > document.MaxTextQuoteMatches {
+			continue
+		}
 		start, end := hit, hit+len(needle)
 		if offsets != nil {
 			start, end = int(offsets[start]), int(offsets[end])
@@ -98,13 +101,11 @@ func locateTextQuote(ctx context.Context, r document.TextQuoteRequest, data []by
 		if end-start > document.MaxTextCitationChars && utf8.RuneCount(body[start:end]) > document.MaxTextCitationChars {
 			return document.TextQuoteResult{}, document.ErrTextNavigationLimit
 		}
-		if result.TotalMatches <= document.MaxTextQuoteMatches {
-			base += utf8.RuneCount(body[previous:start])
-			previous = start
-			citation := r.Anchor()
-			citation.Start, citation.End = base, base+utf8.RuneCount(body[start:end])
-			result.Matches = append(result.Matches, quoteMatch(body, start, end, citation))
-		}
+		base += utf8.RuneCount(body[previous:start])
+		previous = start
+		citation := r.Anchor()
+		citation.Start, citation.End = base, base+utf8.RuneCount(body[start:end])
+		result.Matches = append(result.Matches, quoteMatch(body, start, end, citation))
 	}
 	result.Status = document.TextQuoteStatus(result.TotalMatches)
 	result.Truncated = result.TotalMatches > len(result.Matches)

@@ -750,9 +750,11 @@ and `end`. Add these fields to the same object.
 | `match` | Optional, `exact` by default or `normalized` |
 | `within` | Optional object with `start` inclusive and `end` exclusive, in code points from the beginning of the stored artifact |
 
-Only the Markdown body is searchable. A rendition without an envelope is all
-body. The daemon intersects `within` with the body before matching. Citation
-offsets still count the envelope, so you can pass a returned `citation`
+Only the Markdown body is searchable. An envelope-less rendition is all body
+unless it starts with `---` followed by a newline; that opening is reserved
+for an envelope and must parse successfully. The daemon intersects `within`
+with the body before matching. Citation offsets still count the envelope, so
+you can pass a returned `citation`
 unchanged to `resolveTextCitation`.
 
 Exact matching preserves every character. Normalized matching collapses each
@@ -781,8 +783,8 @@ members and explicit nulls are rejected. Malformed identities return 422
 past the artifact, returns 422 `invalid_text_quote`.
 
 The daemon verifies the complete artifact under the shared 4 MiB navigation
-limit. A malformed envelope fails verification. If a normalized span exceeds
-16,000 stored code points or the full candidate list exceeds the MCP response
+limit. A malformed envelope fails verification. If a returned normalized
+span exceeds 16,000 stored code points or the full candidate list exceeds the MCP response
 budget, the daemon returns 422 `text_navigation_limit` without partial results.
 Try a narrower range or exact matching.
 

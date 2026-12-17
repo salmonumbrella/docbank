@@ -17,11 +17,11 @@ import (
 )
 
 type renditionWindowOptions struct {
-	selector            nodeSelector
-	version             uuid.UUID
-	profile, attachment string
-	offset, maxChars    int
-	asJSON              bool
+	selector             nodeSelector
+	version              uuid.UUID
+	profile, attachment  string
+	offset, maxChars     int
+	asJSON, includeEmpty bool
 }
 
 func newRenditionWindowCommand() *cobra.Command {
@@ -145,7 +145,7 @@ func readCurrentWindow(ctx context.Context, c *daemonconn.Connection, node api.N
 	var profile string
 	attachment, build := options.attachment, ""
 	if options.profile == "" && attachment == "" {
-		selected, err := selectWindowProfile(ctx, c, node, options.version, profiles)
+		selected, err := selectWindowProfile(ctx, c, node, options.version, profiles, options.includeEmpty)
 		if err != nil {
 			return api.RenditionTextWindow{}, err
 		}
@@ -205,7 +205,7 @@ func windowProfileName(profiles []api.ProcessingProfileSummary, fingerprint stri
 }
 
 func selectWindowProfile(ctx context.Context, c *daemonconn.Connection, node api.Node,
-	version uuid.UUID, profiles []api.ProcessingProfileSummary,
+	version uuid.UUID, profiles []api.ProcessingProfileSummary, includeEmpty bool,
 ) (api.DocumentRenditionIdentity, error) {
 	var selected api.DocumentRenditionIdentity
 	renditions, err := windowRenditions(ctx, c, node)
@@ -227,7 +227,7 @@ func selectWindowProfile(ctx context.Context, c *daemonconn.Connection, node api
 			}
 		} else if receipt == nil {
 			return selected, errors.New("daemon returned an invalid rendition text receipt")
-		} else if receipt.State != apiclient.Ready {
+		} else if receipt.State != apiclient.Ready && !(includeEmpty && receipt.State == apiclient.VerifiedEmpty) {
 			continue
 		}
 		name := windowProfileName(profiles, fingerprint)
