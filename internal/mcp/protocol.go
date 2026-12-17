@@ -43,14 +43,15 @@ type Server struct {
 // ServerOptions fixes process-wide capabilities before the MCP server starts.
 // The catalog never changes during the lifetime of a server.
 type ServerOptions struct {
-	AllowProcessing     bool
-	AllowPackageWrites  bool
-	AllowPhotoEdits     bool
-	AllowExportWrites   bool
-	AllowReportWrites   bool
-	AllowKataWrites     bool
-	DisableHostedVaults bool
-	Logger              *slog.Logger
+	CapabilitiesDocument []byte
+	AllowProcessing      bool
+	AllowPackageWrites   bool
+	AllowPhotoEdits      bool
+	AllowExportWrites    bool
+	AllowReportWrites    bool
+	AllowKataWrites      bool
+	DisableHostedVaults  bool
+	Logger               *slog.Logger
 }
 
 // NewServer creates a read-only Docbank MCP server.
@@ -118,7 +119,7 @@ func newServerWithOptionsAndDaemon(
 	})
 	plans := newProcessingPlanRegistry()
 	registerToolCatalog(sdk, options, daemon, plans, logger)
-	registerResourceSurface(sdk, daemon, logger)
+	registerResourceSurface(sdk, daemon, logger, options.CapabilitiesDocument)
 	sdk.AddReceivingMiddleware(normalizeDiscovery)
 	sdk.AddReceivingMiddleware(normalizeToolCatalog)
 	sdk.AddReceivingMiddleware(normalizeResourceCatalogs)

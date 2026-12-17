@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-16
 title: CLI reference
 description: Every docbank command, with its flags, output formats, and error behavior.
 ---
@@ -40,6 +40,91 @@ discovery itself, `tui`, the `web` launcher, the `mcp` server, and
 stay searchable. Results describe available commands; check their help for
 prerequisites before you run them. To search stored documents, use
 `docbank search <query>`.
+
+## List command capabilities
+
+Not in the latest release yet.
+
+```text
+docbank cli capabilities
+docbank cli capabilities --command "trash empty" --json
+```
+
+Use this after finding a command to check its effects before you run it.
+Discovery works offline and reads no vault or configuration. The text tables
+cover commands and MCP tools. JSON has `schema_version: 1`, `commands` and
+`mcp_tools`. Each runnable command has one canonical path, including internal
+workers. Help-only groups have no entry. With `--command`, supply a path with
+or without the `docbank` prefix. Older spellings resolve to the current path.
+The filtered JSON contains one command and an empty `mcp_tools` array.
+Unknown paths, extra arguments and invalid flags exit 2.
+
+| Command field | Meaning |
+| --- | --- |
+| `path` | Full command including `docbank` |
+| `operation` | `introspect` uses built-in metadata or arguments alone. A `read` can save output to a named local file. A `write` can change other state. |
+| `write_targets` | All possible destinations among `vault`, `backup_repository`, `local_file`, `remote_daemon`, `agent_config`, `daemon_process`, `docbank_config` and `external_service` |
+| `destructive` | True when Docbank cannot undo at least one possible change, including overwriting a local file |
+| `preview_default`, `apply_flag` | True and `--run` for a preview that requires that flag to apply. Otherwise false and an empty string. |
+| `requires` | Dependencies of the default form among `daemon`, `backup_repository`, `processing_profile` and `remote` |
+| `exit_codes` | Conservative set of [process exit codes](#process-exit-codes). Includes 0, 1 and 2, plus possible domain failures. |
+
+Effects cover all flag combinations. For example, `trash empty` previews by
+default and can remove data permanently with `--run`. A document moved to trash
+can be restored, and `document revert` preserves the previous version.
+`search` can record a private miss. A daemon dependency includes ordinary
+automatic startup. Check command help for flag-specific prerequisites, such
+as consent or a preview token.
+
+Each MCP entry gives the tool's `name`, `write`, `destructive`, `idempotent`
+and `open_world` hints and its `allow_flag` (empty for ungated tools).
+The list covers this build, including disabled tools. Check the connected
+server's `tools/list` for what it actually exposes.
+
+## Try a synthetic vault
+
+Not in the latest release yet.
+
+```text
+docbank demo ./sample
+docbank demo ./sample --reset
+```
+
+Choose a new or empty local directory outside your default and selected vaults.
+Its parent must already exist. Docbank rejects paths that contain either vault,
+paths through symlinks or junctions and nonempty directories. A lone empty
+`vault.lock` left by an interrupted reset is safe to reuse.
+The demo runs a separate loopback daemon with a fresh key,
+MCP HTTP and telemetry disabled, and no inherited provider credentials,
+remote settings or processing profiles. It uses the ordinary ownership locks.
+
+The tour shows a synthetic shoreline survey with two versions of a brief,
+a duplicate checklist, tags, a trashed draft, an email with an attachment and
+a text-layer PDF. Each command selects the demo home for that call. On Windows,
+use PowerShell for the printed commands. Run them in order to
+inspect the files, see both references to one hash, verify the vault and
+stop the daemon. Keep other Docbank configuration overrides unset. After
+the daemon stops, a regular data command can start a new one with your shell's
+settings.
+
+With `--json`, `home` is the absolute demo directory, `vault_id` identifies the
+new vault and `documents` counts live files. Each item in `commands` is an
+argument array. Invoke `docbank` with those arguments and set `DOCBANK_HOME`
+to `home` for each call.
+
+**Reset deletes the whole demo, including any work you added.** Use `--reset`
+to inspect file counts and byte totals by top-level entry. It exits 2 and
+leaves the vault unchanged, even if the demo is pristine. Docbank cannot
+distinguish your additions from the original data. Copy out anything you
+want to keep and stop the demo daemon before repeating the command with
+`--reset --confirm-reset`. A locked demo exits 5 on confirmation. Reset
+never stops an owner. It checks the marker and contents again under the
+exclusive lock before deleting and seeding a new vault with a new ID.
+
+A missing or invalid marker, an unrecognized entry, a link or special file,
+or more than 100,000 entries prevents reset even with confirmation. Move
+unexpected files out by hand or choose another directory. The diagnostic
+lists up to 50 unrecognized paths.
 
 ## Command groups and older spellings
 

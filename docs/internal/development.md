@@ -208,6 +208,15 @@ covered by `command_groups_test.go` and update the CLI reference mapping.
 Report text chooses its next-step command from the invoked spelling so the
 canonical path stays discoverable and legacy successful stdout stays compatible.
 
+Classify each new runnable command in `cmd/docbank/capabilities_table.go`.
+The offline builder walks the configured Cobra tree, folds compatibility
+commands into canonical paths and derives preview behavior from boolean
+`--run` flags. Review maximum effects across flags separately from default
+requirements. MCP hosts pass the resulting document to the resource handler
+at startup. Keep allow flags and annotations with their families in
+`internal/mcp/tools.go`. Review the destructive, preview and tool mappings
+when updating `TestCapabilitiesDrift` with `-update`.
+
 ### Add a data operation
 
 1. Add the transactional store operation and tests for its behavior.

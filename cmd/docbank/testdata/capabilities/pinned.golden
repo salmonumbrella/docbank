@@ -1,0 +1,165 @@
+destructive	docbank agent setup
+destructive	docbank audit enable
+destructive	docbank backup claim
+destructive	docbank backup create
+destructive	docbank backup forget
+destructive	docbank backup prune
+destructive	docbank backup restore
+destructive	docbank backup verify
+destructive	docbank bates export download
+destructive	docbank bates export run
+destructive	docbank bates namespaces
+destructive	docbank bates reserve
+destructive	docbank daemon restart
+destructive	docbank daemon run
+destructive	docbank daemon start
+destructive	docbank demo
+destructive	docbank document get
+destructive	docbank document versions prune
+destructive	docbank email documents release
+destructive	docbank email pdf
+destructive	docbank export cancel
+destructive	docbank export download
+destructive	docbank export release
+destructive	docbank internal-email-pdf-worker
+destructive	docbank internal-pdfstamp-worker
+destructive	docbank jobs cancel
+destructive	docbank kata cite
+destructive	docbank mcp
+destructive	docbank media import-artifact
+destructive	docbank media occurrences declare
+destructive	docbank media occurrences revoke
+destructive	docbank media retry
+destructive	docbank media submit
+destructive	docbank miss-log delete
+destructive	docbank miss-log purge
+destructive	docbank package export
+destructive	docbank package import
+destructive	docbank package import cancel
+destructive	docbank people merge
+destructive	docbank people retire
+destructive	docbank photos albums delete
+destructive	docbank photos checkout retire
+destructive	docbank photos hidden change
+destructive	docbank photos hidden disable
+destructive	docbank photos hidden lock
+destructive	docbank photos hidden reset
+destructive	docbank processing build
+destructive	docbank processing consent-watch-embeddings
+destructive	docbank processing faces
+destructive	docbank processing local
+destructive	docbank processing probe
+destructive	docbank provider configure
+destructive	docbank redaction render
+destructive	docbank redaction reserve
+destructive	docbank report create
+destructive	docbank report csv
+destructive	docbank report download
+destructive	docbank report release
+destructive	docbank report revise
+destructive	docbank storage detach
+destructive	docbank storage evacuate
+destructive	docbank storage pack
+destructive	docbank storage repack
+destructive	docbank storage repair
+destructive	docbank storage salvage
+destructive	docbank storage unregister
+destructive	docbank tag delete
+destructive	docbank trash empty
+destructive	docbank tui
+destructive	docbank update
+destructive	docbank vault gc
+destructive	docbank web
+destructive	docbank web sessions revoke
+preview	docbank audit enable	--run
+preview	docbank cards check	--run
+preview	docbank document versions prune	--run
+preview	docbank storage add	--run
+preview	docbank storage evacuate	--run
+preview	docbank storage place	--run
+preview	docbank storage repair	--run
+preview	docbank storage salvage	--run
+preview	docbank trash empty	--run
+preview	docbank vault gc	--run
+tool	answer_question	-
+tool	assign_package_custodian	--allow-package-writes
+tool	attach_photo_file	--allow-photo-edits
+tool	cancel_export	--allow-export-writes
+tool	check_answer	-
+tool	cite_kata_evidence	--allow-kata-writes
+tool	create_photo_asset	--allow-photo-edits
+tool	create_report	--allow-report-writes
+tool	detach_photo_file	--allow-photo-edits
+tool	docbank_skills	-
+tool	download_export	--allow-export-writes
+tool	download_report	--allow-report-writes
+tool	ensure_bates_namespace	--allow-package-writes
+tool	exclude_photo_asset	--allow-photo-edits
+tool	export_bates_file	--allow-package-writes
+tool	export_load_file_package	--allow-package-writes
+tool	export_recipient_package	--allow-package-writes
+tool	find_bates_exports	-
+tool	find_conflicts	-
+tool	find_documents_by_hash	-
+tool	find_people	-
+tool	get_bates_allocation	-
+tool	get_bates_export	-
+tool	get_document	-
+tool	get_document_dates	-
+tool	get_document_people	-
+tool	get_export_plan	-
+tool	get_export_problems	-
+tool	get_export_status	-
+tool	get_kata_context	-
+tool	get_original_download_url	-
+tool	get_package	-
+tool	get_package_import	-
+tool	get_package_preflight	-
+tool	get_package_record	-
+tool	get_person	-
+tool	get_photo_asset	-
+tool	get_photo_faces	-
+tool	get_processing_coverage	-
+tool	get_processing_plan	-
+tool	get_processing_status	-
+tool	get_report_dates	-
+tool	get_report_summary	-
+tool	get_text_outline	-
+tool	get_vault_info	-
+tool	list_bates_exports	-
+tool	list_bates_namespaces	-
+tool	list_changes	-
+tool	list_document_versions	-
+tool	list_documents	-
+tool	list_hosted_folder	-
+tool	list_hosted_vaults	-
+tool	list_package_custodians	-
+tool	list_package_members	-
+tool	list_package_preflight_diagnostics	-
+tool	list_packages	-
+tool	lookup_bates_label	-
+tool	match_answer_cards	-
+tool	preflight_load_file_package	--allow-package-writes
+tool	prepare_native_pdf	--allow-package-writes
+tool	preview_bates_stamp	-
+tool	preview_export	--allow-export-writes
+tool	promote_photo_asset	--allow-photo-edits
+tool	publish_bates_export	--allow-package-writes
+tool	publish_numbered_pdf	--allow-package-writes
+tool	read_document_content	-
+tool	read_hosted_document	-
+tool	read_rendition_text	-
+tool	read_text_section	-
+tool	release_export	--allow-export-writes
+tool	release_report	--allow-report-writes
+tool	render_native_pdf	--allow-package-writes
+tool	reserve_bates_range	--allow-package-writes
+tool	resolve_native_pdf	--allow-package-writes
+tool	resolve_package_custodian	--allow-package-writes
+tool	resolve_text_citation	-
+tool	revise_report	--allow-report-writes
+tool	search_documents	-
+tool	search_hosted_vault	-
+tool	start_export	--allow-export-writes
+tool	start_package_import	--allow-package-writes
+tool	start_processing	--allow-processing

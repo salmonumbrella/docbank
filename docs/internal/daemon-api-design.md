@@ -29,6 +29,14 @@ version or protocol revision is incompatible with the invoking CLI. The
 launcher must not initialize the vault or open vault-local logs before the
 child daemon acquires the target-tree lock.
 
+A demo starts in a fresh root with an explicit environment. Only the launched
+child has that environment, so the launcher uses the normal launch lock and
+accepts only that PID's loopback record and ownership proof. It never replaces
+a competing owner. Reset inventories the directory without a daemon, takes
+the exclusive lock on that same open root, repeats the checks and removes the
+marker last. A change cursor cannot account for settings and other local files,
+so every reset needs explicit confirmation.
+
 When a change makes old clients unsafe against a new daemon, or vice versa,
 bump the daemon protocol revision even when both development binaries still
 report the same version string.

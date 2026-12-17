@@ -783,3 +783,40 @@ func callToolWire(t *testing.T, name string, arguments map[string]any) []byte {
 func daemonProblem(code string) error {
 	return &daemonBoundaryError{message: errors.New("daemon problem"), facts: daemonconn.ProblemFacts{Code: code}}
 }
+
+func TestToolCapabilitiesFollowCatalog(t *testing.T) {
+	all := toolCatalog(ServerOptions{
+		AllowProcessing: true, AllowPackageWrites: true, AllowPhotoEdits: true,
+		AllowExportWrites: true, AllowReportWrites: true, AllowKataWrites: true,
+	})
+	entries := ToolCapabilities()
+	require.Len(t, entries, len(all))
+	for i, tool := range all {
+		entry := entries[i]
+		assert.Equal(t, tool.Name, entry.Name)
+		assert.Equal(t, !tool.Annotations.ReadOnlyHint, entry.Write, tool.Name)
+		assert.Equal(t, *tool.Annotations.DestructiveHint, entry.Destructive, tool.Name)
+		assert.Equal(t, tool.Annotations.IdempotentHint, entry.Idempotent, tool.Name)
+		assert.Equal(t, *tool.Annotations.OpenWorldHint, entry.OpenWorld, tool.Name)
+	}
+	for flag, options := range map[string]ServerOptions{
+		"":                       {},
+		"--allow-processing":     {AllowProcessing: true},
+		"--allow-package-writes": {AllowPackageWrites: true},
+		"--allow-photo-edits":    {AllowPhotoEdits: true},
+		"--allow-export-writes":  {AllowExportWrites: true},
+		"--allow-report-writes":  {AllowReportWrites: true},
+		"--allow-kata-writes":    {AllowKataWrites: true},
+	} {
+		var want, got []string
+		for _, entry := range entries {
+			if entry.AllowFlag == "" || entry.AllowFlag == flag {
+				want = append(want, entry.Name)
+			}
+		}
+		for _, tool := range toolCatalog(options) {
+			got = append(got, tool.Name)
+		}
+		assert.Equal(t, want, got, flag)
+	}
+}

@@ -69,7 +69,8 @@ func runMCP(cmd *cobra.Command) (retErr error) {
 	defer cancel()
 
 	serverOptions := docmcp.ServerOptions{
-		AllowProcessing: mcpAllowProcessing, AllowPackageWrites: mcpAllowPackageWrites,
+		CapabilitiesDocument: capabilityDocumentJSON(),
+		AllowProcessing:      mcpAllowProcessing, AllowPackageWrites: mcpAllowPackageWrites,
 		AllowPhotoEdits: mcpAllowPhotoEdits, AllowExportWrites: mcpAllowExportWrites,
 		AllowReportWrites: mcpAllowReportWrites, AllowKataWrites: mcpAllowKataWrites, Logger: logger,
 	}

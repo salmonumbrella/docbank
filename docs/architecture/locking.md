@@ -14,6 +14,8 @@ Standalone CLI commands and agents talk to the owner through its
 Inside either owner, SQLite serializes metadata writes, and in-process locks
 coordinate operations that also read or change files.
 
+The [demo vault](../cli-reference.md#try-a-synthetic-vault) uses the normal lock registry and holds its exclusive vault lock throughout confirmed deletion.
+
 ## What SQLite handles
 
 Every tree mutation runs in one transaction. The store opens the database in WAL

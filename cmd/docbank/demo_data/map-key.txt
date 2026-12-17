@@ -1,0 +1,2 @@
+Blue circles mark pools. Orange triangles mark observation points.
+The double line marks the path back to the beacon.

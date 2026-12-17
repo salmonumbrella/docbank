@@ -361,8 +361,9 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 			}
 		}
 		mcpServer := docmcp.NewServerWithConnection(connection, docmcp.ServerOptions{
-			DisableHostedVaults: !docmcp.LocalOnlyHTTP(mcpListenHost, cfg.MCP.HTTP.AllowedHosts, cfg.MCP.HTTP.PublicOrigin),
-			Logger:              logger,
+			CapabilitiesDocument: capabilityDocumentJSON(),
+			DisableHostedVaults:  !docmcp.LocalOnlyHTTP(mcpListenHost, cfg.MCP.HTTP.AllowedHosts, cfg.MCP.HTTP.PublicOrigin),
+			Logger:               logger,
 		})
 		options := docmcp.HTTPOptions{
 			BearerToken: mcpToken, AllowedHosts: cfg.MCP.HTTP.AllowedHosts, PublicOrigin: cfg.MCP.HTTP.PublicOrigin, Logger: logger,

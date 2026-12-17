@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-16
 title: Model Context Protocol
 description: Connect a local MCP client to Docbank's read-mostly document tools through the daemon.
 ---
@@ -735,7 +735,16 @@ selected original.
 
 ## Resources and rendition windows
 
-`resources/list` is intentionally empty. `list_documents`, `search_documents`,
+Not in the latest release yet.
+
+`resources/list` includes `docbank://capabilities`, even in read-only mode.
+Read it with `resources/read` for the same JSON as
+[`docbank cli capabilities --json`](../cli-reference.md#list-command-capabilities).
+The server supplies this build's static command and tool metadata from memory.
+Reading it needs no daemon lease and exposes no vault data. It lists all tool
+families. Use `tools/list` to check which ones the server enabled.
+
+`list_documents`, `search_documents`,
 `find_conflicts`, `answer_question`, and `get_document` attach resource links
 for each active rendition, and `resources/templates/list` publishes one RFC 6570
 template.

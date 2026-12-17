@@ -162,3 +162,17 @@ func TestSearchToolWireResultIncludesExactCanonicalRenditionLink(t *testing.T) {
 	assert.Equal(t, "resource_link", link["type"])
 	assert.Equal(t, canonicalTestRenditionURI(), link["uri"])
 }
+
+func TestCapabilitiesResourceWithSuppliedConnection(t *testing.T) {
+	const document = `{"schema_version":1,"commands":[],"mcp_tools":[]}`
+	server := NewServerWithConnection(daemonconn.New("http://127.0.0.1:0", "unused"),
+		ServerOptions{CapabilitiesDocument: []byte(document)})
+	result := decodeResult(t, exchangeRaw(t, server, requestFor("resources/read", map[string]any{"uri": "docbank://capabilities"})))
+	contents, ok := result["contents"].([]any)
+	require.True(t, ok)
+	require.Len(t, contents, 1)
+	content, ok := contents[0].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, document, content["text"])
+	assert.Equal(t, "application/json", content["mimeType"])
+}
