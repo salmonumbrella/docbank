@@ -19,6 +19,7 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 	recipe, err := document.BuiltInVisualPreviewRecipe("grid")
 	require.NoError(t, err)
 	preview := func(t *testing.T, node Node, small bool) string {
+		t.Helper()
 		data := readyVisualPreviewWithRecipe(t, node.BlobHash, browseHash("preview-"+node.Name), 9, recipe)
 		if small {
 			value, _, err := document.DecodeVisualPreviewV1(data)
@@ -37,6 +38,7 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 		small, missing bool
 	}
 	add := func(t *testing.T, name, stamp string, c candidate) PhotoTimelineCover {
+		t.Helper()
 		node := browsePhotoNode(t, s, name+".jpg", browseHash(name), "image/jpeg")
 		capture := exifCapture(stamp)
 		if !strings.HasSuffix(stamp, "Z") {
@@ -58,6 +60,7 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 		return item
 	}
 	counts := func(t *testing.T, raw string) SnapshotProjection {
+		t.Helper()
 		p, err := service.CreateFacets(ctx, "test", SnapshotRequest{FacetsOnly: true, Query: snapshotTestQuery(t, raw), Facets: []string{"capture_day"}})
 		require.NoError(t, err)
 		require.True(t, p.Facets[0].Available)
