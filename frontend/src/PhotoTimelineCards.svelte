@@ -8,9 +8,8 @@
   import { timelineCards } from "./photoTimeline.js";
 
   let { photos, cache }: { photos: Photos; cache: PhotoPreviewCache } = $props();
-  const years = $derived(
-    photos.timeline && photos.covers ? timelineCards(photos.timeline, photos.covers) : [],
-  );
+  // Counts own the cards, so a failed or pending covers request leaves them navigable.
+  const years = $derived(photos.timeline ? timelineCards(photos.timeline, photos.covers) : []);
   const missing = $derived(photos.timeline?.missing ?? 0);
   const problem = $derived(
     photos.timelineError ||
@@ -22,8 +21,13 @@
     photos.setView("months");
     await tick();
     const heading = container?.querySelector<HTMLElement>(`[data-year="${year}"]`);
-    heading?.focus({ preventScroll: true });
-    heading?.scrollIntoView({ block: "start" });
+    if (!heading) return;
+    heading.focus({ preventScroll: true });
+    // The cards are the nearest scroller. scrollIntoView would also move the page above them
+    // and push the search controls out of view on a phone.
+    const margin = Number.parseFloat(getComputedStyle(heading).scrollMarginTop) || 0;
+    container.scrollTop +=
+      heading.getBoundingClientRect().top - container.getBoundingClientRect().top - margin;
   }
 </script>
 
@@ -43,7 +47,7 @@
         assetID={item.cover?.asset_id}
         generationID={item.cover?.generation_id}
         rotation={item.cover?.rotation}
-        unavailable={photos.covers?.available === false}
+        unavailable={photos.covers ? photos.covers.available === false : !!photos.timelineError}
       />
       <span class="caption"><strong>{label}</strong><span>{count}</span></span>
     </button>
@@ -62,11 +66,11 @@
       >
     </div>
   {/if}
-  {#if !photos.covers && photos.timelineLoading}
+  {#if !photos.timeline && photos.timelineLoading}
     <div class="status" role="status">
       <Spinner size={14} />{photos.view === "years" ? "Loading years…" : "Loading months…"}
     </div>
-  {:else if !years.length && photos.timeline && photos.covers}
+  {:else if !years.length && photos.timeline}
     <EmptyState title="No dated photos" />
   {:else if photos.view === "years"}
     <ul aria-label="Years">
@@ -80,11 +84,14 @@
       </ul>
     {/each}
   {/if}
-  {#if missing && photos.covers}<p>{missing.toLocaleString()} undated</p>{/if}
+  {#if missing && photos.timeline}<p>{missing.toLocaleString()} undated</p>{/if}
 </div>
 
 <style>
   .timeline-cards {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
     padding: var(--space-5);
     color: var(--text-muted);
   }

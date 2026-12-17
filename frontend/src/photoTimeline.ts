@@ -33,9 +33,10 @@ export function timelineYears(facet: CaptureDayFacet): TimelineYear[] {
   return [...years.values()];
 }
 
-// Counts own the periods, including months that have no displayable preview.
-export function timelineCards(facet: CaptureDayFacet, covers: PhotoTimelineCovers) {
-  const byPeriod = new Map(covers.items.map((cover) => [cover.period, cover]));
+// Counts own the periods, including months that have no displayable preview or whose covers
+// failed to load.
+export function timelineCards(facet: CaptureDayFacet, covers?: PhotoTimelineCovers) {
+  const byPeriod = new Map((covers?.items ?? []).map((cover) => [cover.period, cover]));
   const card = ({ key, count }: TimelineMonth) => ({ key, count, cover: byPeriod.get(key) });
   return timelineYears(facet).map((year) => ({ ...card(year), months: year.months.map(card) }));
 }

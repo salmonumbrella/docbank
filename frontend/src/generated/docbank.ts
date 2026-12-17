@@ -7561,7 +7561,6 @@ export type PhotoTimelineCoversReason = typeof PhotoTimelineCoversReason[keyof t
 export const PhotoTimelineCoversReason = {
   read_failed: 'read_failed',
   time_budget_exceeded: 'time_budget_exceeded',
-  size_budget_exceeded: 'size_budget_exceeded',
 } as const;
 
 export interface PhotoTimelineCovers {

@@ -2444,8 +2444,7 @@ With available counts, the response adds `covers` with `available` and `items`.
 Each item gives a local `period` (`YYYY` or `YYYY-MM`), `asset_id`, grid
 `generation_id`, and clockwise `rotation` in degrees. Periods without ready
 previews have no item. A failed cover read returns `available: false`, an
-empty list and a `reason` of `time_budget_exceeded`, `size_budget_exceeded`
-or `read_failed`. Counts remain available. The server omits `covers` by
+empty list and a `reason` of `time_budget_exceeded` or `read_failed`. Counts remain available. The server omits `covers` by
 default and when counts are unavailable.
 
 The values array holds up to 250,000 days. The facet returns `available: false`

@@ -16907,7 +16907,6 @@ components:
           enum:
             - read_failed
             - time_budget_exceeded
-            - size_budget_exceeded
           type: string
       required:
         - available

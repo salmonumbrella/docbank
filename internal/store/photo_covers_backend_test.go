@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -37,7 +38,12 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 	}
 	add := func(name, stamp string, c candidate) PhotoTimelineCover {
 		node := browsePhotoNode(t, s, name+".jpg", browseHash(name), "image/jpeg")
-		fields := []document.SourceMetadataFieldV1{exifCapture(stamp)}
+		capture := exifCapture(stamp)
+		if !strings.HasSuffix(stamp, "Z") {
+			offset := stamp[len(stamp)-6:]
+			capture = photoMetadataField("created", "image.exif", "DateTimeOriginal", photoTimestamp(stamp, stamp, document.SourceMetadataPrecisionSecond, document.SourceMetadataTimezoneOffset, offset))
+		}
+		fields := []document.SourceMetadataFieldV1{capture}
 		if c.camera != "" {
 			fields = append(fields, photoMetadataField("image.exif.camera_"+c.camera, "image.exif", map[string]string{"make": "Make", "model": "Model"}[c.camera], photoString("Camera")))
 		}
@@ -103,6 +109,16 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 		newestPhoto := add("late", "2024-09-01T12:01:00Z", candidate{})
 		require.Equal(t, newestPhoto, winners(counts(newest))["2024-09"])
 	})
+	t.Run("local day before UTC instant", func(t *testing.T) {
+		add("utc-later", "2025-01-01T23:30:00-08:00", candidate{})
+		localLater := add("local-later", "2025-01-02T00:30:00+14:00", candidate{})
+		require.Equal(t, localLater, winners(counts(newest))["2025-01"])
+	})
+	t.Run("same local day uses timeline sort key across offsets", func(t *testing.T) {
+		utcLater := add("offset-utc-later", "2025-02-01T08:00:00-08:00", candidate{})
+		add("offset-utc-earlier", "2025-02-01T09:00:00+14:00", candidate{})
+		require.Equal(t, utcLater, winners(counts(newest))["2025-02"])
+	})
 	t.Run("ascending asset ID", func(t *testing.T) {
 		a := add("tie-a", "2024-10-01T12:00:00Z", candidate{})
 		b := add("tie-b", "2024-10-01T12:00:00Z", candidate{})
@@ -152,9 +168,6 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 	cancelled, cancel := context.WithCancel(ctx)
 	cancel()
 	require.Equal(t, "time_budget_exceeded", service.PhotoTimelineCovers(cancelled, p).Reason)
-	capped := s.photoTimelineCovers(ctx, p, 1)
-	require.Equal(t, "size_budget_exceeded", capped.Reason)
-	require.Empty(t, capped.Items)
 	p.Generation.GenerationID = "changed"
 	require.Equal(t, "read_failed", service.PhotoTimelineCovers(ctx, p).Reason)
 	require.True(t, p.Facets[0].Available)

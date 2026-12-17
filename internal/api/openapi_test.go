@@ -302,7 +302,7 @@ func TestOpenAPIWorkspaceSnapshotsExposeStrictBoundedAuthority(t *testing.T) {
 	assert.NotContains(t, schemas["PhotoTimelineRequest"].Required, "covers")
 	assert.Equal(t, "boolean", schemas["PhotoTimelineRequest"].Properties["covers"].Type)
 	covers := resolveOpenAPISchema(t, schemas, timeline.Properties["covers"])
-	assert.Equal(t, []any{"read_failed", "time_budget_exceeded", "size_budget_exceeded"}, covers.Properties["reason"].Enum)
+	assert.Equal(t, []any{"read_failed", "time_budget_exceeded"}, covers.Properties["reason"].Enum)
 	capture := resolveOpenAPISchema(t, schemas, resolveOpenAPISchema(t, schemas, timeline.Properties["facets"]).Items)
 	assert.Equal(t, []any{"capture_day"}, capture.Properties["dimension"].Enum)
 	assert.Equal(t, 250000, *capture.Properties["values"].MaxItems)

@@ -4841,6 +4841,80 @@ it("timeline cards keep counts through cover failure and retry without replacing
   await cache.dispose();
 });
 
+it("timeline cards stay navigable with retained counts when the covers request fails", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const { photos, cache } = railLibrary();
+  const page = photoTimelineCounts([
+    ["2024-07-01", 1],
+    ["2023-02-01", 2],
+  ]);
+  photos.timeline = page.facets[0];
+  vi.mocked(snapshots.fetchPhotoTimeline)
+    .mockRejectedValueOnce(new Error("covers request failed"))
+    .mockResolvedValue({ ...page, covers: { available: true, items: [] } });
+  render(PhotosWorkspace, { photos, cache });
+  await screen.findByRole("navigation", { name: "Timeline" });
+  await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("covers request failed");
+  // The counts loaded earlier still own the cards, so nothing is hidden behind the alert.
+  const year = screen.getByRole("button", { name: "2023, 2 photos" }) as HTMLButtonElement;
+  expect(screen.getByRole("button", { name: "2024, 1 photo" })).toBeTruthy();
+  expect(screen.queryByText("Loading years…")).toBeNull();
+  expect(year.disabled).toBe(false);
+  await fireEvent.click(year);
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "2023" }));
+  expect(screen.getByRole("button", { name: "February 2023, 2 photos" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(screen.getByRole("button", { name: "February 2023, 2 photos" })).toBeTruthy();
+  photos.dispose();
+  await cache.dispose();
+});
+
+it("opening a year scrolls only the timeline cards, not the page above them", async () => {
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const { photos, cache } = railLibrary();
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValue({
+    ...photoTimelineCounts([
+      ["2025-06-01", 3],
+      ["2024-06-01", 4],
+    ]),
+    covers: { available: true, items: [] },
+  });
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      let top = 0;
+      if (this.matches("h2[data-year='2024']")) top = 340;
+      else if (this.matches(".timeline-cards")) top = 100;
+      return { top } as DOMRect;
+    });
+  try {
+    render(PhotosWorkspace, { photos, cache });
+    await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
+    const year = await screen.findByRole("button", { name: "2024, 4 photos" });
+    const cards = document.querySelector<HTMLElement>(".timeline-cards")!;
+    let scrollTop = 10;
+    Object.defineProperty(cards, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    scrollIntoView.mockClear();
+    await fireEvent.click(year);
+    // The heading sits 240px below the cards' top edge, from a start of 10px.
+    await waitFor(() => expect(scrollTop).toBe(250));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    rect.mockRestore();
+  }
+  photos.dispose();
+  await cache.dispose();
+});
+
 it("timeline cards discard a stale request and retry failed counts", async () => {
   const { photos, cache } = railLibrary();
   let finish!: (page: snapshots.PhotoTimelineCounts) => void;
@@ -4858,7 +4932,7 @@ it("timeline cards discard a stale request and retry failed counts", async () =>
     });
   render(PhotosWorkspace, { photos, cache });
   await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
-  expect(screen.getByText("Loading years…")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "2025, 60 photos" })).toBeTruthy();
   await photos.setQuery({ ...photos.query, filters: { rating_min: 3 } });
   await screen.findByText("Timeline took too long. Try again.");
   await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));

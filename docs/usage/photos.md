@@ -148,8 +148,9 @@ Docbank picks a cover from the photos with a ready grid preview for that month o
 2. A higher star rating wins.
 3. A photo with a recorded camera make or model wins over one without either.
 4. A grid preview that reaches 512 pixels on either edge wins over a smaller preview.
-5. The newest local timeline placement wins.
-6. The first asset ID in ascending order breaks an exact tie.
+5. The newest local capture day wins.
+6. Within that day, the newest timeline sort key wins; it uses UTC when the capture offset is known.
+7. The first asset ID in ascending order breaks an exact tie.
 
 A rejected photo can be the cover when it has a ready preview and the other photos do not. **No cover yet** means no photo in that period has a ready grid preview. If Docbank cannot load covers, the counts remain usable. Choose **Retry** to reload them. Undated photos appear as a count below the cards. If none of the photos has a date, the view shows **No dated photos**.
 

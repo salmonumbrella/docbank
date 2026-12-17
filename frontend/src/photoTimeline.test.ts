@@ -129,3 +129,15 @@ it("timeline cards join covers to full local counts without dropping uncovered p
   ]);
   expect(cards[1]?.cover).toBeUndefined();
 });
+
+it("timeline cards keep every counted period when covers are missing", () => {
+  const cards = timelineCards(facet());
+  expect(cards.map(({ key, count, cover }) => [key, count, cover])).toEqual([
+    ["2025", 15, undefined],
+    ["2024", 7, undefined],
+  ]);
+  expect(cards[0]?.months.map(({ key, count }) => [key, count])).toEqual([
+    ["2025-06", 12],
+    ["2025-01", 3],
+  ]);
+});

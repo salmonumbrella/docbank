@@ -885,9 +885,7 @@ function parseTimelineCovers(value: unknown): PhotoTimelineCovers {
   if (
     raw.available === false &&
     raw.items.length === 0 &&
-    (raw.reason === "read_failed" ||
-      raw.reason === "time_budget_exceeded" ||
-      raw.reason === "size_budget_exceeded")
+    (raw.reason === "read_failed" || raw.reason === "time_budget_exceeded")
   )
     return { available: false, items: [], reason: raw.reason };
   if (raw.available !== true || raw.reason !== undefined)

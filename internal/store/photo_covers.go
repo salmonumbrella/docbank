@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 	"database/sql"
-	"encoding/json/v2"
 	"errors"
 	"slices"
+	"time"
 
 	"go.kenn.io/docbank/document"
 )
@@ -22,7 +22,7 @@ type PhotoTimelineCover struct {
 // returns no partial winners, even when the counts succeeded.
 type PhotoTimelineCovers struct {
 	Available bool                 `json:"available"`
-	Reason    string               `json:"reason,omitempty" enum:"read_failed,time_budget_exceeded,size_budget_exceeded"`
+	Reason    string               `json:"reason,omitempty" enum:"read_failed,time_budget_exceeded"`
 	Items     []PhotoTimelineCover `json:"items"`
 }
 
@@ -31,20 +31,20 @@ const readyPhotoCoverJoin = `visual_preview_generations g ON g.content_version_i
 
 // Compare display files lexicographically. Camera metadata and the grid edge
 // are independent hints, never stronger than a user's flag or rating.
-const photoCoverOrder = `flag_rank, rating DESC, camera_rank, edge_rank, sort_key DESC, asset_id ASC`
+const photoCoverOrder = `flag_rank, rating DESC, camera_rank, edge_rank, day DESC, sort_key DESC, asset_id ASC`
+
+const photoCoverTimeout = 5 * time.Second
 
 // PhotoTimelineCovers runs after CreateFacets has committed. A cancelled
 // statement must not abort the transaction that produced the counts.
 func (s *QuerySnapshotService) PhotoTimelineCovers(ctx context.Context, counts SnapshotProjection) PhotoTimelineCovers {
-	ctx, cancel := context.WithTimeout(ctx, querySnapshotFacetTimeout)
+	ctx, cancel := context.WithTimeout(ctx, photoCoverTimeout)
 	defer cancel()
-	return s.store.photoTimelineCovers(ctx, counts, 4<<20)
+	return s.store.photoTimelineCovers(ctx, counts)
 }
 
-func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjection, budget int) PhotoTimelineCovers {
+func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjection) PhotoTimelineCovers {
 	result := PhotoTimelineCovers{Available: true, Items: []PhotoTimelineCover{}}
-	header, _ := json.Marshal(result)
-	budget -= len(header)
 	err := s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
 		// The counts lease has ended. Re-pin the same generation and resolve
 		// references again before rebuilding the capture-day scope.
@@ -82,7 +82,7 @@ func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjecti
  SELECT substr(pl.day,1,7) month_key, a.asset_id, g.generation_id, f.rotation,
  CASE f.flag WHEN 'pick' THEN 0 WHEN 'reject' THEN 2 ELSE 1 END flag_rank,
  f.rating, CASE WHEN length(p.camera_make)>0 OR length(p.camera_model)>0 THEN 0 ELSE 1 END camera_rank,
- CASE WHEN g.output_width>=? OR g.output_height>=? THEN 0 ELSE 1 END edge_rank, pl.sort_key
+ CASE WHEN g.output_width>=? OR g.output_height>=? THEN 0 ELSE 1 END edge_rank, pl.day, pl.sort_key
  FROM ` + photoJoins(photoBrowseDisplayFrom+" CROSS JOIN "+readyPhotoCoverJoin, compiled.postgres) + `
  WHERE pl.day<>'' AND g.recipe_fingerprint=? AND ` + photoBrowseLiveDisplay + ` AND ` + photoVisibilityPredicate(false) + ` AND ` + match.sql + `
  ) scored
@@ -101,22 +101,10 @@ func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjecti
 			if len(cover.Period) != 7 {
 				return errors.New("invalid timeline month")
 			}
-			start := len(result.Items)
 			result.Items = append(result.Items, cover)
 			if rank == 1 {
 				cover.Period = cover.Period[:4]
 				result.Items = append(result.Items, cover)
-			}
-			// Charge each item plus its separator as we go, bounding memory.
-			for _, item := range result.Items[start:] {
-				encoded, err := json.Marshal(item)
-				if err != nil {
-					return err
-				}
-				budget -= len(encoded) + 1
-			}
-			if budget < 0 {
-				return ErrQuerySnapshotTooLarge
 			}
 			return nil
 		})
@@ -127,8 +115,6 @@ func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjecti
 	reason := "read_failed"
 	if ctx.Err() != nil {
 		reason = "time_budget_exceeded"
-	} else if errors.Is(err, ErrQuerySnapshotTooLarge) {
-		reason = "size_budget_exceeded"
 	}
 	return PhotoTimelineCovers{Reason: reason, Items: []PhotoTimelineCover{}}
 }
