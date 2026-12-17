@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
 const mocks = vi.hoisted(() => {
   const glMap = { on: vi.fn() };
   const layer = {
@@ -37,11 +37,6 @@ const map = { removeLayer: vi.fn() } as unknown as Parameters<typeof addBasemap>
 const add = (onerror = vi.fn(), signal = new AbortController().signal) =>
   addBasemap(map, "/api/daemon/web-map-pmtiles", "tab", undefined, onerror, signal);
 
-beforeEach(() => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
-    () => ({ getExtension: () => null }) as unknown as WebGL2RenderingContext,
-  );
-});
 afterEach(() => {
   vi.restoreAllMocks();
   vi.clearAllMocks();
@@ -90,13 +85,6 @@ it("gives each map its own tile scheme and serves a missing tile as empty", asyn
     new Uint8Array([1, 2]),
   );
   await expect(load({ url: "https://example.org/tile" }, controller)).rejects.toThrow("Invalid");
-});
-
-it("rejects a browser without WebGL before adding anything", async () => {
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
-  await expect(add()).rejects.toThrow("WebGL");
-  expect(mocks.addProtocol).not.toHaveBeenCalled();
-  expect(mocks.layer.addTo).not.toHaveBeenCalled();
 });
 
 it("stops before reading when its map is already gone", async () => {

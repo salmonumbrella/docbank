@@ -14,7 +14,7 @@ let serial = 0;
 
 /**
  * Draws the archive under the map's markers and returns a function that removes it. It throws
- * before anything is added when the archive or WebGL is unusable, so the caller keeps its
+ * when the archive or the GL renderer is unusable, so the caller keeps its
  * outline. The tile loader is registered under a scheme made for this one map and carries the
  * browser session only to the daemon's fixed archive path, never to a URL the archive names.
  */
@@ -30,9 +30,6 @@ export async function addBasemap(
   const archive = new PMTiles(sessionSource(archiveURL, session, onauthfailure));
   const header = await archive.getHeader();
   signal.throwIfAborted();
-  const probe = document.createElement("canvas").getContext("webgl2");
-  if (!probe) throw new Error("This browser cannot draw the basemap without WebGL.");
-  probe.getExtension("WEBGL_lose_context")?.loseContext();
   const scheme = `docbank-pmtiles-${++serial}`;
   const tile = /\/(\d+)\/(\d+)\/(\d+)$/;
   addProtocol(scheme, async ({ url }, controller) => {
