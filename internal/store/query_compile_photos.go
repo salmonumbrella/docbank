@@ -367,14 +367,12 @@ func (c queryCompiler) compilePhotoLocation(value string) (compiledQueryFragment
 		}
 		return c.compilePhotoTextMetadataPredicate(value, predicate, value)
 	}
-	// A name can occur at several levels or in many different countries.
-	var ids []string
-	for id, place := range places.places {
-		if place.matches(value) {
-			ids = append(ids, id)
-		}
+	// A retired or unknown ID is never reinterpreted as a place name.
+	if strings.HasPrefix(value, "city-") || strings.HasPrefix(value, "region-") || strings.HasPrefix(value, "country-") {
+		return c.compilePhotoTextMetadataPredicate(value, "1=0")
 	}
-	slices.Sort(ids)
+	// A name can occur at several levels or in many different countries.
+	ids := places.names[foldPlaceName(value)]
 	var predicates []string
 	var args []any
 	// An unindexed label arm would force a scan for every name. The

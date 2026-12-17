@@ -710,7 +710,7 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 	}
 	options.MaterializeFacet = func(ctx context.Context, dimension string) (SnapshotFacet, error) {
 		if facet, ok := results[dimension]; ok {
-			return facet, nil
+			return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, facet)
 		}
 		if searchOnce && options.SearchMatch == nil {
 			match, err := listPhotoSearchMatch(ctx, q, unpicked, compiled.photoHidden, generation, coverage, options.SearchRead)
@@ -736,7 +736,7 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 				for _, facet := range facets {
 					results[facet.Dimension] = facet
 				}
-				return results[dimension], nil
+				return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, results[dimension])
 			}
 		}
 		facets, err := materializeSharedPhotoFacets(ctx, q, compiled, generation, coverage, shared, options)
@@ -746,9 +746,45 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 		for _, facet := range facets {
 			results[facet.Dimension] = facet
 		}
-		return results[dimension], nil
+		return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, results[dimension])
 	}
 	return materializeSnapshotFacets(ctx, q, compiled, generation, coverage, dimensions, nil, options, used)
+}
+
+// Selected names and legacy labels can span several leaf buckets. Count them
+// with the same predicate as a page, without changing the cached leaf counts.
+func selectedPhotoLocationCounts(ctx context.Context, q metadataQuerier, compiled CompiledQuery, generation string, coverage CoverageSelection, facet SnapshotFacet) (SnapshotFacet, error) {
+	if facet.Dimension != compiledLocationField || !facet.Available || len(compiled.Query.Filters.Locations) == 0 {
+		return facet, nil
+	}
+	places, err := photoNaturalEarth()
+	if err != nil {
+		return SnapshotFacet{}, err
+	}
+	for i := range facet.Values {
+		row := &facet.Values[i]
+		if !row.Selected || places.places[row.Key] != nil {
+			continue
+		}
+		value := compiled.Query
+		value.Filters.Locations = []string{row.Key}
+		resolved, err := (queryCompiler{photoDisplayMetadata: true, photoMetadataSet: true, photoHidden: compiled.photoHidden}).compile(ctx, value, queryResolver{q: q, postgres: compiled.postgres})
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		scope, err := newPhotoBrowseScope(ctx, q, resolved, generation, coverage, compiled.photoHidden)
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		statement, args, err := scope.bind(`SELECT COUNT(*) FROM ` + photoJoins(photoBrowseDisplayFrom, compiled.postgres) + ` WHERE ` + scope.where())
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		if err := q.QueryRowContext(ctx, statement, args...).Scan(&row.Count); err != nil {
+			return SnapshotFacet{}, fmt.Errorf("count selected location: %w", err)
+		}
+	}
+	return facet, nil
 }
 
 // photoSearchMatchStatement describes the asset match shared across photo requests.

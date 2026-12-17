@@ -11,6 +11,10 @@ this file every time the data is re-vendored.
 - `ne_10m_admin_1_states_provinces`: Natural Earth 5.1.1
 - `ne_10m_populated_places`: Natural Earth 5.1.2
 
+The populated-place data is retained to reproduce the original English location
+labels used by existing saved filters. GeoNames supplies the separate city IDs
+and translated city names.
+
 ## Sources
 
 | File | Source URL | Source archive SHA256 |

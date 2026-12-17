@@ -17,6 +17,8 @@ import (
 	"github.com/paulmach/orb"
 	"github.com/paulmach/orb/geojson"
 	"github.com/paulmach/orb/planar"
+	"golang.org/x/text/cases"
+	"golang.org/x/text/unicode/norm"
 
 	"go.kenn.io/docbank/internal/query"
 )
@@ -40,6 +42,7 @@ type NaturalEarth struct {
 	cities      []cityFeature // retained for exact English labels in saved searches
 	settlements []placeName
 	places      map[string]*placeName
+	names       map[string][]string
 }
 
 type placeName struct {
@@ -86,6 +89,23 @@ func NewNaturalEarth() (*NaturalEarth, error) {
 	}
 	if err := g.loadSettlements(); err != nil {
 		return nil, fmt.Errorf("load GeoNames: %w", err)
+	}
+	g.names = make(map[string][]string)
+	for id, place := range g.places {
+		add := func(name string) {
+			if name != "" {
+				key := foldPlaceName(name)
+				g.names[key] = append(g.names[key], id)
+			}
+		}
+		add(place.source)
+		for name := range strings.SplitSeq(place.translations, "\t") {
+			add(name)
+		}
+	}
+	for key, ids := range g.names {
+		slices.Sort(ids)
+		g.names[key] = slices.Compact(ids)
 	}
 	return g, nil
 }
@@ -392,15 +412,15 @@ func (n *NaturalEarth) loadSettlements() error {
 		}
 		lat, err := strconv.ParseFloat(fields[1], 64)
 		if err != nil {
-			return err
+			return fmt.Errorf("parse city latitude: %w", err)
 		}
 		lon, err := strconv.ParseFloat(fields[2], 64)
 		if err != nil {
-			return err
+			return fmt.Errorf("parse city longitude: %w", err)
 		}
 		population, err := strconv.ParseUint(fields[3], 10, 64)
 		if err != nil {
-			return err
+			return fmt.Errorf("parse city population: %w", err)
 		}
 		n.settlements = append(n.settlements, placeName{
 			id: "city-" + fields[0], source: fields[4], translations: fields[5],
@@ -465,27 +485,23 @@ func (n *NaturalEarth) placeLabel(id string, language int) string {
 	if p == nil {
 		return id
 	}
-	label := p.localized(language)
+
+	var label strings.Builder
+	label.WriteString(p.localized(language))
 	if strings.HasPrefix(id, "city-") {
 		if _, region := n.boundaries(p.point); region != nil {
 			p = region.place
-			label += ", " + p.localized(language)
+			label.WriteString(", ")
+			label.WriteString(p.localized(language))
 		}
 	}
 	for p = p.parent; p != nil; p = p.parent {
-		label += ", " + p.localized(language)
+		label.WriteString(", ")
+		label.WriteString(p.localized(language))
 	}
-	return label
+	return label.String()
 }
 
-func (p *placeName) matches(value string) bool {
-	if strings.EqualFold(value, p.source) {
-		return true
-	}
-	for name := range strings.SplitSeq(p.translations, "\t") {
-		if strings.EqualFold(name, value) {
-			return true
-		}
-	}
-	return false
+func foldPlaceName(value string) string {
+	return norm.NFC.String(cases.Fold().String(norm.NFC.String(value)))
 }

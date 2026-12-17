@@ -229,7 +229,7 @@ exclude_patterns = ["*.swp"]
   slash. The daemon rejects dot segments and reserved API prefixes such as
   `/api`, `/health`, and `/docs`. The CLI keeps using its root API endpoints.
   See [proxy subpaths](usage/web.md#serve-docbank-under-a-path).
-- **`[web] place_language`.** Choose the language of **Location** in photo filters and restart the daemon.
+- **`[web] place_language`.** Choose the language of **Location** in photo filters for all API clients. Restart the daemon after changing it.
   The default is English. The supported codes are `en`, `ar`, `bn`, `de`, `el`, `es`, `fa`, `fr`, `he`, `hi`, `hu`, `id`, `it`, `ja`, `ko`, `nl`, `pl`, `pt`, `ru`, `sv`, `tr`, `uk`, `ur`, `vi`, `zh` and `zht` (Traditional Chinese).
   Missing translations fall back to English or the source name. A `location:` search accepts any of these languages.
 - **`[web] timeline_timezone`.** The zone document date searches use when a

@@ -2653,3 +2653,56 @@ func TestPhotoPlaceFacets(t *testing.T) {
 		}
 	}
 }
+
+func TestPhotoPlaceSelectedCounts(t *testing.T) {
+	checkPhotoPlaceSelectedCounts(t, newTestStore)
+}
+
+func checkPhotoPlaceSelectedCounts(t *testing.T, open func(*testing.T) *Store) {
+	t.Helper()
+	s := open(t)
+	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.9066", "2.4022"}, {"41.9028", "12.4964"}} {
+		name := fmt.Sprintf("selected-place-%d.jpg", i)
+		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
+		browsePhotoMetadata(t, s, node, name,
+			photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString(coords[0])),
+			photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString(coords[1])))
+	}
+	for _, tc := range []struct {
+		text  string
+		count int64
+	}{
+		{`location:Frankreich`, 2}, {`location:city-2988507`, 1}, {`location:city-999999999`, 0},
+	} {
+		page := browsePhotoPage(t, s, fmt.Sprintf(`{"syntax":"advanced","text":%q}`, tc.text))
+		require.Equal(t, tc.count, page.Total, tc.text)
+	}
+	for _, tc := range []struct {
+		place string
+		count int64
+	}{
+		{"France", 2}, {"Frankreich", 2}, {"Pari\u0301s", 1}, {"Paris, Paris, France", 1}, {"city-2988507", 1}, {"city-999999999", 0},
+	} {
+		t.Run(tc.place, func(t *testing.T) {
+			raw := fmt.Sprintf(`{"filters":{"locations":[%q]}}`, tc.place)
+			saved, err := s.CreateSavedQuery(t.Context(), "Saved "+tc.place, "", SavedQueryKindQuery, []byte(raw))
+			require.NoError(t, err)
+			req := PhotoBrowseRequest{Query: snapshotTestQuery(t, string(saved.Payload)), Facets: []string{"location"}}
+			page, err := s.ListPhotoAssets(t.Context(), req, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.count, page.Total)
+			require.Len(t, page.Facets, 1)
+			for _, v := range page.Facets[0].Values {
+				if v.Key == tc.place {
+					require.True(t, v.Selected)
+					require.Equal(t, tc.count, v.Count)
+					if !strings.HasPrefix(tc.place, "city-") {
+						require.Equal(t, tc.place, v.Label)
+					}
+					return
+				}
+			}
+			t.Fatalf("selected location %q missing", tc.place)
+		})
+	}
+}
