@@ -344,6 +344,53 @@ test("Hidden photos lock, unlock, unhide, expire, and discard previews", async (
   });
 });
 
+test("timeline cover cards browse years and months", async ({ page }) => {
+  await withPhotoFixture(
+    96,
+    "timeline-covers",
+    async (run) => {
+      const url = new URL(await run("web", "--no-browser"));
+      url.pathname = "/photos";
+      await page.goto(url.href);
+      const cards = page.locator(".timeline-cards");
+      const capture = async (name: string) => {
+        await expect(cards.locator("img").first()).toBeVisible();
+        await expect(cards.getByText("Loading cover…")).toHaveCount(0);
+        await expect(cards.getByText("Cover unavailable")).toHaveCount(0);
+        await cards
+          .locator("img")
+          .evaluateAll((images) =>
+            Promise.all(images.map((image) => (image as HTMLImageElement).decode())),
+          );
+        await page.evaluate(() => document.fonts.ready);
+        await page.screenshot({
+          path: path.join(output!, `photo-${name}.png`),
+          animations: "disabled",
+        });
+      };
+      await page.getByRole("radio", { name: "Years" }).click();
+      const year = cards.getByRole("button", { name: "2025, 8 photos" });
+      await expect(year).toBeVisible();
+      await capture("years");
+      await year.click();
+      await expect(cards.getByRole("heading", { name: "2025" })).toBeInViewport();
+      await capture("months");
+      await cards.getByRole("button", { name: "November 2025, 2 photos" }).click();
+      await expect(page.locator('[data-month="2025-11"]').first()).toBeInViewport();
+      await page.setViewportSize({ width: 400, height: 800 });
+      await page.getByRole("button", { name: "More photo actions" }).click();
+      await page.getByRole("menuitemradio", { name: "Years", exact: true }).click();
+      await expect(year).toBeVisible();
+      await expect(cards.getByRole("list", { name: "Years" })).toHaveJSProperty(
+        "scrollWidth",
+        await cards.getByRole("list", { name: "Years" }).evaluate((el) => el.clientWidth),
+      );
+    },
+    false,
+    ["--timeline", "--current-metadata"],
+  );
+});
+
 test("timeline keeps a six-digit year count inside its rail", async ({ page }) => {
   await withPhotoFixture(
     12,

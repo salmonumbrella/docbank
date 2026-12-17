@@ -140,6 +140,19 @@ To view your photos in the browser, run `docbank web` and choose **Photos** in t
 
 If a photo has no readable capture date, Docbank places it in the month its file was last modified, provided Docbank recorded that time; the viewer then shows **File modified** and leaves **Captured** blank. Photos with neither date appear under **Undated**. On the right, the date rail lists years and months, including dates beyond the loaded grid, with no day choices. Hover over a year or month to see its photo count. As you scroll, Docbank loads more photos and reveals older years. When undated photos exist, the rail ends with "N undated", where N is the undated count. Choose **Load more** to continue from the same position when more results remain.
 
+**Years and months.** With **Capture date** sorted newest first (**Captured** in an album), choose **Years** or **Months** above the grid. On screens 640 pixels wide or narrower, open **⋯** to choose a view. Each card counts the entire matching Library, search or album, including photos beyond the loaded page. Choose a year to see its months, then a month to open **All photos** there with the same filters. Choose **All photos** directly to return to the grid.
+
+Docbank picks a cover from the photos with a ready grid preview for that month or year. It compares the display files in this order and stops at the first difference.
+
+1. Picked photos come first, then unflagged photos, then rejected photos.
+2. A higher star rating wins.
+3. A recorded camera make or model wins over neither.
+4. A grid preview that reaches 512 pixels on either edge wins over a smaller preview.
+5. The newest local timeline placement wins.
+6. The first asset ID in ascending order breaks an exact tie.
+
+A rejected photo can be the cover when it has a ready preview and the other photos do not. **No cover yet** means no photo in that period has a ready grid preview. If Docbank cannot load covers, the counts remain usable. Choose **Retry** to reload them. Undated photos appear as a count below the cards. If none of the photos has a date, the view shows **No dated photos**.
+
 The title row displays the photo count, **Sort**, **Group**, **Density**, **Cull**, **Resume cull** when saved, **Add photos** in Library, the **⋯** menu, and the **ⓘ** button for the metadata panel. On screens 640px wide and narrower, the title row wraps as needed and **Group**, **Density**, **Cull**, and **Resume cull** move into **⋯**. The **⋯** menu holds **Trash rejected photos**, **Export**, and **Refresh previews**, plus **Rename album**, **Duplicate album**, and **Delete album** when you are inside an album. A floating **Loading photos…** pill appears while a page loads.
 
 Choose a year or month in the rail to jump there. Docbank skips newer photos while keeping your current search, filters, and album intact; choose **Show newer photos** to restore them. Choosing a year jumps to its newest month. If a collapsed stack holds that month's photos, the jump lands on the stack, and a month with no photos jumps to the next older month. Date navigation requires newest-first capture order: **Capture date** in Library and search, or **Captured** in an album. In other sorts, the rail still displays dates but disables clicking with a hint to change the sort. Scrolling the grid yourself or opening a photo stops automatic scrolling to the chosen date. If a page fails to load after photos have loaded, dates that are already loaded still jump. If the first page of a jump fails, the error and **Retry** appear in place of the previous photos; **Retry** or **Refresh previews** reloads the jump. The rail marks the first photo visible below the section heading in every sort order. A chosen year stays expanded so its months remain reachable even if the grid ends before that year reaches the top; scrolling the grid yourself returns the expanded year to the top photo's year.

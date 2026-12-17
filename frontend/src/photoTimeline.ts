@@ -1,3 +1,4 @@
+import type { PhotoTimelineCovers } from "./generated/docbank.js";
 import type { CaptureDayFacet } from "./snapshots.js";
 
 export type { CaptureDayFacet } from "./snapshots.js";
@@ -30,6 +31,13 @@ export function timelineYears(facet: CaptureDayFacet): TimelineYear[] {
     month.count += day.count;
   }
   return [...years.values()];
+}
+
+// Counts own the periods, including months that have no displayable preview.
+export function timelineCards(facet: CaptureDayFacet, covers: PhotoTimelineCovers) {
+  const byPeriod = new Map(covers.items.map((cover) => [cover.period, cover]));
+  const card = ({ key, count }: TimelineMonth) => ({ key, count, cover: byPeriod.get(key) });
+  return timelineYears(facet).map((year) => ({ ...card(year), months: year.months.map(card) }));
 }
 
 // timelineProblem says why counts could not be shown, from an unavailable facet's reason or a

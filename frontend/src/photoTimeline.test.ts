@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { timelineCards } from "./photoTimeline.js";
 import PhotoTimeline from "./PhotoTimeline.svelte";
 import { photoTimelineCounts } from "./photo-test-fixtures.js";
 
@@ -106,4 +107,25 @@ it("offers years, months, and the undated count with the current month or a prom
   ]);
   expect(options[0]!.hasAttribute("disabled")).toBe(true);
   expect(options.at(-1)!.hasAttribute("disabled")).toBe(true);
+});
+
+it("timeline cards join covers to full local counts without dropping uncovered periods", () => {
+  const cover = {
+    period: "2025-06",
+    asset_id: "june",
+    generation_id: "preview",
+    rotation: 90 as const,
+  };
+  const year = { ...cover, period: "2025" };
+  const cards = timelineCards(facet()!, { available: true, items: [cover, year] });
+  expect(cards.map(({ key, count }) => [key, count])).toEqual([
+    ["2025", 15],
+    ["2024", 7],
+  ]);
+  expect(cards[0]?.cover).toEqual(year);
+  expect(cards[0]?.months).toEqual([
+    { key: "2025-06", count: 12, cover },
+    { key: "2025-01", count: 3, cover: undefined },
+  ]);
+  expect(cards[1]?.cover).toBeUndefined();
 });

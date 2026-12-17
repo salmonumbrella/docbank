@@ -37,7 +37,7 @@ import {
   toggleIDSelection,
   type SelectionState,
 } from "./selection.js";
-import { fetchPhotoTimeline, type SnapshotPage } from "./snapshots.js";
+import { fetchPhotoTimeline, type PhotoTimelineCounts, type SnapshotPage } from "./snapshots.js";
 import {
   parseQuery,
   canonicalQuery,
@@ -323,6 +323,8 @@ export class Photos {
   personFilter = $state<{ id: string; name: string }>();
   // queryResets counts accepted resetQuery calls; the search box remounts on it.
   queryResets = $state(0);
+  view = $state<"photos" | "years" | "months">("photos");
+  covers = $state.raw<PhotoTimelineCounts["covers"]>();
   timeline = $state<CaptureDayFacet | undefined>();
   timelineLoading = $state(false);
   timelineError = $state("");
@@ -464,6 +466,20 @@ export class Photos {
     );
   }
 
+  get hasTimelineViews() {
+    return (
+      !this.hidden && this.projection !== "map" && !this.snapshotID && this.query.mode === "lexical"
+    );
+  }
+
+  setView(value: string) {
+    if (this.refusesChange() || !this.hasTimelineViews || !this.canJump) return;
+    if (value !== "years" && value !== "months" && value !== "photos") return;
+    const needsCovers = this.view === "photos" && value !== "photos" && !this.covers;
+    this.view = value;
+    if (needsCovers) void this.loadTimeline();
+  }
+
   get canJump() {
     return !this.refusesChange(false) && capturedNewest(this.query.sort);
   }
@@ -479,6 +495,7 @@ export class Photos {
       (latest, day) => (day.key.slice(0, 7) > latest ? day.key.slice(0, 7) : latest),
       "",
     );
+    this.view = "photos";
     this.from = month === newest ? "" : month;
     this.seek = month;
     return this.restart();
@@ -498,6 +515,7 @@ export class Photos {
     this.seek = "";
     if (rankedOrder({ ...this.query, sort }).sort !== sort) return;
     this.query = { ...this.query, sort };
+    if (!capturedNewest(sort)) this.view = "photos";
     this.from = "";
     this.clearSelection();
     return this.restart();
@@ -797,6 +815,8 @@ export class Photos {
     this.coverageIncomplete = false;
     this.reconcileFrozen();
     this.timeline = undefined;
+    this.covers = undefined;
+    if (!this.hasTimelineViews || !capturedNewest(next.sort)) this.view = "photos";
     this.timelineError = "";
     this.items = [];
     this.facets = [];
@@ -873,6 +893,8 @@ export class Photos {
         if (page.snapshot_id) {
           this.facets = [];
           this.timeline = undefined;
+          this.covers = undefined;
+          this.view = "photos";
           this.needsFacets = false;
         }
         this.fallbackReason = page.fallback_reason ?? "";
@@ -1057,7 +1079,12 @@ export class Photos {
 
   resume(preserve?: () => (() => Promise<void>) | undefined) {
     if (this.needsFacets && !this.facetsError) void this.retryFacets();
-    if (!this.timeline && !this.timelineLoading && !this.timelineError) void this.loadTimeline();
+    if (
+      (!this.timeline || (this.view !== "photos" && !this.covers)) &&
+      !this.timelineLoading &&
+      !this.timelineError
+    )
+      void this.loadTimeline();
     if (this.error) return;
     if (this.countStale && !this.replacement) void this.recount(preserve);
     if (this.replacement) return this.retry(preserve);
@@ -1088,6 +1115,9 @@ export class Photos {
       !this.projection &&
       photoStacksChanged(this.items as PhotoBrowseRow[], receipt, this.authored, this.cullEditor);
     this.items = patchPhotoRows(this.items, receipt);
+    // Flags, ratings and rotation can change covers without changing counts.
+    if (this.view === "photos") this.covers = undefined;
+    else if (!this.reloadsAfter(rotations)) void this.loadTimeline();
     if (
       !this.snapshotID &&
       !this.dependsOnAuthored &&
@@ -1163,15 +1193,20 @@ export class Photos {
     this.timelineLoading = true;
     try {
       // A failed refresh keeps the last counts and says why beside them.
+      const requestCovers = this.view !== "photos";
       const page = await fetchPhotoTimeline(
         this.session,
         { ...this.query, mode: "lexical" },
         controller.signal,
+        requestCovers,
       );
       if (controller.signal.aborted || this.snapshotID) return;
       const facet = page.facets[0];
       if (facet?.available) {
         this.timeline = facet;
+        this.covers =
+          page.covers ??
+          (requestCovers ? { available: false, reason: "read_failed", items: [] } : undefined);
         this.timelineError = "";
       } else this.timelineError = timelineProblem(facet?.reason);
     } catch (cause) {
@@ -1476,7 +1511,11 @@ export class Photos {
       this.truncated = staged.truncated;
       this.coverageIncomplete = staged.coverageIncomplete;
       if (!live || this.countsHidden) this.facets = [];
-      if (staged.snapshotID) this.timeline = undefined;
+      if (staged.snapshotID) {
+        this.timeline = undefined;
+        this.covers = undefined;
+        this.view = "photos";
+      }
       this.facetsError = "";
       this.cursor = cursor;
       this.started = true;

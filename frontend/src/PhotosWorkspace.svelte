@@ -29,6 +29,7 @@
     Modal,
     TextInput,
     SelectDropdown,
+    SegmentedControl,
     Chip,
     Spinner,
     Notice,
@@ -52,6 +53,7 @@
   import type { PhotoPreviewCache } from "./photoPreviewCache.js";
   import { isAppShortcutSuppressed } from "./shortcuts.js";
   import PhotoSmartSet from "./PhotoSmartSet.svelte";
+  import PhotoTimelineCards from "./PhotoTimelineCards.svelte";
   import PhotoGrid from "./PhotoGrid.svelte";
   import PhotoInspector from "./PhotoInspector.svelte";
   import type {
@@ -919,6 +921,16 @@
     ),
   );
   const groups = $derived(grouped.groups);
+  const timelineViews = $derived(!mapMode && photos.hasTimelineViews);
+  const cards = $derived(timelineViews && photos.view !== "photos");
+  const viewHint = $derived(
+    capturedNewest(photos.query.sort) ? "" : "Sort by Capture date, newest first.",
+  );
+  const viewOptions = $derived([
+    { value: "years", label: "Years", title: viewHint },
+    { value: "months", label: "Months", title: viewHint },
+    { value: "photos", label: "All photos", title: viewHint },
+  ]);
   const searchable = $derived(searchablePhotoView(albumID, mapMode));
   const activeFilters = $derived(activeFilterCount(photos.query.filters, datedPhotoFacets));
   const filtered = $derived(
@@ -1288,6 +1300,15 @@
               <span title={photoCount}>
                 <span class="photo-count-value">{photoCount}</span>
               </span>
+              {#if timelineViews && !narrow.current}
+                <SegmentedControl
+                  ariaLabel={viewHint ? `Photo view. ${viewHint}` : "Photo view"}
+                  value={photos.view}
+                  options={viewOptions}
+                  disabled={!photos.canJump}
+                  onchange={(value) => photos.setView(value)}
+                />
+              {/if}
               {#if albumID}<SelectDropdown
                   title="Sort photos"
                   value={photos.query.sort?.field ?? "added_time"}
@@ -1309,7 +1330,7 @@
                       direction: "desc",
                     })}
                 />{/if}
-              {#if !narrow.current && (!albumID || photos.query.sort?.field === "capture_time")}<SelectDropdown
+              {#if !cards && !narrow.current && (!albumID || photos.query.sort?.field === "capture_time")}<SelectDropdown
                   title="Group photos"
                   disabled={photos.query.sort?.field !== "capture_time"}
                   value={photos.grouping}
@@ -1317,7 +1338,7 @@
                   onchange={(value) =>
                     relayout(() => (photos.grouping = value as "months" | "sessions"))}
                 />{/if}
-              {#if !narrow.current}<SelectDropdown
+              {#if !cards && !narrow.current}<SelectDropdown
                   title="Grid density"
                   value={photos.density}
                   options={densityOptions}
@@ -1372,26 +1393,47 @@
                           onselect={() => void startCull(true)}>Resume cull</MenuItem
                         >{/if}
                     {/if}
-                    {#if !albumID || photos.query.sort?.field === "capture_time"}<MenuRadioGroup
-                        ariaLabel="Group photos"
-                        value={photos.grouping}
-                        onchange={(value) =>
-                          relayout(() => (photos.grouping = value as "months" | "sessions"))}
-                        >{#each groupingOptions as option (option.value)}<MenuRadioItem
+                    {#if timelineViews}
+                      <MenuRadioGroup
+                        ariaLabel={viewHint ? `Photo view. ${viewHint}` : "Photo view"}
+                        value={photos.view}
+                        onchange={(value) => photos.setView(value)}
+                      >
+                        {#each viewOptions as option (option.value)}
+                          <MenuRadioItem
                             value={option.value}
-                            disabled={photos.query.sort?.field !== "capture_time"}
-                            >{option.label}</MenuRadioItem
+                            disabled={!photos.canJump}
+                            closeOnSelect>{option.label}</MenuRadioItem
+                          >
+                        {/each}
+                      </MenuRadioGroup>
+                      {#if viewHint}<p class="photo-view-hint">{viewHint}</p>{/if}
+                      <MenuSeparator />
+                    {/if}
+                    {#if !cards}
+                      {#if !albumID || photos.query.sort?.field === "capture_time"}<MenuRadioGroup
+                          ariaLabel="Group photos"
+                          value={photos.grouping}
+                          onchange={(value) =>
+                            relayout(() => (photos.grouping = value as "months" | "sessions"))}
+                          >{#each groupingOptions as option (option.value)}<MenuRadioItem
+                              value={option.value}
+                              disabled={photos.query.sort?.field !== "capture_time"}
+                              >{timelineViews && option.value === "months"
+                                ? "Group by month"
+                                : option.label}</MenuRadioItem
+                            >{/each}</MenuRadioGroup
+                        >{/if}
+                      <MenuRadioGroup
+                        ariaLabel="Grid density"
+                        value={photos.density}
+                        onchange={(value) => relayout(() => photos.setDensity(value as Density))}
+                        >{#each densityOptions as option (option.value)}<MenuRadioItem
+                            value={option.value}>{option.label}</MenuRadioItem
                           >{/each}</MenuRadioGroup
-                      >{/if}
-                    <MenuRadioGroup
-                      ariaLabel="Grid density"
-                      value={photos.density}
-                      onchange={(value) => relayout(() => photos.setDensity(value as Density))}
-                      >{#each densityOptions as option (option.value)}<MenuRadioItem
-                          value={option.value}>{option.label}</MenuRadioItem
-                        >{/each}</MenuRadioGroup
-                    >
-                    <MenuSeparator />
+                      >
+                      <MenuSeparator />
+                    {/if}
                   {/if}
                   {#if !mapMode}
                     <MenuItem
@@ -1519,6 +1561,8 @@
                   ><Button onclick={() => onnavigate("/photos/albums")}>Back to albums</Button
                   ></EmptyState
                 >
+              {:else if cards}
+                <PhotoTimelineCards {photos} {cache} />
               {:else}
                 {#if shown.length || !mapMode}
                   {#key photos.query}
@@ -1631,11 +1675,11 @@
                 {/if}
               {/if}
               <div role="status">
-                {#if !mapMode && photos.blocking}<div class="photo-pill kit-popover-card">
+                {#if !cards && !mapMode && photos.blocking}<div class="photo-pill kit-popover-card">
                     <Spinner size={14} />Loading photos…
                   </div>{/if}
               </div>
-              {#if !mapMode && photos.cursor && !photos.error}<div class="photo-loading">
+              {#if !cards && !mapMode && photos.cursor && !photos.error}<div class="photo-loading">
                   {#if !photos.blocking}<Button
                       size="sm"
                       onclick={() => void photos.loadMore(preserve)}>Load more</Button
@@ -2166,6 +2210,11 @@
   }
   .photo-bar {
     border-bottom: 1px solid var(--border-default);
+  }
+  .photo-view-hint {
+    margin: var(--space-2) var(--space-3);
+    color: var(--text-muted);
+    font-size: var(--font-size-xs);
   }
   /* The shared mobile rule hides toolbar counts; here the count stays visible. */
   .photo-bar .toolbar-actions > span {

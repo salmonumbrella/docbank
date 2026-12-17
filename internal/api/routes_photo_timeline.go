@@ -41,6 +41,9 @@ func registerPhotoTimelineRoute(api huma.API, service *store.QuerySnapshotServic
 		if err != nil {
 			return nil, NewError(http.StatusInternalServerError, "internal", "could not encode photo timeline")
 		}
+		if in.Body.Covers && timeline.Facets[0].Available {
+			timeline.Covers = new(service.PhotoTimelineCovers(ctx, projection))
+		}
 		return &struct{ Body PhotoTimeline }{Body: timeline}, nil
 	})
 }
