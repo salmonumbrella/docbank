@@ -2033,8 +2033,11 @@ restarting. The path stays on the server.
 MapLibre GL draws the vector tiles locally without downloading fonts or
 styles. The built-in style expects the Protomaps basemap layers `earth`,
 `water`, `landuse`, `roads`, `buildings` and `boundaries`, so use a Protomaps
-archive. An archive with another vector schema, such as OpenMapTiles, can
-leave only the outline, with little or no detail. Local detail omits place
+archive. When an archive declares its vector layers and none is one of those,
+such as an OpenMapTiles archive, the map shows the outline and the notice
+"Map basemap couldn't load. Check pmtiles_path in config.toml, then restart
+Docbank." An archive that doesn't declare its layers is drawn, and can leave
+only the outline if its schema differs. Local detail omits place
 labels and needs WebGL. Map data ©
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 Set `attribution` for any additional credit. If WebGL is unavailable or

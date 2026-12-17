@@ -12,6 +12,35 @@ import { sessionSource } from "./photoMap.js";
 
 let serial = 0;
 
+// Layers the built-in style draws that other schemas, such as OpenMapTiles, don't share. An
+// archive that declares layers but none of these would render as a bare outline.
+const protomapsLayers = new Set(["earth", "roads", "buildings", "boundaries"]);
+
+/**
+ * False only when the archive declares its vector layers and none is a Protomaps one. Missing or
+ * unreadable metadata passes, since the layers are then unknown. Only the declared layer ids are
+ * read; nothing else the archive supplies is used. A rejected session still reaches the caller.
+ */
+async function declaresProtomapsLayers(archive: PMTiles): Promise<boolean> {
+  let metadata: unknown;
+  try {
+    metadata = await archive.getMetadata();
+  } catch (cause) {
+    if (
+      cause instanceof APIError ||
+      (cause instanceof DOMException && cause.name === "AbortError")
+    ) {
+      throw cause;
+    }
+    return true;
+  }
+  const declared = (metadata as { vector_layers?: unknown } | null)?.vector_layers;
+  if (!Array.isArray(declared) || declared.length === 0) return true;
+  return declared.some((entry) =>
+    protomapsLayers.has((entry as { id?: unknown } | null)?.id as string),
+  );
+}
+
 /**
  * Draws the archive under the map's markers and returns a function that removes it. It throws
  * when the archive or the GL renderer is unusable, so the caller keeps its
@@ -29,6 +58,10 @@ export async function addBasemap(
   signal.throwIfAborted();
   const archive = new PMTiles(sessionSource(archiveURL, session, onauthfailure));
   const header = await archive.getHeader();
+  signal.throwIfAborted();
+  if (!(await declaresProtomapsLayers(archive))) {
+    throw new Error("The basemap archive doesn't use the Protomaps schema.");
+  }
   signal.throwIfAborted();
   const scheme = `docbank-pmtiles-${++serial}`;
   const tile = /\/(\d+)\/(\d+)\/(\d+)$/;

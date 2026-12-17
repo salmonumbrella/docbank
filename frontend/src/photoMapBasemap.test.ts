@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => {
     setWorkerUrl: vi.fn(),
     maplibreGL: vi.fn(() => layer),
     header: { minZoom: 0, maxZoom: 0 },
+    getMetadata: vi.fn(() => Promise.resolve({})),
     getZxy: vi.fn(),
   };
 });
@@ -27,6 +28,7 @@ vi.mock("@maplibre/maplibre-gl-leaflet", () => ({ maplibreGL: mocks.maplibreGL }
 vi.mock("pmtiles", () => ({
   PMTiles: class {
     getHeader = () => Promise.resolve(mocks.header);
+    getMetadata = mocks.getMetadata;
     getZxy = mocks.getZxy;
   },
 }));
@@ -85,6 +87,38 @@ it("gives each map its own tile scheme and serves a missing tile as empty", asyn
     new Uint8Array([1, 2]),
   );
   await expect(load({ url: "https://example.org/tile" }, controller)).rejects.toThrow("Invalid");
+});
+
+it("rejects an archive that declares layers but none of the Protomaps ones", async () => {
+  mocks.getMetadata.mockResolvedValueOnce({
+    vector_layers: [{ id: "transportation" }, { id: "poi" }, { id: "other" }],
+  });
+  await expect(add()).rejects.toThrow("Protomaps");
+  expect(mocks.addProtocol).not.toHaveBeenCalled();
+  expect(mocks.maplibreGL).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["a Protomaps archive declaring only earth", { vector_layers: [{ id: "earth" }] }],
+  ["an archive without declared layers", { name: "region" }],
+  ["an archive with malformed layer metadata", { vector_layers: "earth" }],
+  ["an archive with no metadata object", null],
+])("still draws %s", async (_, metadata) => {
+  mocks.getMetadata.mockResolvedValueOnce(metadata);
+  await add();
+  expect(mocks.addProtocol).toHaveBeenCalledOnce();
+});
+
+it("still draws an archive whose metadata cannot be read", async () => {
+  mocks.getMetadata.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
+  await add();
+  expect(mocks.addProtocol).toHaveBeenCalledOnce();
+});
+
+it("reports a rejected session while reading the metadata", async () => {
+  const denied = new APIError("denied", 401, "unauthorized");
+  mocks.getMetadata.mockRejectedValueOnce(denied);
+  await expect(add()).rejects.toBe(denied);
 });
 
 it("stops before reading when its map is already gone", async () => {
