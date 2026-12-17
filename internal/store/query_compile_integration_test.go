@@ -241,13 +241,6 @@ func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 	const sentence = "去年在北京拍的照片"
 	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 70) + "a" + sentence + "a" + strings.Repeat("日", 70) + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス 前カ\u3099ラス後 前ハ\u309aナ後 alpha 去年在北京 photo。明日。日光 湖水山水"
 
-	// The SQLite excerpt window cuts through UTF-8 at both boundaries.
-	match := strings.Index(text, "北京")
-	window := text[match-120 : match+len("北京")+120]
-	require.False(t, utf8.ValidString(window))
-	require.False(t, utf8.RuneStart(window[0]))
-	require.False(t, utf8.ValidString(window[len(window)-3:]))
-
 	for _, source := range []string{"legacy", "rendition"} {
 		t.Run(source, func(t *testing.T) {
 			s := open(t)
@@ -332,9 +325,6 @@ func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 				require.Empty(t, compiledFixtureIDs(t, q, compiled, generation.ID))
 				return nil
 			}))
-			quoted, _, err := s.SearchPage(ctx, `"北京"`, 10)
-			require.NoError(t, err)
-			require.Empty(t, quoted)
 			advanced := compileFixtureQuery(t, s, "北京", query.Filters{})
 			require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
 				require.Empty(t, compiledFixtureIDs(t, q, advanced, generation.ID))

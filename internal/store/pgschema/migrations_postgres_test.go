@@ -230,10 +230,10 @@ func TestUnspacedPairsBackfill(t *testing.T) {
 	require.NoError(t, err)
 	_, err = setup(ctx, db, cfg, migrations[:10], true)
 	require.NoError(t, err)
-	_, err = db.ExecContext(ctx, `INSERT INTO documents.extracted_text
+	_, err = db.ExecContext(ctx, `INSERT INTO documents.blobs(hash,size,created_at) VALUES ('synthetic',12,'2026-01-01T00:00:00.000000000Z');
+		INSERT INTO documents.extracted_text
 		(blob_hash,extractor,extractor_version,status,text,search_text,extracted_at)
 		VALUES ('synthetic','plain-text',1,'ok','去年在北京 前ガラス後 前パナ後','去年在北京 前ガラス後 前パナ後','2026-01-01T00:00:00.000000000Z');
-		INSERT INTO documents.blobs(hash,size,created_at) VALUES ('synthetic',12,'2026-01-01T00:00:00.000000000Z');
 		INSERT INTO documents.rendition_builds
 			SELECT 'build',vault_uid,'synthetic','request','lexical','policy','{}','auth','operation','{}',
 				'evidence','rendition','markdown','complete',0,0,'[]','2026-01-01T00:00:00.000000000Z',0,0,1

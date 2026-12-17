@@ -156,7 +156,7 @@ func checkLexicalExcerptsSnapshotPostgres(t *testing.T) {
 	require.Contains(t, after[0].Excerpt, "replacement evidence")
 }
 
-func checkUnspacedPairsPostgres(t *testing.T) {
+func checkUnspacedPairsParityPostgres(t *testing.T) {
 	t.Helper()
 	s := newPostgresQueryStore(t)
 	ctx := t.Context()
@@ -178,6 +178,12 @@ func checkUnspacedPairsPostgres(t *testing.T) {
 		slices.Sort(actual)
 		require.Equal(t, want, actual, "range beginning U+%04X", base)
 	}
+}
+
+func checkUnspacedPairsOversizePostgres(t *testing.T) {
+	t.Helper()
+	s := newPostgresQueryStore(t)
+	ctx := t.Context()
 
 	// Distinct tokens overflow the native tsvector. An independent pair
 	// projection still finds an exact term at the end of the row.

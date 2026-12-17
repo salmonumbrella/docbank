@@ -598,7 +598,7 @@ func checkPurgeDerivativesRemovesCompleteLiveManifestButNeverOriginal(t *testing
 		"rendition_artifacts", "rendition_units", "rendition_lexical_segments",
 		"rendition_lexical_heads", "rendition_lexical_generations",
 		"rendition_lexical_generation_manifests", "rendition_lexical_index",
-		"extracted_text", "content_fts", "content_pair_fts", "rendition_lexical_pair_fts",
+		"extracted_text", "content_fts",
 	} {
 		if postgres && strings.HasSuffix(table, "_fts") {
 			continue

@@ -3778,17 +3778,16 @@ func TestSearchPageLeadingContentMatchesGrouped(t *testing.T) {
 func TestSplitUnspaced(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		raw, ordinary string
-		words         []string
+		terms, groups, ordinary []string
+		words                   []string
 	}{
-		{"北京 photo", "photo", []string{"北京"}},
-		{"京都 서울 คำ カー", "", []string{"京都", "서울", "คำ", "カー"}},
-		{`北 北京2024 "北京" 北京。京拍`, `北 北京2024 "北京" 北京。京拍`, nil},
+		{[]string{"photo", "北京", "alpha"}, []string{"(photo OR photos)", "北京*", "alpha*"}, []string{"(photo OR photos)", "alpha*"}, []string{"北京"}},
+		{[]string{"京都", "서울", "คำ", "カー"}, []string{"京都*", "서울*", "คำ*", "カー*"}, nil, []string{"京都", "서울", "คำ", "カー"}},
+		{[]string{"北", "北京2024", `"北京"`, "北京。京拍"}, []string{"北*", "北京2024*", `"北京"`, "北京。京拍*"}, []string{"北*", "北京2024*", `"北京"`, "北京。京拍*"}, nil},
 	} {
-		fields := strings.Fields(tc.raw)
-		words, ordinary := splitUnspaced(fields, fields)
+		words, ordinary := splitUnspaced(tc.terms, tc.groups)
 		require.Equal(t, tc.words, words)
-		require.Equal(t, tc.ordinary, strings.Join(ordinary, " "))
+		require.Equal(t, tc.ordinary, ordinary)
 	}
 }
 
