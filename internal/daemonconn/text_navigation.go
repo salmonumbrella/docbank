@@ -149,6 +149,7 @@ func (c *Connection) LocateTextQuote(ctx context.Context, r document.TextQuoteRe
 	defer func() { _ = response.Body.Close() }()
 	var transport struct {
 		document.TextQuoteResult
+
 		Schema string `json:"$schema,omitzero"`
 	}
 	if err := decodeCitationResponse(response, &transport, 1<<20); err != nil {

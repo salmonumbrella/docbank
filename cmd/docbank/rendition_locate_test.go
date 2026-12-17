@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/api"
@@ -99,15 +100,15 @@ func TestRenditionLocateVerifiedEmpty(t *testing.T) {
 	server := windowTestServer(t, func(w http.ResponseWriter, r *http.Request) bool {
 		switch r.Method + " " + r.URL.Path {
 		case "GET /api/v1/processing/profiles":
-			require.NoError(t, json.MarshalWrite(w, []api.ProcessingProfileSummary{{Name: "archive", Fingerprint: profile}}))
+			assert.NoError(t, json.MarshalWrite(w, []api.ProcessingProfileSummary{{Name: "archive", Fingerprint: profile}}))
 		case "POST /api/v1/documents/resolve":
-			require.NoError(t, json.MarshalWrite(w, api.DocumentSummaryResolveResponse{Items: []api.DocumentSummary{{NodeID: 42, ContentVersionID: processingTestVersionID, Name: "notes.pdf", Path: "/notes.pdf", ModifiedAt: "2026-10-04T12:00:00Z", ActiveRenditions: []api.DocumentRenditionIdentity{{ProfileFingerprint: profile, AttachmentID: attachment, BuildID: build}}}}}))
+			assert.NoError(t, json.MarshalWrite(w, api.DocumentSummaryResolveResponse{Items: []api.DocumentSummary{{NodeID: 42, ContentVersionID: processingTestVersionID, Name: "notes.pdf", Path: "/notes.pdf", ModifiedAt: "2026-10-04T12:00:00Z", ActiveRenditions: []api.DocumentRenditionIdentity{{ProfileFingerprint: profile, AttachmentID: attachment, BuildID: build}}}}}))
 		case "POST /api/v1/renditions/text":
-			require.NoError(t, json.MarshalWrite(w, map[string]any{"state": "verified_empty"}))
+			assert.NoError(t, json.MarshalWrite(w, map[string]any{"state": "verified_empty"}))
 		case "POST /api/v1/renditions/windows":
-			require.NoError(t, json.MarshalWrite(w, api.RenditionTextWindow{VaultID: inspectionTestVaultID, NodeID: 42, ContentVersionID: processingTestVersionID, AttachmentID: attachment, BuildID: build, ProfileFingerprint: profile, Checksum: sha256Hex("artifact"), MediaType: "text/markdown", Text: "-", ActualEnd: 1, NextOffset: 1, ResponseBytes: 1}))
+			assert.NoError(t, json.MarshalWrite(w, api.RenditionTextWindow{VaultID: inspectionTestVaultID, NodeID: 42, ContentVersionID: processingTestVersionID, AttachmentID: attachment, BuildID: build, ProfileFingerprint: profile, Checksum: sha256Hex("artifact"), MediaType: "text/markdown", Text: "-", ActualEnd: 1, NextOffset: 1, ResponseBytes: 1}))
 		case "POST /api/v1/text-citations/locate":
-			require.NoError(t, json.MarshalWrite(w, document.TextQuoteResult{Status: document.TextQuoteNotFound, Match: document.TextQuoteExact, Matches: []document.TextQuoteMatch{}}))
+			assert.NoError(t, json.MarshalWrite(w, document.TextQuoteResult{Status: document.TextQuoteNotFound, Match: document.TextQuoteExact, Matches: []document.TextQuoteMatch{}}))
 		default:
 			return false
 		}

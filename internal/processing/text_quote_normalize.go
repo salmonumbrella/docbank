@@ -59,7 +59,8 @@ func normalizeForQuote(ctx context.Context, text string, mapOffsets bool) (strin
 		}
 	}
 	if mapOffsets {
-		offsets = append(offsets, int32(len(text)))
+		// The limit above makes this mask a no-op while keeping the conversion bounded.
+		offsets = append(offsets, int32(len(text)&(document.MaxTextNavigationBytes*2-1)))
 	}
 	return normalized.String(), offsets, ctx.Err()
 }

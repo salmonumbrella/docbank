@@ -222,7 +222,6 @@ func TestLocateTextQuoteHTTP(t *testing.T) {
 	resp, body = do(t, absent, http.MethodPost, locatePath, nil, request)
 	require.Equal(t, 503, resp.StatusCode, body)
 	require.Contains(t, body, "processing_unavailable")
-
 }
 
 func TestLocateTextQuoteHTTPShape(t *testing.T) {

@@ -227,7 +227,7 @@ func selectWindowProfile(ctx context.Context, c *daemonconn.Connection, node api
 			}
 		} else if receipt == nil {
 			return selected, errors.New("daemon returned an invalid rendition text receipt")
-		} else if receipt.State != apiclient.Ready && !(includeEmpty && receipt.State == apiclient.VerifiedEmpty) {
+		} else if receipt.State != apiclient.Ready && (!includeEmpty || receipt.State != apiclient.VerifiedEmpty) {
 			continue
 		}
 		name := windowProfileName(profiles, fingerprint)
