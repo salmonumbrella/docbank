@@ -1393,7 +1393,8 @@ To embed the parts of a sentence that fall outside a passage, set
 in `[embedding_profiles.<name>.chunk]` for a text `rendition_chunk` binding.
 Set `max_tokens` to at least 16. Review the changed processing plan, grant
 consent and rebuild to use the new inputs. Existing vectors stay unchanged.
-The built-in Nomic profile keeps `chunk/v1` with 128 tokens of overlap.
+This formatter does not include heading context. The built-in Nomic profile
+keeps `chunk/v1` with 128 tokens of overlap.
 See [how sentence context fits](document-understanding.md#prepare-text-for-semantic-retrieval).
 
 #### Text-service configuration

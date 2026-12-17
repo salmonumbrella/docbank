@@ -1059,6 +1059,24 @@ func TestSentenceContextBoundaries(t *testing.T) {
 	}
 }
 
+func TestSentenceContextTableLines(t *testing.T) {
+	policy := testInputPolicy(t, 16, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	useTokenizer(&policy, runeTokenizer("synthetic-runes", true))
+	text := "| name | value |\n| alpha | 123 |"
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{
+		text:    text,
+		regions: []SourceEvidenceRegionV1{{ProviderID: "table", Kind: EvidenceRegionTable, Order: 0, TextRange: EvidenceTextRangeV1{Start: 0, End: len(text)}}},
+		tables: []SourceEvidenceTableV1{{ProviderID: "t1", RegionProviderID: "table", Order: 0, Rows: 1, Columns: 1,
+			Cells: []SourceEvidenceTableCellV1{{Order: 0, Row: 0, Column: 0, RowSpan: 1, ColumnSpan: 1, TextRange: EvidenceTextRangeV1{Start: 0, End: len(text)}}}}},
+	}})
+	generation := build(t, evidence, policy)
+	require.Greater(t, len(generation.Inputs), 1)
+	assert.Equal(t, " ", generation.Inputs[0].ContextAfter)
+	assert.Equal(t, "e", generation.Inputs[1].ContextBefore)
+	assertGenerationSpans(t, evidence, generation)
+}
+
 func TestSentenceContextFitsNomicPrefix(t *testing.T) {
 	policy := testInputPolicy(t, 1024, 0)
 	policy.Chunk.Formatter = SentenceContextFormatter
@@ -1118,6 +1136,7 @@ func TestSentenceContextRespectsByteLimitsAndTruncation(t *testing.T) {
 	assert.Equal(t, "document: cdef", generation.Inputs[1].Rendered)
 
 	policy.MaxInputBytes = 11
+	policy.MaxInputTokens = 6 // The unreserved budget can hold one truncated rune.
 	policy.Chunk.TruncationPolicy = TruncationPolicyTruncateIndivisible
 	generation = build(t, evidence, policy)
 	require.Equal(t, []string{"a", "c", "e"}, contents(generation))

@@ -4,12 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/rivo/uniseg"
+	"go.kenn.io/docbank/internal/sentenceboundary"
 )
 
 const (
@@ -377,6 +377,7 @@ func (fitter *inputFitter) fit(start, end int, limits chunkLimits, ordinal int) 
 		return fittedInput{}, err
 	}
 	if byteEnd == 0 {
+		// Truncation uses the full provider budget: it cannot carry context.
 		limits.renderedTokens = fitter.policy.MaxInputTokens
 		return fitter.truncateOrReject(start, limits, ordinal)
 	}
@@ -802,11 +803,6 @@ func countRenderedTokens(tokenizer Tokenizer, rendered string, limit int) (int, 
 	return len(tokens), nil
 }
 
-// Match the paragraph boundaries used by MCP grounding. Hard wraps become
-// spaces only for segmentation, preserving byte offsets into the original.
-var sentenceParagraphBreak = regexp.MustCompile("(?m)\\n[ \\t\\r]*\\n|^[ \\t]*(?:`{3,}|~{3,})[ \\t\\r]*(?:\\n|$)")
-var sentenceHardWrap = strings.NewReplacer("\n", " ", "\r", " ")
-
 // Non-overlapping passages visit cuts in order, so even a unit with many
 // short sentences only needs the current paragraph and sentence.
 type sentenceCursor struct {
@@ -826,11 +822,11 @@ func (cursor *sentenceCursor) sentenceBounds(pos int) (int, int) {
 			cursor.offset, cursor.state = cursor.next, -1
 			end := len(cursor.text)
 			cursor.next = end
-			if boundary := sentenceParagraphBreak.FindStringIndex(cursor.text[cursor.offset:]); boundary != nil {
+			if boundary := sentenceboundary.NextBreak(cursor.text[cursor.offset:]); boundary != nil {
 				end = cursor.offset + boundary[0]
 				cursor.next = cursor.offset + boundary[1]
 			}
-			cursor.paragraph = sentenceHardWrap.Replace(cursor.text[cursor.offset:end])
+			cursor.paragraph = sentenceboundary.Normalize(cursor.text[cursor.offset:end])
 			continue
 		}
 		var sentence string

@@ -323,7 +323,8 @@ func (chunk EmbeddingChunkPolicyV1) generationVersion() int {
 func validateEmbeddingInputGeneration(generation EmbeddingInputGeneration) error {
 	validatePolicy := validateChunkPolicy
 	if generation.Version == EmbeddingInputGenerationVersion {
-		// Version one treated all formatter names as opaque identities.
+		// Version one treated all formatter names as opaque identities, including
+		// names later assigned to other generations. Preserve their decoding.
 		validatePolicy = validateBaseChunkPolicy
 	} else if generation.Version != generation.Chunk.generationVersion() {
 		return errors.New("unsupported embedding input generation version or formatter")

@@ -77,7 +77,7 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 		_, fingerprints, err := document.CanonicalProfile(resolved.Document)
 		require.NoError(t, err)
 		binding := resolved.Document.Embeddings[0]
-		policy, err := document.NewInputPolicy(binding, evalRuneTokenizer{}, fingerprints.EvidenceLexical, nil)
+		policy, err := document.NewInputPolicy(binding, document.UnicodeRuneTokenizer{}, fingerprints.EvidenceLexical, nil)
 		require.NoError(t, err)
 		runner.contract = policy.ModelInput
 		systems = append(systems, embeddingeval.System{ID: formatter, RecipeFingerprint: fingerprints.EmbeddingInput[binding.Name]})
@@ -188,25 +188,4 @@ func (r *chunkRunner) Search(ctx context.Context, system embeddingeval.System, _
 		result.Usage.ProviderCalls = 1
 	}
 	return result, nil
-}
-
-// The daemon's unicode-runes tokenizer lives in package main.
-type evalRuneTokenizer struct{}
-
-func (evalRuneTokenizer) Identity() document.TokenizerIdentity {
-	return document.TokenizerIdentity{Name: "unicode-runes", Revision: "v1"}
-}
-
-func (evalRuneTokenizer) PrefixTokenCountsMonotonic() bool { return true }
-
-func (evalRuneTokenizer) Tokenize(text string, limit int) ([]document.TokenBoundary, error) {
-	n := utf8.RuneCountInString(text)
-	if n > limit {
-		return nil, document.ErrTokenizerLimit
-	}
-	tokens := make([]document.TokenBoundary, n)
-	for i := range tokens {
-		tokens[i] = document.TokenBoundary{Start: i, End: i + 1}
-	}
-	return tokens, nil
 }

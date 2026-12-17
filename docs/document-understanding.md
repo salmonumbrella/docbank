@@ -515,7 +515,8 @@ With the [optional sentence formatter](configuration.md#embedding-workers-and-cr
 generation 3 keeps the plain passage in `Content`, its source span and search
 excerpts. Only the embedding input includes the adjacent parts of sentences
 cut by the passage. A single line break can continue a sentence. Blank lines,
-bare code fences and unit boundaries stop the expansion.
+bare code fences and unit boundaries stop the expansion. The sentence formatter
+does not add heading context to the embedding input.
 
 Docbank reserves one sixteenth of `MaxTokens` (rounded down) on each side
 in both the content and provider token budgets. With Nomic's 1,024-rune limit,
