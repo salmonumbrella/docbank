@@ -314,7 +314,7 @@ func (s *Store) ListPhotoAssets(
 		// Burst probes use their own FROM. Keep the spatial driver local
 		// to count, page, missing-key and session-edge statements.
 		stackScope := scope
-		if seek := compiled.locationSeek; seek.drive && scope.queue == "" && len(request.assetIDs) == 0 {
+		if seek := compiled.locationSeek; seek.from != "" && scope.queue == "" && len(request.assetIDs) == 0 {
 			countFrom = seek.from
 			displayFrom = countFrom + `
  LEFT JOIN source_metadata_generations mg ON mg.generation_id=h.generation_id
@@ -852,17 +852,11 @@ func photoBrowseMatch(compiled CompiledQuery, generation string, coverage Covera
 	if err != nil {
 		return compiledQueryFragment{}, err
 	}
-	match := withPhotoCaptureSeek(compiledQueryFragment{
+	return withPhotoCaptureSeek(compiledQueryFragment{
 		sql:       `EXISTS (SELECT 1 FROM photo_files member JOIN nodes n ON n.id=member.node_id CROSS JOIN content_versions cv WHERE member.asset_id=a.asset_id AND ` + predicate.sql + `)`,
 		args:      predicate.args,
 		relations: predicate.relations,
-	}, compiled)
-	if seek := compiled.locationSeek; seek.from != "" {
-		files := `SELECT f.file_id FROM ` + seek.from + ` WHERE ` + seek.filter.sql
-		display := compiledQueryFragment{sql: `a.display_file_id IN (` + files + `)`, args: seek.filter.args}
-		match = joinCompiledFragments([]compiledQueryFragment{display, match}, ` AND `)
-	}
-	return match, nil
+	}, compiled), nil
 }
 
 // withPhotoCaptureSeek puts a seek on the timeline's sort-key index in front

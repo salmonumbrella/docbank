@@ -152,7 +152,6 @@ func TestPhotoLocationPlans(t *testing.T) {
 		}
 		sql := strings.Join(statements, " ")
 		require.Equal(t, box != "-90,-180,90,180", strings.Contains(sql, "photo_location_rtree"))
-		require.NotContains(t, sql, "a.display_file_id IN")
 	}
 }
 
@@ -177,7 +176,7 @@ func TestPhotoLocationCrossingSeek(t *testing.T) {
 		value.Filters.GPSBounds = &bounds
 		value.Sort = query.Sort{Field: "name", Direction: "asc"}
 		compiled := mustPhotoCompiled(t, s, value)
-		require.True(t, compiled.locationSeek.drive, tc.box)
+		require.NotEmpty(t, compiled.locationSeek.from, tc.box)
 		var statements []string
 		recordPhotoStatements(t, s, func(sql string) { statements = append(statements, sql) })
 		page, err := s.ListPhotoAssets(t.Context(), PhotoBrowseRequest{Query: value}, nil)

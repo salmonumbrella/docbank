@@ -34,7 +34,6 @@ const photoMetadataDisplay = `
 type photoLocationSeek struct {
 	from   string
 	filter compiledQueryFragment
-	drive  bool
 }
 
 // Both spatial indexes can return points just outside the box. Only the
@@ -48,7 +47,6 @@ func (r queryResolver) photoLocationSeek(ctx context.Context, b photoBounds) (ph
 		const contains = `point(p.longitude,p.latitude) <@ box(point(?,?),point(?,?))`
 		// Put the point predicate on the page's own projection as well.
 		// A sort can otherwise put the semi-join after every display lookup.
-		seek.drive = true
 		seek.from = `photo_technical_metadata p`
 		seek.filter = compiledQueryFragment{sql: contains, args: []any{b.west, b.south, b.east, b.north}}
 		if b.west > b.east {
@@ -67,7 +65,6 @@ func (r queryResolver) photoLocationSeek(ctx context.Context, b photoBounds) (ph
 		if !narrow {
 			return photoLocationSeek{}, nil
 		}
-		seek.drive = true
 		seek.from = `photo_location_rtree r` + photoLocationJoin
 		seek.filter = compiledQueryFragment{sql: photoLocationOverlap, args: candidates.args}
 		if b.west > b.east {
