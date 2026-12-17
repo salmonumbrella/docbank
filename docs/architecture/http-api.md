@@ -1379,7 +1379,7 @@ fields, not additional parameters for `GET /search`:
 | `labels` | At most 64 entries: `""`, `red`, `yellow`, `green`, `blue`, or `purple` |
 | `kinds` | At most 64 entries, `photo` or `video` |
 | `cameras`, `lenses` | At most 64 complete make/model strings, matched with Unicode case folding; each 1 through 256 Unicode characters |
-| `locations` | At most 64 complete location labels, matched exactly; each 1 through 256 Unicode characters |
+| `locations` | At most 64 city, region or country names in any supported language, exact legacy labels or Location facet keys. Each is 1 through 256 Unicode characters |
 | `iso_min`, `iso_max` | Inclusive safe nonnegative integer bounds; zero is accepted |
 | `capture_after`, `capture_before` | Strict YYYY-MM-DD local capture dates; inclusive lower and exclusive upper bounds; a photo without a capture date matches by the UTC day of its file modified time |
 | `gps_bounds` | Decimal-string `south`, `west`, `north`, `east`; each at most 64 characters, latitude within -90 through 90, longitude within -180 through 180, south <= north; west > east crosses the antimeridian |

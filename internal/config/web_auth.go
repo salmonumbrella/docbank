@@ -107,6 +107,9 @@ func browserParsesAsIPv4(host string) bool {
 
 func validateWebConfig(c Config) error {
 	w := c.Web
+	if w.PlaceLanguage != "" && query.PlaceLanguageIndex(w.PlaceLanguage) < 0 {
+		return fmt.Errorf("[web] place_language: unsupported language %q", w.PlaceLanguage)
+	}
 	if w.TimelineTimezone != "" {
 		if _, err := query.LoadZone(w.TimelineTimezone); err != nil {
 			return fmt.Errorf("[web] timeline_timezone: %w", err)

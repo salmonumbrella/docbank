@@ -170,8 +170,9 @@ func TestEmbeddedDataChecksums(t *testing.T) {
 	t.Parallel()
 	r := require.New(t)
 	expected := map[string]string{
-		"ne_10m_admin_0_countries.geojson":        "27db73de0818a97f9c7beda9590d39a0c39e9ff45e8f2f32fe6c9f284945d572",
-		"ne_10m_admin_1_states_provinces.geojson": "ae0d6d65975daead72e054f3715273eda770e89386df5fc299b4cc198f9f4f20",
+		"ne_10m_admin_0_countries.geojson":        "bb61434faa02dcb150103b8b0f4d4eff55c4bbea6a8dc98e0787dfac0d4abcbf",
+		"ne_10m_admin_1_states_provinces.geojson": "cc715da2dbf6ae7e9e7f1aa80d9532704aa716e6b9be644f598646204963ce80",
+		"geonames_cities5000.tsv":                 "f289c5c285073bee4cdec6b9e15cb18db63fe68c7fc4bbd95a5fd38ce2fd0535",
 		"ne_10m_populated_places.geojson":         "91fdec1d0d1efae4d152f4ce08f11263a7e66fc7ee7a08553f7d1060e3234cc6",
 	}
 	for name, want := range expected {
@@ -204,4 +205,24 @@ func BenchmarkNewNaturalEarth(b *testing.B) {
 		b.StartTimer()
 	}
 	b.ReportMetric(float64(retained)/1e6, "retained-MB")
+}
+
+func TestPhotoPlaceBoundaries(t *testing.T) {
+	t.Parallel()
+	g, err := photoNaturalEarth()
+	require.NoError(t, err)
+	var paris PhotoTechnicalFields
+	g.projectLocation(&paris, 48.8566, 2.3522)
+	require.Equal(t, new("city-2988507"), paris.PlaceCityID)
+	require.Equal(t, new("region-FRA-5333"), paris.PlaceRegionID)
+	require.Equal(t, new("country-FRA"), paris.PlaceCountryID)
+	require.Nil(t, g.nearestSettlement(orb.Point{2.3522, 48.8566}, nil))
+	var ocean PhotoTechnicalFields
+	g.projectLocation(&ocean, 0, -30)
+	require.True(t, ocean.empty())
+	var remote PhotoTechnicalFields
+	g.projectLocation(&remote, -23.45, 133.88)
+	require.Nil(t, remote.PlaceCityID)
+	require.NotNil(t, remote.PlaceRegionID)
+	require.NotNil(t, remote.PlaceCountryID)
 }

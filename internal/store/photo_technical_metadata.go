@@ -20,7 +20,7 @@ import (
 // PhotoTechnicalProjectionRecipe identifies the mapping and embedded
 // gazetteer data used to derive projection rows. Changing it re-projects every
 // retained source generation the next time a store opens.
-const PhotoTechnicalProjectionRecipe = "photo-technical/v3"
+const PhotoTechnicalProjectionRecipe = "photo-technical/v4"
 
 // PhotoTechnicalFields are typed facts projected from one source-metadata
 // generation. Nil values mean that the source did not provide a valid fact.
@@ -47,6 +47,9 @@ type PhotoTechnicalFields struct {
 	Latitude             *float64 `json:"latitude"`
 	Longitude            *float64 `json:"longitude"`
 	LocationLabel        *string  `json:"location_label"`
+	PlaceCountryID       *string  `json:"place_country_id"`
+	PlaceRegionID        *string  `json:"place_region_id"`
+	PlaceCityID          *string  `json:"place_city_id"`
 }
 
 // photoTechnicalColumns lists PhotoTechnicalFields' columns in field order.
@@ -175,9 +178,7 @@ func projectPhotoTechnicalMetadata(metadata document.SourceMetadataV1, places *N
 		result.Latitude = &latitude
 		result.Longitude = &longitude
 		if places != nil {
-			if label, found := places.Resolve(latitude, longitude); found {
-				result.LocationLabel = &label
-			}
+			places.projectLocation(&result, latitude, longitude)
 		}
 	}
 	return result

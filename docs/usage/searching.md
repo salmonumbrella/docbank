@@ -404,7 +404,7 @@ keeps reusable requests, while named saved queries are a separate workflow.
 ## Photo query predicates
 
 Saved QueryV1 definitions can include photo kind, case-insensitive complete
-camera or lens make or model, exact location labels through `location:` or
+camera or lens make or model, city, region or country names through `location:` or
 `filters.locations`, safe integer ISO bounds, capture dates, decimal-string GPS
 boxes, asset UUID sets, and album UUID sets through `set:` or
 `filters.set_ids`. Existing tag, text, and collection predicates combine

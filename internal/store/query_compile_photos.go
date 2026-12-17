@@ -170,7 +170,7 @@ func (c queryCompiler) compilePhotoScalarPredicate(field, value string) (compile
 		if err := query.ValidateTextOperand(field, value); err != nil {
 			return compiledQueryFragment{}, err
 		}
-		return c.compilePhotoTextMetadataPredicate(value, `p.location_label=?`, storedString(c.postgres, value))
+		return c.compilePhotoLocation(value)
 	case compiledCameraField, compiledLensField:
 		if err := query.ValidateTextOperand(field, value); err != nil {
 			return compiledQueryFragment{}, err
@@ -346,4 +346,53 @@ func photoCaptureDatePredicate(alias, operator, parameter string) string {
 	timeline := `SELECT 1 FROM photo_files tf JOIN photo_timeline pl ON pl.file_id=tf.file_id WHERE tf.node_id=` + alias + `.node_id`
 	return `(EXISTS (` + timeline + ` AND pl.day` + operator + ` ` + parameter + `) OR EXISTS (` +
 		`SELECT 1 FROM source_metadata_heads h JOIN photo_technical_metadata p ON p.generation_id=h.generation_id WHERE h.source_sha256=` + alias + `.blob_hash AND p.capture_date<>'' AND p.capture_date` + operator + ` ` + parameter + `))`
+}
+
+// Facet keys select exactly the bucket that was counted, even for a
+// region containing some photos with a city and some without one.
+const locationBucket = `COALESCE(p.place_city_id,p.place_region_id,p.place_country_id,'')`
+
+func (c queryCompiler) compilePhotoLocation(value string) (compiledQueryFragment, error) {
+	places, err := photoNaturalEarth()
+	if err != nil {
+		return compiledQueryFragment{}, err
+	}
+	if places.places[value] != nil {
+		predicate := "p.place_city_id=?"
+		switch {
+		case strings.HasPrefix(value, "region-"):
+			predicate = "(p.place_region_id=? AND p.place_city_id IS NULL)"
+		case strings.HasPrefix(value, "country-"):
+			predicate = "(p.place_country_id=? AND p.place_region_id IS NULL)"
+		}
+		return c.compilePhotoTextMetadataPredicate(value, predicate, value)
+	}
+	// A name can occur at several levels or in many different countries.
+	var ids []string
+	for id, place := range places.places {
+		if place.matches(value) {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	var predicates []string
+	var args []any
+	// An unindexed label arm would force a scan for every name. The
+	// only single-part legacy labels are country names, already indexed.
+	if len(ids) == 0 || strings.Contains(value, ", ") {
+		predicates = append(predicates, "p.location_label=?")
+		args = append(args, storedString(c.postgres, value))
+	}
+	for _, level := range []string{"city", "region", "country"} {
+		start := len(args)
+		for _, id := range ids {
+			if strings.HasPrefix(id, level+"-") {
+				args = append(args, id)
+			}
+		}
+		if len(args) > start {
+			predicates = append(predicates, "p.place_"+level+"_id IN ("+placeholders(len(args)-start)+")")
+		}
+	}
+	return c.compilePhotoTextMetadataPredicate(value, "("+strings.Join(predicates, " OR ")+")", args...)
 }

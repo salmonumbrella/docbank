@@ -409,8 +409,20 @@ func finishSnapshotFacet(
 	if err := fillSelectedSnapshotFacetLabels(ctx, q, dimension, visible, observation.labels); err != nil {
 		return SnapshotFacet{}, err
 	}
+	var places *NaturalEarth
+	if dimension == compiledLocationField && len(values) > 0 {
+		var err error
+		places, err = photoNaturalEarth()
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+	}
+	language, _ := ctx.Value(placeLanguageKey{}).(int)
 	for i := range values {
 		values[i].Label = observation.labels[values[i].Key]
+		if places != nil {
+			values[i].Label = places.placeLabel(values[i].Key, language)
+		}
 		if dimension == compiledCameraField || dimension == compiledLensField {
 			values[i].Key = values[i].Label
 		}
@@ -880,10 +892,10 @@ func materializeSharedPhotoFacets(ctx context.Context, q metadataQuerier, compil
 	if compiled.postgres {
 		blank = `CAST('' AS bytea)`
 	}
-	blankMetadata := strings.TrimSuffix(strings.Repeat(blank+",", 5), ",")
+	blankMetadata := strings.Repeat(blank+",", 4) + `''`
 	project := func(dimension, expression string) string {
 		if observations[dimension] == nil {
-			if dimension == compiledCameraField || dimension == compiledLensField || dimension == compiledLocationField {
+			if dimension == compiledCameraField || dimension == compiledLensField {
 				return blank
 			}
 			return `''`
@@ -913,7 +925,7 @@ func materializeSharedPhotoFacets(ctx context.Context, q metadataQuerier, compil
 	cameraModel := project(compiledCameraField, `COALESCE(p.camera_model,'')`)
 	lensMake := project(compiledLensField, `COALESCE(p.lens_make,'')`)
 	lensModel := project(compiledLensField, `COALESCE(p.lens_model,'')`)
-	location := project(compiledLocationField, `COALESCE(p.location_label,'')`)
+	location := project(compiledLocationField, locationBucket)
 	if len(grouped) > 0 {
 		metadata := ` LEFT JOIN source_metadata_heads h ON h.source_sha256=v.blob_hash
  LEFT JOIN photo_technical_metadata p ON p.generation_id=h.generation_id`
