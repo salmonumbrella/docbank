@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => {
     removeProtocol: vi.fn(),
     setWorkerUrl: vi.fn(),
     maplibreGL: vi.fn(() => layer),
-    header: { tileType: 1, minZoom: 0, maxZoom: 0 },
+    header: { minZoom: 0, maxZoom: 0 },
     getZxy: vi.fn(),
   };
 });
@@ -25,12 +25,12 @@ vi.mock("maplibre-gl", () => ({
 }));
 vi.mock("@maplibre/maplibre-gl-leaflet", () => ({ maplibreGL: mocks.maplibreGL }));
 vi.mock("pmtiles", () => ({
-  TileType: { Mvt: 1 },
   PMTiles: class {
     getHeader = () => Promise.resolve(mocks.header);
     getZxy = mocks.getZxy;
   },
 }));
+import { APIError } from "./api-transport.js";
 import { addBasemap } from "./photoMapBasemap.js";
 
 const map = { removeLayer: vi.fn() } as unknown as Parameters<typeof addBasemap>[0];
@@ -38,7 +38,6 @@ const add = (onerror = vi.fn(), signal = new AbortController().signal) =>
   addBasemap(map, "/api/daemon/web-map-pmtiles", "tab", undefined, onerror, signal);
 
 beforeEach(() => {
-  mocks.header.tileType = 1;
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(
     () => ({ getExtension: () => null }) as unknown as WebGL2RenderingContext,
   );
@@ -63,7 +62,10 @@ it("draws a label-free Protomaps style whose tiles come only from this map's own
   expect(options.style).not.toHaveProperty("glyphs");
   expect(options.style).not.toHaveProperty("sprite");
   expect(options.style.layers.length).toBeGreaterThan(0);
-  expect(options.style.layers.every((layer) => layer.type !== "symbol")).toBe(true);
+  // Labels need fonts, and an opaque background would hide the outline where tiles are absent.
+  expect(
+    options.style.layers.every((layer) => layer.type !== "symbol" && layer.type !== "background"),
+  ).toBe(true);
   expect([options.interactive, options.attributionControl]).toEqual([false, false]);
   expect(mocks.layer.addTo).toHaveBeenCalledWith(map);
   remove();
@@ -90,10 +92,7 @@ it("gives each map its own tile scheme and serves a missing tile as empty", asyn
   await expect(load({ url: "https://example.org/tile" }, controller)).rejects.toThrow("Invalid");
 });
 
-it("rejects a non-vector archive and a browser without WebGL before adding anything", async () => {
-  mocks.header.tileType = 2;
-  await expect(add()).rejects.toThrow("not vector tiles");
-  mocks.header.tileType = 1;
+it("rejects a browser without WebGL before adding anything", async () => {
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
   await expect(add()).rejects.toThrow("WebGL");
   expect(mocks.addProtocol).not.toHaveBeenCalled();
@@ -116,12 +115,33 @@ it("removes its tile scheme when the renderer cannot start", async () => {
   expect(map.removeLayer).toHaveBeenCalledWith(mocks.layer);
 });
 
-it("reports renderer errors except an aborted tile", async () => {
-  const onerror = vi.fn();
-  await add(onerror);
+const rendererError = async (onerror = vi.fn()) => {
+  const remove = await add(onerror);
   const [, report] = mocks.glMap.on.mock.calls[0]! as [string, (e: { error: unknown }) => void];
-  report({ error: new DOMException("aborted", "AbortError") });
-  expect(onerror).not.toHaveBeenCalled();
+  return { remove, report, onerror };
+};
+
+it("drops the detail layer once on a renderer error so the outline remains", async () => {
+  const { remove, report, onerror } = await rendererError();
+  const [scheme] = mocks.addProtocol.mock.calls[0]! as [string];
   report({ error: new Error("bad tile") });
+  report({ error: new Error("another bad tile") });
   expect(onerror).toHaveBeenCalledOnce();
+  expect(map.removeLayer).toHaveBeenCalledOnce();
+  expect(map.removeLayer).toHaveBeenCalledWith(mocks.layer);
+  expect(mocks.removeProtocol).toHaveBeenCalledOnce();
+  expect(mocks.removeProtocol).toHaveBeenCalledWith(scheme);
+  remove();
+  expect(map.removeLayer).toHaveBeenCalledOnce();
+  expect(mocks.removeProtocol).toHaveBeenCalledOnce();
+});
+
+it("keeps the basemap on an aborted tile or an authentication failure", async () => {
+  const { report, onerror } = await rendererError();
+  report({ error: new DOMException("aborted", "AbortError") });
+  report({ error: new APIError("signed out", 401, "unauthorized") });
+  report({ error: new APIError("forbidden", 403, "forbidden") });
+  expect(onerror).not.toHaveBeenCalled();
+  expect(map.removeLayer).not.toHaveBeenCalled();
+  expect(mocks.removeProtocol).not.toHaveBeenCalled();
 });

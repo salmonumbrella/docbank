@@ -6,7 +6,8 @@ import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url&no-inline";
 import "maplibre-gl/dist/maplibre-gl.css";
 import { maplibreGL } from "@maplibre/maplibre-gl-leaflet";
 import { layers, namedFlavor } from "@protomaps/basemaps";
-import { PMTiles, TileType } from "pmtiles";
+import { PMTiles } from "pmtiles";
+import { APIError } from "./api-transport.js";
 import { sessionSource } from "./photoMap.js";
 
 let serial = 0;
@@ -29,7 +30,6 @@ export async function addBasemap(
   const archive = new PMTiles(sessionSource(archiveURL, session, onauthfailure));
   const header = await archive.getHeader();
   signal.throwIfAborted();
-  if (header.tileType !== TileType.Mvt) throw new Error("The basemap archive is not vector tiles.");
   const probe = document.createElement("canvas").getContext("webgl2");
   if (!probe) throw new Error("This browser cannot draw the basemap without WebGL.");
   probe.getExtension("WEBGL_lose_context")?.loseContext();
@@ -53,9 +53,10 @@ export async function addBasemap(
         maxzoom: header.maxZoom,
       },
     },
-    // No sprite or glyph URL exists, so label layers, which need fonts, are left out.
+    // No sprite or glyph URL exists, so label layers, which need fonts, are left out. The
+    // opaque background is left out too, so the outline shows where the archive has no tiles.
     layers: layers("protomaps", namedFlavor("light")).filter(
-      (layer) => layer.type !== "symbol",
+      (layer) => layer.type !== "symbol" && layer.type !== "background",
     ) as StyleSpecification["layers"],
   };
   const layer = maplibreGL({ style, interactive: false, attributionControl: false });
@@ -71,11 +72,21 @@ export async function addBasemap(
     removeProtocol(scheme);
     throw cause;
   }
-  layer.getMaplibreMap().on("error", ({ error }) => {
-    if (!(error instanceof DOMException && error.name === "AbortError")) onerror();
-  });
-  return () => {
+  let removed = false;
+  const remove = () => {
+    if (removed) return;
+    removed = true;
     map.removeLayer(layer);
     removeProtocol(scheme);
   };
+  layer.getMaplibreMap().on("error", ({ error }) => {
+    // An aborted tile is routine, and a rejected session was already reported to the caller.
+    if (error instanceof DOMException && error.name === "AbortError") return;
+    if (error instanceof APIError && (error.status === 401 || error.status === 403)) return;
+    // The outline stays as the base once the detail layer is gone.
+    if (removed) return;
+    remove();
+    onerror();
+  });
+  return remove;
 }

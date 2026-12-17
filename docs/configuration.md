@@ -2024,15 +2024,15 @@ to `config.toml` and restart Docbank.
 pmtiles_path = "/maps/region.pmtiles"
 ```
 
-The path must point directly to a regular file. Omit `tile_url` when
-setting `pmtiles_path`. The daemon reads the file on demand. Signed-in
+The path must point directly to a regular file. A symlink isn't one and
+fails. Omit `tile_url` when setting `pmtiles_path`. The daemon reads the file on demand. Signed-in
 clients can read the archive in ranges, so use only map data they may see.
 Stop the daemon before replacing the archive and reload the page after
 restarting. The path stays on the server.
 
 MapLibre GL draws the vector tiles locally without downloading fonts or
-styles. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright)
-under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
+styles. Local detail omits place labels and needs WebGL 2. Map data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 Set `attribution` for any additional credit. If WebGL is unavailable or
 the archive can't load, the map keeps the outline.
 

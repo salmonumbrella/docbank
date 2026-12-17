@@ -21,7 +21,7 @@ it("reads the same-origin tile template, provider host, attribution and max zoom
   expect(mapTiles()).toEqual(tiles);
 });
 
-it("keeps maps disabled without an embedded provider", () => {
+it("reports the offline outline when no provider is embedded", () => {
   expect(mapTiles()).toEqual({
     tile_url: "",
     host: "",
