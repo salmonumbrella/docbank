@@ -119,10 +119,13 @@
       seenLocationLabels.delete(key);
     }
   }
-  const displayFacets = $derived.by(() => {
-    const result: DisplayFacet[] = [...facets];
+  // Runs before each render so the derived rows below only read the map.
+  $effect.pre(() => {
     const reported = facets.find((facet) => facet.dimension === "location");
     if (reported) rememberLocations(reported.values);
+  });
+  const displayFacets = $derived.by(() => {
+    const result: DisplayFacet[] = [...facets];
     const year = /^([0-9]{4})-01-01$/.exec(query.filters.capture_after ?? "")?.[1];
     const selected: [Facet["dimension"], string[]][] = (
       ["camera", "lens", "location", "set"] as const
