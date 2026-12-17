@@ -25,6 +25,8 @@
     onhostederror,
     expanded = false,
     review,
+    editing = false,
+    onsource,
     onstatus,
     onbridge,
   }: {
@@ -36,6 +38,9 @@
     onhostederror?: (cause: APIError) => void;
     expanded?: boolean;
     review?: ReaderReview;
+    editing?: boolean;
+    // The verified bytes of the PDF shown, for comparing a saved edit against them.
+    onsource?: (url: string) => void;
     onstatus?: (status: ReaderReviewStatus) => void;
     onbridge?: (bridge: PDFReviewBridge) => void;
   } = $props();
@@ -92,6 +97,7 @@
           verifiedKey = key;
           preview = next;
           if (next.kind !== "text") publishedURL = next.url;
+          if (next.kind === "pdf") onsource?.(next.url);
         })
         .catch((cause: unknown) => {
           if (!current || (cause instanceof DOMException && cause.name === "AbortError")) return;
@@ -143,7 +149,14 @@
     {#await import("./PDFReader.svelte")}
       {@render loadingReader()}
     {:then module}
-      <module.default url={preview.url} name={source.name} {review} {onstatus} {onbridge} />
+      <module.default
+        url={preview.url}
+        name={source.name}
+        {review}
+        {editing}
+        {onstatus}
+        {onbridge}
+      />
     {:catch}
       {@render readerUnavailable()}
     {/await}

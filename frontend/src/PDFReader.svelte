@@ -9,15 +9,54 @@
     url,
     name,
     review,
+    editing = false,
     onstatus,
     onbridge,
   }: {
     url: string;
     name: string;
     review?: ReaderReview;
+    editing?: boolean;
     onstatus?: (status: ReaderReviewStatus) => void;
     onbridge?: (bridge: PDFReviewBridge) => void;
   } = $props();
+  // Editing offers form filling and highlight, text and ink only. Redaction,
+  // signing, stamps, shapes, links and field design stay off.
+  const alwaysDisabled = [
+    "redaction",
+    "insert",
+    "history",
+    "document-open",
+    "document-close",
+    "document-protect",
+    "document-capture",
+    "panel-comment",
+  ];
+  const editingDisabled = [
+    ...alwaysDisabled,
+    "stamp",
+    "signature",
+    "annotation-underline",
+    "annotation-strikeout",
+    "annotation-squiggly",
+    "annotation-replace-text",
+    "annotation-insert-text",
+    "annotation-shape",
+    "annotation-link",
+    "annotation-comment",
+    "annotation-comment-tool",
+    "annotation-redaction",
+    "annotation-widget-edit",
+    "mode-shapes",
+    "mode-form",
+    "form-textfield",
+    "form-checkbox",
+    "form-radio",
+    "form-select",
+    "form-listbox",
+    "form-fill-mode",
+    "form-overflow",
+  ];
   let bridge = $state<PDFReviewBridge>();
   let position = $state("");
   $effect(() => {
@@ -28,7 +67,7 @@
   onDestroy(() => bridge?.dispose());
 </script>
 
-{#key url}
+{#key `${editing}:${url}`}
   <PDFViewer
     style="width: 100%; height: 100%;"
     oninit={(container) => {
@@ -56,18 +95,9 @@
       redaction: { useAnnotationMode: false },
       selection: { marquee: { minDragPx: 0 } },
       theme: { preference: getThemeMode() },
-      disabledCategories: [
-        "annotation",
-        "redaction",
-        "form",
-        "insert",
-        "history",
-        "document-open",
-        "document-close",
-        "document-protect",
-        "document-capture",
-        "panel-comment",
-      ],
+      // Edits are committed together when saved, never one at a time.
+      ...(editing ? { annotations: { autoCommit: false } } : {}),
+      disabledCategories: editing ? editingDisabled : ["annotation", "form", ...alwaysDisabled],
     }}
   />
 {/key}

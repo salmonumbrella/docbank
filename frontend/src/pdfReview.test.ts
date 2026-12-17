@@ -3,7 +3,8 @@ import { expect, it, vi } from "vite-plus/test";
 import { PDFReviewBridge } from "./pdfReview.js";
 
 function editor() {
-  const bridge = new PDFReviewBridge(document.createElement("div"), vi.fn(), vi.fn());
+  const host = document.createElement("div");
+  const bridge = new PDFReviewBridge(host, vi.fn(), vi.fn());
   const doc = { id: "source" };
   const changed = vi.fn();
   const commit = vi.fn(async () => true);
@@ -47,7 +48,7 @@ function editor() {
   };
   bridge.onchange(changed);
   bridge.ready(registry as unknown as PluginRegistry);
-  return { bridge, changed, doc, listeners, commit, saveAsCopy };
+  return { bridge, host, changed, doc, listeners, commit, saveAsCopy };
 }
 
 it("observes edits to the active PDF without treating load or commit as edits", () => {
@@ -72,6 +73,23 @@ it("commits changes before opting just this save into incremental output", async
   expect(saveAsCopy).toHaveBeenCalledWith({ id: doc.id, docbankIncremental: true });
   expect(doc).not.toHaveProperty("docbankIncremental");
   bridge.dispose();
+});
+
+it("waits for a just-drawn ink stroke to become an annotation before committing", async () => {
+  vi.useFakeTimers();
+  try {
+    const { bridge, host, commit, saveAsCopy } = editor();
+    host.dispatchEvent(new Event("pointerup"));
+    const saving = bridge.saveIncremental();
+    await vi.advanceTimersByTimeAsync(800);
+    expect(commit).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    await saving;
+    expect(commit).toHaveBeenCalledBefore(saveAsCopy);
+    bridge.dispose();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it("does not export a failed annotation commit", async () => {

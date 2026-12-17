@@ -145,6 +145,7 @@
   import DocumentInspector from "./DocumentInspector.svelte";
   import DocumentReader from "./DocumentReader.svelte";
   import { hasDocumentReader } from "./documentReader.js";
+  import type { MarkupResult } from "./pdfMarkup.js";
   import MailboxImportDrawer from "./MailboxImportDrawer.svelte";
   import LoadFileImportDrawer from "./LoadFileImportDrawer.svelte";
   import VersionHistoryDrawer from "./VersionHistoryDrawer.svelte";
@@ -3581,6 +3582,32 @@
     }
   }
 
+  // A saved version replaces what the open reader shows, so the next read and
+  // save are pinned to the new revision rather than the one that was edited.
+  async function markupSaved(result: MarkupResult): Promise<void> {
+    const session = webSession;
+    reloadAfterChange();
+    if (result.kind === "refresh") return;
+    if (result.kind === "copy") {
+      showToast(`Saved ${result.node.name}`);
+      return;
+    }
+    try {
+      const node = await generated.getNode(result.node.id, { session });
+      if (session !== webSession || reader?.source.nodeID !== node.id) return;
+      reader = {
+        source: selectedSourceFromNode(node, reader.source.path),
+        revision: node.revision,
+      };
+      showToast(`Saved a new version of ${node.name}`);
+    } catch (cause) {
+      if (session === webSession) {
+        closeReader();
+        handleFailure(cause);
+      }
+    }
+  }
+
   function closeReader(): void {
     readerRequest++;
     reader = undefined;
@@ -6434,6 +6461,9 @@
           node={selectedTagsLoading ? undefined : (currentInspectorNode ?? undefined)}
           actionsDisabled={liveSelectionNeedsRefresh}
           {redactionAvailable}
+          {uploadChannel}
+          {uploadChannelError}
+          onsaved={(result) => void markupSaved(result)}
           onauthfailure={handleFailure}
           onclose={closeReader}
         />

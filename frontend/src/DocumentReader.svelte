@@ -4,8 +4,11 @@
   import AppTooltip from "./AppTooltip.svelte";
   import DownloadButton from "./DownloadButton.svelte";
   import OriginalPreview from "./OriginalPreview.svelte";
+  import PDFMarkup from "./PDFMarkup.svelte";
   import RedactionReview from "./RedactionReview.svelte";
-  import { pdfRedactionAction } from "./documentReader.js";
+  import { pdfMarkupAction, pdfRedactionAction } from "./documentReader.js";
+  import type { MarkupResult } from "./pdfMarkup.js";
+  import type { UploadTransport } from "./upload.js";
   import type { APIError } from "./api-transport.js";
   import type { HostedVaultTarget } from "./hostedVault.js";
   import type { Node } from "./generated/docbank.js";
@@ -24,6 +27,9 @@
     onpublished,
     onproductions,
     redactionAvailable = false,
+    uploadChannel = null,
+    uploadChannelError = "",
+    onsaved,
   }: {
     session: string;
     hosted?: HostedVaultTarget;
@@ -38,10 +44,32 @@
     redactionAvailable?: boolean;
     onpublished?: () => void;
     onproductions?: () => void;
+    uploadChannel?: UploadTransport | null;
+    uploadChannelError?: string;
+    onsaved?: (result: MarkupResult) => void;
   } = $props();
   let redacting = $state(untrack(() => (hosted ? false : startReview)));
   let review = $state<ReturnType<typeof RedactionReview>>();
   let reviewTrigger = $state<HTMLElement>();
+  // The file and revision are pinned when editing starts, so a refresh of the
+  // surrounding view cannot discard unsaved edits.
+  let editing = $state<{ node: Node; channel: UploadTransport; key: string }>();
+  // A saved version replaces the source; only then does reading resume.
+  $effect(() => {
+    if (editing && source.key !== editing.key) editing = undefined;
+  });
+  let markup = $state<ReturnType<typeof PDFMarkup>>();
+  const markupAction = $derived(
+    hosted
+      ? null
+      : pdfMarkupAction(
+          source,
+          node,
+          actionsDisabled,
+          uploadChannelError || (!uploadChannel ? "Connecting upload channel" : ""),
+        ),
+  );
+  const markupDisabled = $derived(markupAction?.disabledReason ?? "");
   const redactionAction = $derived(
     hosted ? null : pdfRedactionAction(source, node, actionsDisabled, redactionAvailable),
   );
@@ -51,20 +79,36 @@
 
 <div class="reader-shell">
   <Modal
-    title={redacting ? `Redact ${source.name}` : source.name}
-    ariaLabel={`${redacting ? "Redact" : "Read"} ${source.name}`}
+    title={editing ? `Edit ${source.name}` : redacting ? `Redact ${source.name}` : source.name}
+    ariaLabel={`${editing ? "Edit" : redacting ? "Redact" : "Read"} ${source.name}`}
     width="calc(100vw - 32px)"
     maxWidth="none"
     maxHeight="calc(100svh - 32px)"
-    footer={redacting ? undefined : readingActions}
+    footer={redacting || editing ? undefined : readingActions}
     closable
     onclose={() => {
-      if (redacting) review?.requestClose(true);
+      if (editing) markup?.requestClose();
+      else if (redacting) review?.requestClose(true);
       else onclose();
     }}
   >
     <div class="reader-content" class:pdf {@attach overlayScrollbars({ axis: "both" })}>
-      {#if pdf && !hosted}
+      {#if editing}
+        <PDFMarkup
+          bind:this={markup}
+          {session}
+          {source}
+          {authorizationRevision}
+          node={editing.node}
+          channel={editing.channel}
+          {onauthfailure}
+          onsaved={(result) => onsaved?.(result)}
+          onexit={(workspace) => {
+            editing = undefined;
+            if (workspace) onclose();
+          }}
+        />
+      {:else if pdf && !hosted}
         <RedactionReview
           bind:this={review}
           active={redacting}
@@ -103,6 +147,16 @@
       {onauthfailure}
       {onhostederror}
     />
+    {#if markupAction}
+      <AppTooltip text={markupDisabled}>
+        <Button
+          disabled={!!markupDisabled}
+          onclick={() => {
+            if (node && uploadChannel) editing = { node, channel: uploadChannel, key: source.key };
+          }}>Fill or mark up</Button
+        >
+      </AppTooltip>
+    {/if}
     {#if redactionAction}
       <span bind:this={reviewTrigger}>
         <AppTooltip text={redactionDisabled}>

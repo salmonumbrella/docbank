@@ -109,7 +109,15 @@ export class PDFReviewBridge {
     host.addEventListener("embedpdf:page-render", this.renderEvent);
     host.addEventListener("embedpdf:page-layer", this.layerEvent);
     host.addEventListener("keydown", this.key, true);
+    host.addEventListener("pointerup", this.pointerUp, true);
   }
+  // Ink strokes join a single mark that the viewer only creates once the pen
+  // has been up for this long, so a save must not run sooner.
+  private static inkSettleMs = 900;
+  private lastPointerUp = Number.NEGATIVE_INFINITY;
+  private pointerUp = () => {
+    this.lastPointerUp = performance.now();
+  };
   private manager() {
     return this.registry?.getPlugin<DocumentManagerPlugin>("document-manager")?.provides();
   }
@@ -247,6 +255,8 @@ export class PDFReviewBridge {
       doc && registry?.getPlugin<AnnotationPlugin>("annotation")?.provides().forDocument(doc.id);
     if (!registry || !doc || !annotations || this.disposed || this.review)
       throw new Error("PDF editing is unavailable.");
+    const settle = this.lastPointerUp + PDFReviewBridge.inkSettleMs - performance.now();
+    if (settle > 0) await new Promise((resolve) => setTimeout(resolve, settle));
     if (
       !(await annotations.commit().toPromise()) ||
       this.disposed ||
@@ -813,5 +823,6 @@ export class PDFReviewBridge {
     this.host.removeEventListener("embedpdf:page-render", this.renderEvent);
     this.host.removeEventListener("embedpdf:page-layer", this.layerEvent);
     this.host.removeEventListener("keydown", this.key, true);
+    this.host.removeEventListener("pointerup", this.pointerUp, true);
   }
 }
