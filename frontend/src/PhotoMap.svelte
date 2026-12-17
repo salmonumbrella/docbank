@@ -28,6 +28,7 @@
     session,
     onauthfailure,
     view,
+    loading = false,
     onopen,
     onvisible,
     onview,
@@ -39,6 +40,8 @@
     session: string;
     onauthfailure?: (cause: unknown) => void;
     view?: MapView;
+    /** True while the owner still loads or refreshes rows, so covers wait for the rows to settle. */
+    loading?: boolean;
     onopen: (id: string, element: HTMLElement) => void;
     onvisible: (rows: PhotoMapRow[]) => void;
     onview?: (view: MapView) => void;
@@ -57,6 +60,10 @@
   let pending: { row: PhotoMapRow; rank: number }[] = [];
   let offset = 0;
   let reranked = false;
+  // Icons made while rows still arrive skip the cover walk, and one refresh restores them.
+  let building = false;
+  let coversStale = false;
+  const builtCover = new WeakMap<L.MarkerCluster, PhotoMarker>();
   // Every marker shares one icon and these handlers, which read the photo from the marker.
   let singleIcon: L.DivIcon | undefined;
   const covers = new Map<HTMLElement, { key: string; release: () => void }>();
@@ -136,7 +143,17 @@
   }
   function clusterIcon(group: L.MarkerCluster) {
     const count = compactCount(group.getChildCount());
-    const cover = clusterCover(group.getAllChildMarkers() as PhotoMarker[]);
+    let cover: PhotoMarker | undefined;
+    if (loading || building) {
+      // Rows are still arriving: keep a cover already chosen if its marker is still on the map.
+      const kept = builtCover.get(group);
+      if (kept && markers.get(kept.options.assetId) === kept) cover = kept;
+      coversStale = true;
+    } else {
+      cover = clusterCover(group.getAllChildMarkers() as PhotoMarker[]);
+      if (cover) builtCover.set(group, cover);
+      else builtCover.delete(group);
+    }
     syncCoversSoon();
     if (!cover)
       return L.divIcon({ className: "photo-map-cluster", html: count, iconSize: [36, 36] });
@@ -209,9 +226,16 @@
     scanned = items;
     onvisible(inView);
   }
+  /** Rebuilds cluster icons once, when neither the owner nor a build still adds rows. */
+  function refreshCovers() {
+    if (loading || building || !cluster || !(coversStale || reranked)) return;
+    coversStale = reranked = false;
+    cluster.refreshClusters();
+  }
   function build(photos = items) {
     if (!cluster || !map) return;
     cancelBuild();
+    building = true;
     const append = appendedFrom === built;
     const removed: L.Marker[] = [];
     if (!append) {
@@ -289,8 +313,8 @@
     }
     // Covers follow Map order, so clusters rebuild their icons once the order has settled.
     function settle() {
-      if (reranked) target.refreshClusters();
-      reranked = false;
+      building = false;
+      refreshCovers();
     }
     if (offset < pending.length) frame = L.Util.requestAnimFrame(batch);
     else settle();
@@ -300,6 +324,10 @@
     void items;
     untrack(build);
     return cancelBuild;
+  });
+  // A load that ends by success, abort or failure all end with loading off, and refresh once.
+  $effect(() => {
+    if (!loading) untrack(refreshCovers);
   });
   export function focus(id: string) {
     const marker = markers.get(id);

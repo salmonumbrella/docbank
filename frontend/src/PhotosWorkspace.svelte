@@ -1778,6 +1778,7 @@
               session={photos.session}
               onauthfailure={photos.onauthfailure}
               view={photos.mapView}
+              loading={photos.loading}
               onopen={(id, element) => open(id, element)}
               onvisible={(rows) => {
                 visible = rows;

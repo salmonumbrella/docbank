@@ -117,6 +117,8 @@ afterEach(() => {
   mocks.frames.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  mocks.cluster.addLayers.mockReset();
+  mocks.cluster.refreshClusters.mockReset();
   mocks.bounds.latitude = 1.5;
   vi.unstubAllGlobals();
 });
@@ -130,6 +132,7 @@ function setup(
   items: PhotoMapRow[] = [{ ...mapPhoto(1), latitude: 1, longitude: 1 }],
   onauthfailure?: (cause: unknown) => void,
   tiles: Partial<{ host: string; attribution: string; provider: string }> = {},
+  extra: { loading?: boolean } = {},
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -157,7 +160,7 @@ function setup(
     onvisible: vi.fn(),
     onauthfailure,
   };
-  return { props, view: render(PhotoMap, props) };
+  return { props, view: render(PhotoMap, { ...props, ...extra }) };
 }
 it("renders located rows and cancels pending batches on replacement and disposal", async () => {
   const first = { ...mapPhoto(1), latitude: 1, longitude: 1 },
@@ -605,6 +608,80 @@ it("covers a cluster with its first ready photo in Map order, recomputed on ever
     iconSize: [36, 36],
   });
   expect(create(group([child("a", "g", 0)], 1234)).html).toContain(">1.2K<");
+});
+
+/** One crowd of 200,000 photos, whose children are listed through a spy so walks can be counted. */
+function crowd(ready = true) {
+  const children = [child("none", "", 0), child("first", ready ? "g1" : "", 1)];
+  return { ...group(children, 200_000), getAllChildMarkers: vi.fn(() => children) };
+}
+const located = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...mapPhoto(index + 1),
+    latitude: index % 80,
+    longitude: index % 170,
+  }));
+
+it.each(["loading ends first", "batches end first"])(
+  "walks a huge cluster's children once after loading, not per batch (%s)",
+  async (order) => {
+    const huge = crowd();
+    const icons: Icon[] = [];
+    mocks.cluster.addLayers.mockImplementation(() => icons.push(iconOf()(huge)));
+    mocks.cluster.refreshClusters.mockImplementation(() => icons.push(iconOf()(huge)));
+    const { view } = setup(located(1_000), undefined, {}, { loading: true });
+    while (mocks.frames.size) frame();
+    // A later page appends while the owner still loads.
+    await view.rerender({ items: located(1_600) });
+    while (mocks.cluster.addLayers.mock.calls.length < 7) frame();
+    const lastBatch = () => {
+      while (mocks.cluster.addLayers.mock.calls.length < 8) frame();
+      while (mocks.frames.size) frame();
+    };
+    if (order === "loading ends first") {
+      await view.rerender({ loading: false });
+      expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+      lastBatch();
+    } else {
+      lastBatch();
+      expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+      await view.rerender({ loading: false });
+    }
+    expect(mocks.cluster.addLayers).toHaveBeenCalledTimes(8);
+    expect(icons).toHaveLength(9);
+    expect(icons.slice(0, 8).every((icon) => icon.html === "200K")).toBe(true);
+    expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+    expect(huge.getAllChildMarkers).toHaveBeenCalledOnce();
+    expect(icons[8]!.html).toContain('data-cover-asset="first"');
+    await view.rerender({ loading: false });
+    expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+  },
+);
+
+it("keeps a cluster's built cover while loading unless its marker is replaced", async () => {
+  const ready = (row: PhotoMapRow) => ({
+    ...row,
+    previews: { grid: { state: "ready" as const, generation_id: "g" + row.asset_id } },
+  });
+  const rows = located(10).map((row, index) => (index === 3 ? ready(row) : row));
+  const { view } = setup(rows);
+  frame();
+  const markers = () => mocks.marker.mock.results.map(({ value }) => value);
+  const crowded = { ...group(markers(), 10), getAllChildMarkers: vi.fn(() => markers()) };
+  expect(iconOf()(crowded).html).toContain(`data-cover-asset="${rows[3]!.asset_id}"`);
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // While a load runs, the same cluster keeps its cover without another walk.
+  await view.rerender({ loading: true });
+  expect(iconOf()(crowded).html).toContain(`data-cover-asset="${rows[3]!.asset_id}"`);
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // A replaced marker is never kept: the cluster shows its count until the load ends.
+  await view.rerender({ items: [...rows.slice(0, 3), { ...rows[3]!, name: "Renamed.jpg" }] });
+  while (mocks.frames.size) frame();
+  expect(iconOf()(crowded).html).toBe("10");
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // A load that ends by abort or failure leaves rows as they are and still refreshes once.
+  await view.rerender({ loading: false });
+  expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
 });
 
 function coverElement(view: ReturnType<typeof setup>["view"], asset: string, generation: string) {
