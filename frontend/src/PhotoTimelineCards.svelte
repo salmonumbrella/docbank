@@ -129,7 +129,7 @@
   }
   button:disabled {
     cursor: default;
-    opacity: 0.6;
+    opacity: var(--opacity-disabled);
   }
   button:enabled:hover {
     border-color: var(--accent-blue);
