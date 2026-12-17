@@ -12,10 +12,12 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/paulmach/orb"
 	"github.com/paulmach/orb/geojson"
 	"github.com/paulmach/orb/planar"
+	"github.com/paulmach/orb/simplify"
 )
 
 // The map ships gzip-compressed; PROVENANCE.md pins the decompressed bytes.
@@ -327,3 +329,28 @@ func haversineKm(a, b orb.Point) float64 {
 }
 
 func deg2rad(d float64) float64 { return d * math.Pi / 180 }
+
+// CountryOutline returns read-only GeoJSON for the offline photo map. Decode
+// separately because simplification mutates the coordinates used for lookup.
+var CountryOutline = sync.OnceValues(func() ([]byte, error) {
+	data, err := readData("ne_10m_admin_0_countries.geojson")
+	if err != nil {
+		return nil, err
+	}
+	countries, err := geojson.UnmarshalFeatureCollection(data)
+	if err != nil {
+		return nil, fmt.Errorf("decode country outlines: %w", err)
+	}
+	outline := geojson.NewFeatureCollection()
+	simplifier := simplify.DouglasPeucker(0.1)
+	for _, f := range countries.Features {
+		if shape := simplifier.Simplify(f.Geometry); shape != nil {
+			outline.Append(geojson.NewFeature(shape))
+		}
+	}
+	result, err := outline.MarshalJSON()
+	if err != nil {
+		return nil, fmt.Errorf("encode country outlines: %w", err)
+	}
+	return result, nil
+})

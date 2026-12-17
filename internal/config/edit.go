@@ -54,6 +54,7 @@ func PrepareWindowSettings(root string, backupRepo, timelineTimezone *string, ma
 	if mapTiles != nil {
 		edits = append(edits,
 			setting{parser.Key{"web", "map_tiles", "tile_url"}, mapTiles.TileURL},
+			setting{parser.Key{"web", "map_tiles", "pmtiles_path"}, mapTiles.PMTilesPath},
 			setting{parser.Key{"web", "map_tiles", "attribution"}, mapTiles.Attribution},
 			setting{parser.Key{"web", "map_tiles", "max_zoom"}, mapTiles.MaxZoom})
 	}

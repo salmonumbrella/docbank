@@ -2006,13 +2006,13 @@ it("keeps Library recovery below its toolbar and inside the grid", async () => {
   photos.dispose();
 });
 
-it("renders disabled maps without fetching and keeps the Library selection on Escape", async () => {
-  const fetcher = vi.fn();
-  vi.stubGlobal("fetch", fetcher);
-  const photos = new Photos("scoped", vi.fn());
-  photos.items = [photo(1)];
-  photos.selectLoaded();
-  render(PhotosWorkspace, {
+it("opens the Map on the world outline with no provider and no disclosure line", async () => {
+  const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
+  photos.items = [mapPhoto(1)];
+  photos.total = 1;
+  photos.started = true;
+  const resume = vi.spyOn(photos, "resume").mockResolvedValue();
+  const view = render(PhotosWorkspace, {
     tiles,
     photos,
     mapMode: true,
@@ -2020,14 +2020,21 @@ it("renders disabled maps without fetching and keeps the Library selection on Es
     photoID: "",
     onphotochange: vi.fn(),
   });
-  await screen.findByText("Maps are disabled");
-  expect(screen.queryByText(/config\.toml/)).toBeNull();
-  expect(screen.getByRole("link", { name: "Set up maps" }).getAttribute("href")).toMatch(
-    /\/settings#photos$/,
-  );
-  await fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
-  expect([...photos.selection.selectedIDs]).toEqual(["photo-1"]);
-  expect(fetcher).not.toHaveBeenCalled();
+  await vi.dynamicImportSettled();
+  expect(map.onvisible).toBeDefined();
+  expect(resume).toHaveBeenCalledOnce();
+  expect(screen.getByText("1 located photo")).toBeTruthy();
+  expect(screen.queryByText(/Maps are disabled|receives Docbank/)).toBeNull();
+  view.unmount();
+  render(PhotosWorkspace, {
+    tiles: { ...tiles, host: "tiles.example.org" },
+    photos,
+    mapMode: true,
+    cache: { get: vi.fn() } as unknown as PhotoPreviewCache,
+    photoID: "",
+    onphotochange: vi.fn(),
+  });
+  await screen.findByText("tiles.example.org receives Docbank's IP address and viewed map areas.");
   photos.dispose();
 });
 

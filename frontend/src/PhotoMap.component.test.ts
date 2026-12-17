@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
     invalidateSize: vi.fn(),
     remove: vi.fn(),
     setView: vi.fn(),
+    createPane: vi.fn(() => ({ style: {} as Record<string, string> })),
   };
   map.setView.mockReturnValue(map);
   const cluster = {
@@ -55,6 +56,10 @@ const mocks = vi.hoisted(() => {
     getElement: () => undefined,
     on: vi.fn(),
   }));
+  const outline = { addTo: vi.fn(), addData: vi.fn() };
+  outline.addTo.mockReturnValue(outline);
+  const geoJSON = vi.fn((..._args: unknown[]) => outline);
+  const addBasemap = vi.fn();
   const tile = { addTo: vi.fn(), on: vi.fn() };
   tile.on.mockReturnValue(tile);
   const layer: {
@@ -77,6 +82,9 @@ const mocks = vi.hoisted(() => {
     makeMap: vi.fn(() => map),
     tileLayer,
     tile,
+    outline,
+    geoJSON,
+    addBasemap,
     layer,
     extend: vi.fn((methods: typeof layer) => {
       Object.assign(layer, methods);
@@ -90,6 +98,7 @@ vi.mock("leaflet", () => ({
     map: mocks.makeMap,
     marker: mocks.marker,
     TileLayer: { extend: mocks.extend },
+    geoJSON: mocks.geoJSON,
     markerClusterGroup: (options: Record<string, unknown>) => {
       mocks.cluster.options = options;
       return mocks.cluster;
@@ -98,6 +107,7 @@ vi.mock("leaflet", () => ({
   },
 }));
 vi.mock("leaflet.markercluster", () => ({}));
+vi.mock("./photoMapBasemap.js", () => ({ addBasemap: mocks.addBasemap }));
 import type { PhotoMapRow } from "./generated/docbank.js";
 import PhotoMap from "./PhotoMap.svelte";
 import PhotosWorkspace from "./PhotosWorkspace.svelte";
@@ -822,4 +832,108 @@ it("returns the in-view rows in list order, counting polar photos at the map's e
   mocks.bounds.latitude = 80;
   mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1]();
   expect(props.onvisible).toHaveBeenLastCalledWith(rows.slice(1, 3));
+});
+
+const outlineTiles = { tile_url: "", host: "", attribution: "", provider: "off" };
+const credit = (html: string) => {
+  const element = document.createElement("div");
+  element.innerHTML = html;
+  return element;
+};
+const outlineOptions = () =>
+  mocks.geoJSON.mock.calls.at(-1)![1] as { pane: string; attribution: string; interactive: false };
+
+it("draws the world outline under the markers when no tiles are configured", async () => {
+  const fetcher = vi.fn((_url: string, _init: RequestInit) =>
+    Promise.resolve(Response.json({ type: "FeatureCollection", features: [] })),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  setup([{ ...mapPhoto(1), latitude: 1, longitude: 1 }], undefined, outlineTiles);
+  expect(mocks.tileLayer).not.toHaveBeenCalled();
+  expect(mocks.addBasemap).not.toHaveBeenCalled();
+  expect(mocks.cluster.addTo).toHaveBeenCalledOnce();
+  expect(mocks.map.createPane).toHaveBeenCalledWith("photo-map-outline");
+  expect(outlineOptions()).toMatchObject({ pane: "photo-map-outline", interactive: false });
+  const link = credit(outlineOptions().attribution).querySelector("a")!;
+  expect([link.textContent, link.href, link.rel]).toEqual([
+    "Natural Earth",
+    "https://www.naturalearthdata.com/",
+    "noreferrer",
+  ]);
+  await waitFor(() => expect(mocks.outline.addData).toHaveBeenCalledOnce());
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(url).toBe("/api/daemon/web-map-outline");
+  expect(new Headers(init.headers).get("X-Docbank-Web-Session")).toBe("tab");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("keeps markers and tells the owner when the outline cannot load or the session expired", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 500 })));
+  setup([{ ...mapPhoto(1), latitude: 1, longitude: 1 }], undefined, outlineTiles);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "The world outline couldn't load. Reload this page to try again.",
+    ),
+  );
+  expect(mocks.cluster.addTo).toHaveBeenCalledOnce();
+  cleanup();
+  const onauthfailure = vi.fn();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn().mockResolvedValue(Response.json({ detail: "expired" }, { status: 401 })),
+  );
+  setup([], onauthfailure, outlineTiles);
+  await waitFor(() => expect(onauthfailure).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+const localTiles = {
+  ...outlineTiles,
+  pmtiles_url: "/api/daemon/web-map-pmtiles",
+  provider: "custom",
+  attribution: "© OpenStreetMap contributors | Example data",
+};
+
+it("adds the local basemap over the outline with both credits, and removes it with the map", async () => {
+  const remove = vi.fn();
+  mocks.addBasemap.mockResolvedValue(remove);
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
+  const { view } = setup([], undefined, localTiles);
+  await waitFor(() => expect(mocks.addBasemap).toHaveBeenCalledOnce());
+  const [map, url, session, , , signal] = mocks.addBasemap.mock.calls[0]!;
+  expect([map, url, session]).toEqual([mocks.map, "/api/daemon/web-map-pmtiles", "tab"]);
+  const links = [...credit(outlineOptions().attribution).querySelectorAll("a")];
+  expect(links.map((link) => [link.textContent, link.href])).toEqual([
+    ["OpenStreetMap", "https://www.openstreetmap.org/copyright"],
+    ["Natural Earth", "https://www.naturalearthdata.com/"],
+  ]);
+  expect(credit(outlineOptions().attribution).textContent).toContain("Example data");
+  await tick();
+  expect(signal.aborted).toBe(false);
+  view.unmount();
+  expect(remove).toHaveBeenCalledOnce();
+  expect(signal.aborted).toBe(true);
+});
+
+it("keeps the outline and markers when the basemap archive cannot load", async () => {
+  mocks.addBasemap.mockRejectedValue(new Error("bad archive"));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
+  setup([{ ...mapPhoto(1), latitude: 1, longitude: 1 }], undefined, localTiles);
+  await waitFor(() =>
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Map basemap couldn't load. Check pmtiles_path in config.toml, then restart Docbank.",
+    ),
+  );
+  expect(mocks.cluster.addTo).toHaveBeenCalledOnce();
+  expect(mocks.outline.addData).toHaveBeenCalled();
+});
+
+it("reports a rendering error after the basemap was added", async () => {
+  mocks.addBasemap.mockImplementation(async (...args: unknown[]) => {
+    (args[4] as () => void)();
+    return vi.fn();
+  });
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
+  setup([], undefined, localTiles);
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/pmtiles_path/));
 });

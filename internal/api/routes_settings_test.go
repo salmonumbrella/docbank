@@ -45,6 +45,7 @@ func TestBrowserRestart(t *testing.T) {
 		{name: "no field", localText: true, body: map[string]any{}, wantWindow: true, status: http.StatusAccepted},
 		{name: "host view", localText: true, body: map[string]any{"open_window": false}, status: http.StatusAccepted},
 		{name: "watch", watch: true, wantWindow: true, status: http.StatusAccepted},
+		{name: "offline archive", config: "[web.map_tiles]\npmtiles_path = " + strconv.Quote(filepath.ToSlash(filepath.Join(t.TempDir(), "local.pmtiles"))) + "\n", wantWindow: true, status: http.StatusAccepted},
 		{name: "map reverted while off", config: "[web.map_tiles]\nmax_zoom = 7\n", maxZoom: 7, providers: []string{"usgs", "off"}, status: http.StatusConflict},
 		{name: "map saved but not running; status unavailable", localTextErr: true, providers: []string{"usgs"}, wantWindow: true, status: http.StatusAccepted},
 		{name: "map syntax error", config: "[web\n", status: http.StatusInternalServerError},

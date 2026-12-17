@@ -71,3 +71,18 @@ func TestLoadMapTilesMaxZoom(t *testing.T) {
 		})
 	}
 }
+
+func TestMapTilesArchive(t *testing.T) {
+	t.Parallel()
+	tiles := MapTilesConfig{PMTilesPath: filepath.Join(t.TempDir(), "world.pmtiles")}
+	require.NoError(t, tiles.Validate())
+	require.Equal(t, "custom", tiles.Provider())
+	require.Empty(t, tiles.Host())
+	both := tiles
+	both.TileURL = "https://example.org/{z}/{x}/{y}"
+	require.ErrorContains(t, both.Validate(), "either pmtiles_path or tile_url")
+	for _, invalid := range []string{"world.pmtiles", "https://example.org/world.pmtiles", "//host/archive.pmtiles"} {
+		tiles.PMTilesPath = invalid
+		require.ErrorContains(t, tiles.Validate(), "absolute local file")
+	}
+}

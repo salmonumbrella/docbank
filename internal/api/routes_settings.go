@@ -47,9 +47,9 @@ type windowSettings struct {
 }
 
 // mapRestartRequired reports whether the saved map differs from the running
-// one. With no tile URL on either side, there is no map to change.
+// one. Ignore unused provider fields when both sides show the outline.
 func mapRestartRequired(saved, running config.MapTilesConfig) bool {
-	return saved != running && (saved.TileURL != "" || running.TileURL != "")
+	return saved != running && (saved.TileURL != "" || running.TileURL != "" || saved.PMTilesPath != "" || running.PMTilesPath != "")
 }
 
 // loadSavedForRestart reads config.toml and refuses any hand-edited setting

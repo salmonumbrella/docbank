@@ -126,16 +126,27 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
         timeout: 180_000,
       },
     );
-    const disabledURL = new URL(await run("web", "--no-browser"));
-    disabledURL.pathname = "/photos/map";
-    await page.goto(disabledURL.href);
-    await page.getByText("Maps are disabled", { exact: true }).waitFor();
+    const outlineURL = new URL(await run("web", "--no-browser"));
+    outlineURL.pathname = "/photos/map";
+    await page.goto(outlineURL.href);
+    // With no provider the Map draws the embedded world outline, locally and with no disclosure.
+    await expect(page.getByText("14 located photos", { exact: true })).toBeVisible();
+    await expect(page.locator("path.photo-map-land").first()).toBeAttached();
+    await expect(page.getByText("Natural Earth", { exact: true })).toBeVisible();
+    await expect(page.getByText(/receives Docbank's IP address/)).toHaveCount(0);
+    await expect(page.getByRole("alert")).toHaveCount(0);
     expect(tileRequests).toBe(0);
-    expect(mapChunks).toBe(0);
+    expect(
+      browserRequests
+        .filter((url) => /^https?:/.test(url))
+        .every((url) => new URL(url).origin === outlineURL.origin),
+    ).toBe(true);
+    expect(browserRequests.some((url) => /maplibre/i.test(url))).toBe(false);
     await screenshot(page, {
-      path: path.join(output!, "photo-map-disabled-1440-dark.png"),
+      path: path.join(output!, "photo-map-outline-1440-dark.png"),
       animations: "disabled",
     });
+    mapChunks = 0;
     await run("daemon", "stop");
     await writeFile(
       path.join(vault, "config.toml"),

@@ -25,13 +25,16 @@ import (
 )
 
 const (
-	webMapTilePath  = "/api/daemon/web-map-tiles"
-	mapTileTimeout  = 10 * time.Second
-	mapTileMaxBytes = 2 << 20
+	webMapArchivePath = "/api/daemon/web-map-pmtiles"
+	webMapOutlinePath = "/api/daemon/web-map-outline"
+	webMapTilePath    = "/api/daemon/web-map-tiles"
+	mapTileTimeout    = 10 * time.Second
+	mapTileMaxBytes   = 2 << 20
 )
 
 // webMapTiles exposes the provider host and kind while keeping its keyed URL server-side.
 type webMapTiles struct {
+	PMTilesURL  string `json:"pmtiles_url,omitzero"`
 	TileURL     string `json:"tile_url"`
 	Host        string `json:"host"`
 	Attribution string `json:"attribution"`
@@ -94,6 +97,10 @@ func registerWeb(mux *http.ServeMux, enabled bool, webURL, loginOrigin, basePath
 		}
 		index(w, r)
 	})
+	mux.HandleFunc("GET "+webMapOutlinePath, mapOutline)
+	if tiles.PMTilesPath != "" {
+		mux.HandleFunc("GET "+webMapArchivePath, mapArchive(tiles.PMTilesPath))
+	}
 	if tiles.TileURL != "" {
 		tileClient, err := newMapTileClient(tiles)
 		if err != nil {
@@ -116,7 +123,13 @@ func configureWebMap(indexHTML []byte, tiles config.MapTilesConfig) []byte {
 		panic("api: embedded web index is missing </head>")
 	}
 	public := webMapTiles{Attribution: tiles.Attribution, MaxZoom: tiles.MaxZoom, Provider: tiles.Provider()}
-	if tiles.TileURL != "" {
+	if tiles.PMTilesPath != "" {
+		public.PMTilesURL = webMapArchivePath
+		public.Attribution = "© OpenStreetMap contributors"
+		if tiles.Attribution != "" {
+			public.Attribution += " · " + tiles.Attribution
+		}
+	} else if tiles.TileURL != "" {
 		public.TileURL = webMapTilePath + "/{z}/{x}/{y}"
 		public.Host = tiles.Host()
 	}

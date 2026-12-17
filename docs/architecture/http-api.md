@@ -1523,6 +1523,16 @@ and key never reach the browser. It exists only when `[web] enabled` and
 failure. For configuration, see
 [photo map tiles](../configuration.md#photo-map-tiles).
 
+Two additional authenticated routes serve the offline Photos Map when the
+web app is enabled. They accept the same credentials as the tile proxy.
+
+- `GET /api/daemon/web-map-outline` returns a GeoJSON feature collection
+  of simplified Natural Earth country outlines.
+- `GET /api/daemon/web-map-pmtiles` exists only with `pmtiles_path` configured.
+  Request one byte range of at most 16 MiB with `Range`. The response is 206
+  with `Content-Range`, 416 for an invalid or missing range, or 502 if the
+  daemon can't read a local PMTiles v3 vector archive.
+
 Browser session tokens authenticate only the routes used by the built-in
 document, photo browsing, album, tag-definition/assignment, saved-definition,
 recoverable-trash, folder-upload directory creation (`POST /api/v1/nodes`,
@@ -2399,8 +2409,7 @@ revision, name, and coordinates. Capture time, file modified time, dimensions,
 and `rotation` appear only when set. A ready grid preview sends just
 `grid_generation_id` with `grid_width` and `grid_height`, and any other grid
 sends `grid_state`. Rows carry no preview URL, SHA-256, size, or media type.
-Coordinates are null for a
-browser session whose map tiles are off, as with `"map"`. A snapshot cursor
+A snapshot cursor
 belongs to the projection that opened it, so reusing it with another projection
 fails with `invalid_cursor`.
 
@@ -2408,11 +2417,10 @@ Browse rows include current-display camera make/model, lens make/model, ISO,
 aperture, exposure time/bias, focal length, orientation, `rotation` (0, 90,
 180, or 270 degrees), `rating` (0 to 5), and `flag` (`""`, `"pick"`, or
 `"reject"`). Album summaries include `cover_rotation` with the same values, and
-absent metadata fields serialize as JSON null. Compact Map rows alone include
+absent metadata fields serialize as JSON null. Only `map` and `map_compact` rows include
 `latitude` and `longitude` as decimal-degree numbers from the selected display
-file (or JSON null when absent). Browser-session requests receive null for both
-unless `[web.map_tiles]` is configured, while API-key responses do not depend
-on tile configuration.
+file (or JSON null when absent). Browser sessions and API clients receive the same coordinates,
+including when the map uses the offline outline.
 
 `POST /photos/assets/{asset_id}/preview` accepts `content_version_id`, `size`
 (`grid`, `fit`, or `large`), optional `person_id`, optional `face_id`, and

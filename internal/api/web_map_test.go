@@ -6,12 +6,15 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/paulmach/orb/geojson"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -247,5 +250,67 @@ func TestWebMapTileBrowserAllowlist(t *testing.T) {
 		{http.MethodGet, webMapTilePath + "/3/4"},
 	} {
 		assert.False(t, webSessionRequestAllowed(httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)), tc.method+" "+tc.path)
+	}
+}
+
+func TestWebMapOffline(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	path := filepath.Join(root, "private-map.pmtiles")
+	tiles := config.MapTilesConfig{PMTilesPath: path, Attribution: "Local data"}
+	mux := http.NewServeMux()
+	registerWeb(mux, true, "http://localhost:8080", "", "", tiles, nil)
+	get := func(url, span string) *httptest.ResponseRecorder {
+		t.Helper()
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		if span != "" {
+			r.Header.Set("Range", span)
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w
+	}
+	page := html.UnescapeString(get("/photos/map", "").Body.String())
+	require.Contains(t, page, `"pmtiles_url":"/api/daemon/web-map-pmtiles"`)
+	require.Contains(t, page, "© OpenStreetMap contributors · Local data")
+	require.Contains(t, page, `"host":""`)
+	require.NotContains(t, page, "private-map.pmtiles")
+	for _, endpoint := range []string{webMapArchivePath, webMapOutlinePath} {
+		require.True(t, webSessionRequestAllowed(httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint, nil)))
+		require.False(t, webSessionRequestAllowed(httptest.NewRequestWithContext(t.Context(), http.MethodGet, endpoint+"?path=x", nil)))
+	}
+	outline := get(webMapOutlinePath, "")
+	require.Equal(t, http.StatusOK, outline.Code)
+	fc, err := geojson.UnmarshalFeatureCollection(outline.Body.Bytes())
+	require.NoError(t, err)
+	require.Greater(t, len(fc.Features), 200)
+	require.Empty(t, fc.Features[0].Properties)
+	require.Less(t, outline.Body.Len(), 1<<20)
+	for _, setup := range []func(){
+		func() {},
+		func() { require.NoError(t, os.Mkdir(path, 0700)) },
+		func() {
+			require.NoError(t, os.Remove(path))
+			require.NoError(t, os.WriteFile(path, []byte("unrelated data"), 0600))
+		},
+	} {
+		setup()
+		res := get(webMapArchivePath, "bytes=0-4")
+		require.Equal(t, http.StatusBadGateway, res.Code)
+		require.NotContains(t, res.Body.String(), "private-map.pmtiles")
+		require.NotContains(t, res.Body.String(), "unrelated data")
+	}
+	header := make([]byte, 130)
+	copy(header, "PMTiles\x03")
+	header[99] = 1
+	copy(header[127:], []byte{1, 2, 3})
+	require.NoError(t, os.WriteFile(path, header, 0600))
+	response := get(webMapArchivePath, "bytes=127-129")
+	require.Equal(t, http.StatusPartialContent, response.Code)
+	require.Equal(t, []byte{1, 2, 3}, response.Body.Bytes())
+	require.Equal(t, "bytes 127-129/130", response.Header().Get("Content-Range"))
+	require.Contains(t, response.Header().Get("Cache-Control"), "no-store")
+	for _, span := range []string{"", "bytes=130-", "bytes=1-2,3-4"} {
+		require.Equal(t, http.StatusRequestedRangeNotSatisfiable, get(webMapArchivePath, span).Code)
 	}
 }
