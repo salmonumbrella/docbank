@@ -2398,8 +2398,8 @@ every located photo. Each row always carries asset ID, display file ID,
 revision, name, and coordinates. Capture time, file modified time, dimensions,
 and `rotation` appear only when set. A ready grid preview sends just
 `grid_generation_id` with `grid_width` and `grid_height`, and any other grid
-sends `grid_state`. Rows carry no preview URL, SHA-256, size, or media type, so a
-page is about 45% smaller than the `"map"` page. Coordinates are null for a
+sends `grid_state`. Rows carry no preview URL, SHA-256, size, or media type.
+Coordinates are null for a
 browser session whose map tiles are off, as with `"map"`. A snapshot cursor
 belongs to the projection that opened it, so reusing it with another projection
 fails with `invalid_cursor`.
