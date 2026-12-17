@@ -26,6 +26,8 @@ type PhotoFlagRow struct {
 	Flag    string `json:"flag" enum:",pick,reject"`
 }
 
+const photoSortAddedTime = "added_time"
+
 // LookupPhotoFlags returns current display flags for live, visible assets in ID order.
 func (s *Store) LookupPhotoFlags(ctx context.Context, assetIDs []string) ([]PhotoFlagRow, error) {
 	for _, id := range assetIDs {
@@ -196,7 +198,7 @@ func (s *Store) ListPhotoAssets(
 		if len(request.assetIDs) > 0 {
 			// Selected exports seek asset IDs before sorting their small result.
 			from = photoJoins(photoBrowseDisplayFrom, postgres)
-			if sortField == "added_time" {
+			if sortField == photoSortAddedTime {
 				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
 			}
 		}
@@ -245,7 +247,7 @@ func (s *Store) ListPhotoAssets(
 			scope.match.sql = `a.asset_id=xq.asset_id AND (` + scope.match.sql + `)`
 			scope.queue = ` CROSS JOIN photo_xmp_unsettled xq`
 			from = displayFrom
-			if sortField == "added_time" {
+			if sortField == photoSortAddedTime {
 				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
 			}
 		}
@@ -320,7 +322,7 @@ func (s *Store) ListPhotoAssets(
  LEFT JOIN source_metadata_generations mg ON mg.generation_id=h.generation_id
  LEFT JOIN photo_timeline pl ON pl.file_id=f.file_id`
 			from = displayFrom
-			if sortField == "added_time" {
+			if sortField == photoSortAddedTime {
 				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
 			}
 			scope.match = joinCompiledFragments([]compiledQueryFragment{seek.filter, scope.match}, ` AND `)
@@ -436,13 +438,13 @@ func (s *Store) ListPhotoAssets(
 				order := key + ` ` + primary + `,a.asset_id ASC`
 				where := key + `>''`
 				var args []any
-				if sortField == "added_time" {
+				if sortField == photoSortAddedTime {
 					where = `sm.set_id=? AND ` + where
 					args = append(args, compiled.Query.Filters.SetIDs[0])
 				}
 				if missing {
 					pageFrom = displayFrom
-					if sortField == "added_time" {
+					if sortField == photoSortAddedTime {
 						continue
 					}
 					key = photoBrowseMissingKeyForBackend(sortField, postgres)
@@ -674,7 +676,7 @@ func photoIndexHint(index string, postgres bool) string {
 
 func photoBrowseOrderForBackend(field string, postgres bool) (from, key string, ok bool) {
 	switch field {
-	case "added_time":
+	case photoSortAddedTime:
 		from = `photo_set_members sm CROSS JOIN photo_assets a ON a.asset_id=sm.asset_id ` + strings.TrimPrefix(photoBrowseDisplayFrom, `photo_assets a`)
 		key = "sm.added_at"
 	case "capture_time":
@@ -718,7 +720,7 @@ func photoBrowseOrderForBackend(field string, postgres bool) (from, key string, 
 }
 
 func validatePhotoQuerySort(value query.Query) error {
-	if value.Sort.Field == "added_time" && len(value.Filters.SetIDs) != 1 {
+	if value.Sort.Field == photoSortAddedTime && len(value.Filters.SetIDs) != 1 {
 		return fmt.Errorf("%w: added_time requires exactly one filters.set_ids album", ErrInvalidPhotoQuery)
 	}
 	return nil

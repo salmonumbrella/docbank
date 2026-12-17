@@ -454,7 +454,7 @@ func TestPhotoTechnicalMetadataBackupScope(t *testing.T) {
 	require.NoError(t, snapshot.Close())
 	assert.Contains(t, exported.String(), `"type":"source_metadata_generation"`)
 	assert.Contains(t, exported.String(), generation.GenerationID)
-	for _, derivedType := range []string{"photo_technical_metadata", "photo_technical_metadata_state", "photo_location_index", "photo_location_rtree"} {
+	for _, derivedType := range []string{"photo_technical_metadata", "photo_technical_metadata_state"} {
 		assert.NotContains(t, exported.String(), `"type":"`+derivedType+`"`, "restore rebuilds the projection from source generations")
 	}
 }

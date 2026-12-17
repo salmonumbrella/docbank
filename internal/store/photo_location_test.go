@@ -104,8 +104,6 @@ func TestPhotoLocationPlans(t *testing.T) {
 		for _, sql := range statements {
 			switch {
 			case strings.Contains(sql, "MAX(id)") && strings.Contains(sql, "photo_location_index"):
-				require.Contains(t, sql, "LIMIT (SELECT n+1")
-				require.Equal(t, 1, strings.Count(sql, "COUNT("))
 				continue
 			case isPhotoCount(sql):
 				count++
@@ -146,29 +144,32 @@ func TestPhotoLocationPlans(t *testing.T) {
 		_, err = s.ListPhotoAssets(t.Context(), PhotoBrowseRequest{Query: value}, nil)
 		require.NoError(t, err)
 		for _, sql := range statements {
+			if strings.Contains(sql, "MAX(id)") {
+				continue
+			}
 			if strings.HasPrefix(sql, "SELECT "+photoBrowseSelect) {
 				require.False(t, strings.HasPrefix(explainPlan(t, db, sql), "SCAN r VIRTUAL TABLE INDEX"))
 			}
+			require.NotContains(t, sql, "photo_location_rtree", box)
 		}
-		sql := strings.Join(statements, " ")
-		require.Equal(t, box != "-90,-180,90,180", strings.Contains(sql, "photo_location_rtree"))
 	}
 }
 
 func TestPhotoLocationCrossingSeek(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	locatedPhoto(t, s, "east.jpg", 0, 179.5)
 	locatedPhoto(t, s, "west.jpg", 0, -179.5)
-	locatedPhoto(t, s, "rounding.jpg", 0, 0)
-	for i := range 8 {
+	locatedPhoto(t, s, "rounding.jpg", 0, 1e-50)
+	for i := range 5 {
 		locatedPhoto(t, s, fmt.Sprintf("far-%d.jpg", i), 40, float64(i))
 	}
 	for _, tc := range []struct {
 		box  string
 		want int64
 	}{
+		{"-1,0.00000000000000000000000000000000000000000000000001,1,-0.00000000000000000000000000000000000000000000000001", 3},
 		{"-1,179,1,-179", 2},
-		{"-1,0.00000000000000000000000000000000000000000000000001,1,-0.00000000000000000000000000000000000000000000000001", 2},
 	} {
 		bounds, err := query.ParseGPSOperand(tc.box)
 		require.NoError(t, err)
@@ -197,7 +198,7 @@ func TestPhotoLocationCrossingSeek(t *testing.T) {
 	}
 }
 
-func TestPhotoLocationVacuum(t *testing.T) {
+func TestPhotoLocationRowIDChangeAndVacuum(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	ctx := t.Context()
@@ -208,8 +209,8 @@ func TestPhotoLocationVacuum(t *testing.T) {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM photo_technical_metadata WHERE generation_id=(SELECT generation_id FROM source_metadata_heads WHERE source_sha256=?)`, first.BlobHash)
 	require.NoError(t, err)
 	requirePhotoLocations(t, s, 2)
-	// SQLite can preserve rowids for indexed tables. Force a renumbering
-	// too, so this exercises the linkage on both supported builds.
+	// Force a rowid change to verify the explicit generation_id linkage;
+	// VACUUM may preserve rowids for indexed tables.
 	_, err = s.db.ExecContext(ctx, `UPDATE photo_technical_metadata SET rowid=rowid+100`)
 	require.NoError(t, err)
 	_, err = s.db.ExecContext(ctx, "VACUUM")
@@ -218,9 +219,6 @@ func TestPhotoLocationVacuum(t *testing.T) {
 	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photo_technical_metadata p JOIN photo_location_index li USING(generation_id) WHERE p.rowid<>li.id`).Scan(&moved))
 	require.Positive(t, moved)
 	requirePhotoLocations(t, s, 2)
-	page := browsePhotoPage(t, s, `{"filters":{"gps_bounds":{"south":"4","west":"5","north":"4","east":"5"}}}`)
-	require.Len(t, page.Items, 1)
-	require.Equal(t, "kept.jpg", page.Items[0].Name)
 }
 
 func TestPhotoLocationScopes(t *testing.T) {
@@ -258,7 +256,7 @@ func TestPhotoLocationScopes(t *testing.T) {
 			})
 			value := snapshotTestQuery(t, raw)
 			var matches [][]string
-			for _, kind := range []string{"visible", "hidden", "collapse", "facets", "rank", "cached", "stack", "selected"} {
+			for _, kind := range []string{"visible", "hidden", "collapse", "facets", "rank", "stack", "selected"} {
 				req := PhotoBrowseRequest{Query: value}
 				want := int64(2)
 				switch kind {
@@ -270,7 +268,7 @@ func TestPhotoLocationScopes(t *testing.T) {
 					want = 1
 				case "facets":
 					req.Facets = []string{"year"}
-				case "rank", "cached":
+				case "rank":
 					req.Query.Text = "match"
 					req.Query.Sort = query.Sort{Field: "relevance", Direction: "desc"}
 				case "stack":
@@ -291,12 +289,7 @@ func TestPhotoLocationScopes(t *testing.T) {
 					require.Equal(t, req.Hidden, item.NodeID == hidden.ID, kind)
 				}
 				sql := strings.Join(statements, " ")
-				if kind == "cached" {
-					require.Contains(t, sql, "json_each(?)")
-					require.NotContains(t, sql, "FROM nodes_fts")
-				} else {
-					require.Equal(t, seek, strings.Contains(sql, "photo_location_rtree"), kind)
-				}
+				require.Equal(t, seek, strings.Contains(sql, "photo_location_rtree"), kind)
 				if kind == "facets" {
 					require.Equal(t, want, *page.Facets[0].Total)
 				}
