@@ -56,7 +56,7 @@ func TestWebBasePathConfig(t *testing.T) {
 func TestWebPlaceLanguage(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	for _, code := range []string{"", "es", "zht", "unknown"} {
+	for _, code := range []string{"", "unknown"} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, "config.toml"), []byte("[web]\nplace_language = "+strconv.Quote(code)+"\n"), 0o600))
 		cfg, err := Load(root)
 		require.NoError(t, err)

@@ -103,14 +103,14 @@ which falls back to the source name.
 
 ## Output checksums
 
-Verified by `internal/store/geo_test.go::TestEmbeddedDataChecksums`, which
+Verified by `internal/store/photo_technical_metadata_test.go::TestPhotoTechnicalProjectionRecipeIsPinnedToMapData`, which
 hashes the decompressed bytes of each embedded gzip file. The
 checksums pin the content, not a particular gzip encoding. Update
 these checksums when re-vendoring, and bump
 `store.PhotoTechnicalProjectionRecipe` so stored location labels are
 re-derived. Bump the recipe for resolver changes too.
-`TestPhotoTechnicalProjectionRecipeIsPinnedToMapData` fails when the data
-changes, as a reminder; it cannot verify that the recipe was bumped.
+The test fails when the data changes, as a reminder; it cannot verify that
+the recipe was bumped.
 
 | File | SHA256 |
 |---|---|
