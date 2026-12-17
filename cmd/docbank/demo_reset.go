@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json/v2"
 	"errors"
@@ -12,12 +13,12 @@ import (
 	"slices"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"go.kenn.io/kit/fslink"
-	"go.kenn.io/kit/pack"
-	"go.kenn.io/kit/packstore"
 
-	"go.kenn.io/docbank/internal/canonical"
+	"go.kenn.io/docbank/internal/api"
+	"go.kenn.io/docbank/internal/apiclient"
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/docbank/internal/home"
 	"go.kenn.io/docbank/internal/processing"
@@ -32,46 +33,16 @@ const (
 // Runtime records and the temporary names used by Kit's runtime store.
 var demoRuntimeFile = regexp.MustCompile(`^(daemon\.[1-9][0-9]*\.json|\.daemon\.[1-9][0-9]*\.json\.tmp-[0-9]+|\.daemon\.write-check-[0-9]+)$`)
 
-var (
-	demoLog       = regexp.MustCompile(`^docbank-[0-9]{4}-[0-9]{2}-[0-9]{2}\.log$`)
-	demoShard     = regexp.MustCompile(`^[0-9a-f]{2}$`)
-	demoPackShard = regexp.MustCompile(`^[0-9a-z]{2}$`)
-)
-
-// A recognized directory is not blanket permission to remove arbitrary
-// files inside it. Only accept paths belonging to the managed layout.
+// Managed subdirectories are walked without following links. Their regular
+// contents are included in the confirmation inventory.
 func knownDemoEntry(prefix, name string, mode os.FileMode) bool {
 	if !mode.IsRegular() && mode.Type() != os.ModeDir {
 		return false
 	}
 	if prefix != "" {
-		switch filepath.ToSlash(prefix) {
-		case "logs":
-			return mode.IsRegular() && demoLog.MatchString(name)
-		case processing.ExportArchiveDirectory:
-			id, ok := strings.CutSuffix(name, ".zip")
-			return mode.IsRegular() && ok && daemonconn.IsCanonicalUUIDv4(id)
-		case "blobs":
-			if mode.IsRegular() {
-				return name == ".packstore-owner.json"
-			}
-			return name == "tmp" || name == "packs" || demoShard.MatchString(name)
-		case "blobs/packs":
-			return mode.IsDir() && demoPackShard.MatchString(name)
-		}
-		parent, shard := filepath.Dir(prefix), filepath.Base(prefix)
-		if !mode.IsRegular() || !strings.HasPrefix(name, shard) {
-			return false
-		}
-		switch filepath.ToSlash(parent) {
-		case "blobs":
-			return demoShard.MatchString(shard) && canonical.IsSHA256Hex(strings.TrimSuffix(name, ".zst"))
-		case "blobs/packs":
-			id, ok := strings.CutSuffix(name, packstore.PackExt)
-			return ok && pack.IsValidPackID(id)
-		}
-		return false
+		return true
 	}
+
 	var layout home.Layout
 	db := layout.DBPath()
 	switch name {
@@ -209,7 +180,7 @@ func inspectDemo(ctx context.Context, root *os.Root) (demoInventory, error) {
 	return inv, nil
 }
 
-func (inv *demoInventory) warning(dir string) error {
+func (inv *demoInventory) warning(dir, logical string) error {
 	var report strings.Builder
 	w := tabwriter.NewWriter(&report, 2, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "NAME\tKIND\tFILES\tBYTES")
@@ -218,12 +189,19 @@ func (inv *demoInventory) warning(dir string) error {
 	}
 	_, _ = fmt.Fprintf(w, "Total\t\t%d\t%d\n", inv.files, inv.bytes)
 	_ = w.Flush()
+	report.WriteString("Paths to remove:\n")
+	paths := append([]string(nil), inv.remove...)
+	paths = append(paths, demoMarker)
+	slices.Sort(paths)
+	for _, path := range paths {
+		_, _ = fmt.Fprintf(&report, "  %q\n", path)
+	}
+	report.WriteString(logical)
 	_, _ = fmt.Fprintf(&report, "Everything under %s will be deleted, including documents, tags and settings added since the demo was created. Docbank cannot tell which those are.\nTo delete and rebuild, run docbank demo %s --reset --confirm-reset", dir, quoteDemoPath(dir))
 	return usageError(errors.New(report.String()))
 }
 
 func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Writer) (retErr error) {
-	// The first inspection is strictly read-only, even with a live daemon.
 	root, err := fslink.OpenRoot(layout.Root)
 	if err != nil {
 		return usageError(fmt.Errorf("opening demo directory: %w", err))
@@ -233,10 +211,6 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 	if err != nil {
 		return err
 	}
-	if !confirm {
-		return inv.warning(layout.Root)
-	}
-	// Lock this exact directory, not a replacement at the same path.
 	lock, err := layout.TryLockExclusiveRoot(root)
 	if errors.Is(err, home.ErrVaultLocked) {
 		return withHint(err, "stop the demo first with "+demoCommand(layout.Root, []string{"daemon", "stop"}))
@@ -244,10 +218,50 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 	if err != nil {
 		return err
 	}
-	defer func() { retErr = errors.Join(retErr, lock.Release()) }()
+	held := true
+	defer func() {
+		if held {
+			retErr = errors.Join(retErr, lock.Release())
+		}
+	}()
 	inv, err = inspectDemo(ctx, root)
 	if err != nil {
 		return err
+	}
+	if !confirm {
+		// Never run a daemon using edited configuration, including a missing file.
+		config, readErr := readDemoConfig(root)
+		if readErr != nil || !bytes.Equal(config, []byte(demoConfig)) {
+			return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable (configuration was not run).\n")
+		}
+		_, statErr := root.Lstat(filepath.Base(layout.DBPath()))
+		if errors.Is(statErr, os.ErrNotExist) {
+			return inv.warning(layout.Root, "No database exists; seed was interrupted.\n")
+		}
+		if statErr != nil {
+			return statErr
+		}
+		if err := lock.Release(); err != nil {
+			return err
+		}
+		held = false
+		logical, err := demoLogicalInventory(ctx, layout)
+		if err != nil {
+			return err
+		}
+		lock, err = layout.TryLockExclusiveRoot(root)
+		if errors.Is(err, home.ErrVaultLocked) {
+			return withHint(err, "stop the demo first with "+demoCommand(layout.Root, []string{"daemon", "stop"}))
+		}
+		if err != nil {
+			return err
+		}
+		held = true
+		inv, err = inspectDemo(ctx, root)
+		if err != nil {
+			return err
+		}
+		return inv.warning(layout.Root, logical)
 	}
 	if _, err := fmt.Fprintf(out, "Deleting %d files, %d bytes from %s\n", inv.files-1, inv.bytes, layout.Root); err != nil {
 		return fmt.Errorf("reporting demo reset: %w", err)
@@ -267,4 +281,69 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 		return fmt.Errorf("removing demo marker: %w", err)
 	}
 	return nil
+}
+
+// readDemoConfig opens only the validated regular file, without following links.
+func readDemoConfig(root *os.Root) ([]byte, error) {
+	f, err := fslink.OpenInRoot(root, "config.toml", os.O_RDONLY, 0)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, int64(len(demoConfig)+1)))
+}
+
+func demoLogicalInventory(ctx context.Context, layout home.Layout) (report string, retErr error) {
+	c, stop, err := daemonconn.EnsureAt(ctx, layout.Root, demoDaemonEnv(os.Environ(), layout))
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		_ = c.Close()
+		cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		retErr = errors.Join(retErr, stop(cleanup))
+	}()
+	var b strings.Builder
+	b.WriteString("Live documents:\n")
+	cursor := ""
+	for {
+		page, err := c.ListDocuments(ctx, api.DocumentQuery{PageSize: 250, Cursor: cursor})
+		if err != nil {
+			return "", err
+		}
+		for _, item := range page.Items {
+			_, _ = fmt.Fprintf(&b, "  %q\n", item.Path)
+		}
+		if page.NextCursor == "" {
+			break
+		}
+		cursor = page.NextCursor
+	}
+	b.WriteString("Trash roots (directory descendants are not individually listed):\n")
+	trash, err := c.API().ListTrash(ctx, &apiclient.ListTrashRequestOptions{Query: &apiclient.ListTrashQuery{Limit: new(int64(0))}})
+	if err != nil {
+		return "", err
+	}
+	for _, item := range trash.Items {
+		_, _ = fmt.Fprintf(&b, "  %q (id %d, %s)\n", item.Name, item.ID, item.Kind)
+	}
+	b.WriteString("Tags:\n")
+	for offset := 0; ; {
+		page, err := c.Tags(ctx, 100, offset)
+		if err != nil {
+			return "", err
+		}
+		for _, item := range page.Items {
+			_, _ = fmt.Fprintf(&b, "  %q\n", item.Name)
+		}
+		offset += len(page.Items)
+		if offset >= page.Total {
+			break
+		}
+		if len(page.Items) == 0 {
+			return "", errors.New("empty tag page")
+		}
+	}
+	return b.String(), nil
 }

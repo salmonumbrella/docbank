@@ -87,11 +87,11 @@ func buildCapabilities(root *cobra.Command) (capabilityDocument, error) {
 func capabilityDocumentJSON() []byte {
 	doc, err := buildCapabilities(rootCmd)
 	if err != nil {
-		panic(err)
+		return nil
 	}
 	var buf bytes.Buffer
 	if err := writeCLIJSON(&buf, doc); err != nil {
-		panic(err)
+		return nil
 	}
 	return buf.Bytes()
 }

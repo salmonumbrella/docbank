@@ -84,7 +84,7 @@ func registerResourceSurface(server *sdkmcp.Server, lease *daemonLease, logger *
 		document := string(capabilities)
 		server.AddResource(&sdkmcp.Resource{
 			URI: uri, Name: "docbank-capabilities", MIMEType: "application/json", Size: int64(len(document)),
-			Description: "Static CLI command effects and MCP tool hints for this build, including disabled tools.",
+			Description: "Static CLI command effects and MCP tool hints for this build, including disabled tools; hosted-vault policy can hide tools on a particular server.",
 		}, func(context.Context, *sdkmcp.ReadResourceRequest) (*sdkmcp.ReadResourceResult, error) {
 			return &sdkmcp.ReadResourceResult{
 				Contents: []*sdkmcp.ResourceContents{{URI: uri, MIMEType: "application/json", Text: document}},

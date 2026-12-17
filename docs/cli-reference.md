@@ -115,12 +115,11 @@ argument array. Invoke `docbank` with those arguments and set `DOCBANK_HOME`
 to `home` for each call.
 
 **Reset deletes the whole demo, including any work you added.** Use `--reset`
-to inspect file counts and byte totals by top-level entry. It exits 2 and
-leaves the vault unchanged, even if the demo is pristine. Docbank cannot
+to inspect live documents, restorable trash roots, tags, and file counts and byte totals by top-level entry. It exits 2 even if the demo is pristine. Preview starts and stops an isolated local daemon; it refuses a locked vault with exit 5. If the configuration was edited or is missing, the report identifies it and skips the logical listing without running that configuration. Docbank cannot
 distinguish your additions from the original data. Copy out anything you
 want to keep and stop the demo daemon before repeating the command with
-`--reset --confirm-reset`. A locked demo exits 5 on confirmation. Reset
-never stops an owner. It checks the marker and contents again under the
+`--reset --confirm-reset`. A locked demo exits 5 on preview or confirmation. Reset
+never stops an existing owner. It checks the marker and contents again under the
 exclusive lock before deleting and seeding a new vault with a new ID.
 
 A missing or invalid marker, an unrecognized entry, a link or special file,

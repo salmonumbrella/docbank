@@ -108,8 +108,8 @@ func TestDemoTour(t *testing.T) {
 	status, _ := postDaemonMCP(t, "http://"+record.Address+"/mcp", record.Address, "synthetic-demo-token", "server/discover")
 	assert.NotEqual(t, http.StatusOK, status)
 	assert.NoFileExists(t, filepath.Join(f.dir, posthog.InstallFileName))
-	_, diag := f.run(t, exitUsage, "demo", f.dir, "--reset")
-	require.Contains(t, diag, "Everything under")
+	_, diag := f.run(t, exitBusy, "demo", f.dir, "--reset")
+	require.Contains(t, diag, "daemon stop")
 	_, diag = f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset")
 	require.Contains(t, diag, "daemon stop")
 	again, _, found, err := daemonconn.Find(t.Context(), f.dir)
@@ -208,7 +208,22 @@ func TestDemoReset(t *testing.T) {
 			for _, line := range []string{"config.toml", "blobs", "docbank.db", demoMarker, "Total", "Everything under", "documents, tags and settings", "--confirm-reset"} {
 				assert.Contains(t, diag, line)
 			}
-			require.Equal(t, before, demoSnapshot(t, f.dir))
+			if change == "document" {
+				assert.Contains(t, diag, "/survey/added.txt")
+			}
+			if change == "tag" {
+				assert.Contains(t, diag, "additional")
+			}
+			if change == "config" {
+				assert.Contains(t, diag, "config.toml changed")
+			} else {
+				_, _, found, err := daemonconn.Find(t.Context(), f.dir)
+				require.NoError(t, err)
+				assert.False(t, found, "preview daemon must stop")
+			}
+			if change == "config" {
+				require.Equal(t, before, demoSnapshot(t, f.dir))
+			}
 			second := f.create(t, "--reset", "--confirm-reset")
 			assert.NotEqual(t, first.VaultID, second.VaultID)
 			assert.Equal(t, first.Commands, second.Commands)
@@ -249,7 +264,7 @@ func TestDemoRefusesUnsafeHomes(t *testing.T) {
 }
 
 func TestDemoRefusesUnrecognizedReset(t *testing.T) {
-	for _, name := range []string{"missing", "marker-dir", "unknown-format", "large-marker", "nested-file", "marker-link", "stray-file", "stray-dir", "nested-link", "root-link", "junction", "top-link", "lock-link", "wrong-kind"} {
+	for _, name := range []string{"missing", "marker-dir", "unknown-format", "large-marker", "marker-link", "stray-file", "stray-dir", "nested-link", "root-link", "junction", "top-link", "lock-link", "wrong-kind"} {
 		t.Run(name, func(t *testing.T) {
 			f := newDemoFixture(t)
 			require.NoError(t, os.Mkdir(f.dir, 0o700))
@@ -274,10 +289,7 @@ func TestDemoRefusesUnrecognizedReset(t *testing.T) {
 					want = "blobs"
 				}
 				require.NoError(t, os.WriteFile(filepath.Join(f.dir, want), []byte("unrecognized"), 0o600))
-			case "nested-file":
-				want = "not-a-log.txt"
-				require.NoError(t, os.Mkdir(filepath.Join(f.dir, "logs"), 0o700))
-				require.NoError(t, os.WriteFile(filepath.Join(f.dir, "logs", want), []byte("keep"), 0o600))
+
 			case "stray-dir":
 				want = "extra"
 				require.NoError(t, os.Mkdir(filepath.Join(f.dir, want), 0o700))
@@ -332,6 +344,7 @@ func TestDemoInterruptedAndLocked(t *testing.T) {
 	defer func() { _ = lock.Release() }()
 	f.run(t, exitBusy, "demo", f.dir)
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, demoMarker), []byte(`{"format":1}`), 0o600))
+	f.run(t, exitBusy, "demo", f.dir, "--reset")
 	f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset")
 	require.NoError(t, lock.Release())
 	f.create(t, "--reset", "--confirm-reset")

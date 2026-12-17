@@ -65,6 +65,9 @@ func TestCapabilitiesDrift(t *testing.T) {
 	var pins []string
 	for _, entry := range doc.Commands {
 		path := entry.Path
+		encoded, err := json.Marshal(entry)
+		require.NoError(t, err)
+		pins = append(pins, "command\t"+string(encoded))
 		assert.False(t, seen[path], path)
 		seen[path] = true
 		cmd, rest, err := rootCmd.Find(strings.Fields(strings.TrimPrefix(path, "docbank ")))
