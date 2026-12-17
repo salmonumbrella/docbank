@@ -352,11 +352,12 @@ func demoDigest(ctx context.Context, root *os.Root, inv demoInventory) (string, 
 		if !info.Mode().IsRegular() {
 			return "", fmt.Errorf("unsafe demo entry %q", path)
 		}
-		if info.Size() < 0 {
+		fileSize := info.Size()
+		if fileSize < 0 {
 			return "", fmt.Errorf("negative size for demo entry %q", path)
 		}
 		_, _ = h.Write([]byte{0})
-		binary.BigEndian.PutUint64(size[:], uint64(info.Size()))
+		binary.BigEndian.PutUint64(size[:], uint64(fileSize))
 		_, _ = h.Write(size[:])
 		f, err := fslink.OpenInRoot(root, path, os.O_RDONLY, 0)
 		if err != nil {
