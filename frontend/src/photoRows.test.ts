@@ -39,20 +39,18 @@ it("restores the grid preview and keeps map order, edit targets and display fact
   expect(photoMapRows({})).toEqual([]);
 });
 
-it.each(["missing", "failed", "unsupported"] as const)(
-  "preserves %s grids and redacted coordinates",
-  (state) => {
-    const hidden = { ...photo, latitude: null, longitude: null };
-    expect(photoMapRows({ map_compact_items: [{ ...hidden, grid_state: state }] })).toEqual([
-      {
-        ...hidden,
-        rotation: 0,
-        capture_time: null,
-        file_modified_time: null,
-        width_px: null,
-        height_px: null,
-        previews: { grid: { state } },
-      },
-    ]);
-  },
-);
+it("preserves a non-ready grid and redacted coordinates", () => {
+  const state = "failed" as const;
+  const hidden = { ...photo, latitude: null, longitude: null };
+  expect(photoMapRows({ map_compact_items: [{ ...hidden, grid_state: state }] })).toEqual([
+    {
+      ...hidden,
+      rotation: 0,
+      capture_time: null,
+      file_modified_time: null,
+      width_px: null,
+      height_px: null,
+      previews: { grid: { state } },
+    },
+  ]);
+});

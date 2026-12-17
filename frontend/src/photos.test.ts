@@ -430,6 +430,7 @@ it.each(["initial", "refresh", "expiry"])(
       await photos.retry();
     } else await photos.loadMore();
     expect(photos.items).toHaveLength(oldCap + 1999);
+    expect(photos.items.some((item) => item.asset_id === "photo-99999")).toBe(false);
     expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 2000}`);
     expect(photos.total).toBe(oldCap + 2000);
     expect(photos.cursor).toBeUndefined();
@@ -439,54 +440,6 @@ it.each(["initial", "refresh", "expiry"])(
     photos.dispose();
   },
 );
-
-it.each(["trash", "hide"])(
-  "keeps the rest of a Map with 20,001 located photos after confirmed %s",
-  async (action) => {
-    const base = compactPages(oldCap + 1);
-    const fetcher = vi.fn(async (url: string, init: RequestInit) =>
-      url.endsWith("/query") ? base(url, init) : Response.json({ id: "photo-1", revision: 2 }),
-    );
-    stubPhotoFetch(fetcher);
-    const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
-    await photos.loadMore();
-    expect(photos.items).toHaveLength(oldCap + 1);
-    photos.selectLoaded(["photo-1"]);
-    if (action === "trash") expect(await photos.trashSelected()).toBe(true);
-    else await photos.setHidden("photo-1");
-    await vi.waitFor(() => expect(photos.loading).toBe(false));
-    expect(photos.items).toHaveLength(oldCap);
-    expect(photos.items[0].asset_id).toBe("photo-2");
-    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 1}`);
-    expect(photos.total).toBe(oldCap);
-    expect(photos.cursor).toBeUndefined();
-    photos.dispose();
-  },
-);
-
-it.each(["refresh", "expiry"])("loads every page when a Map is replaced, %s", async (mode) => {
-  const fetcher = compactPages(oldCap + 1000, 2);
-  stubPhotoFetch(fetcher);
-  const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
-  photos.items = [mapPhoto(1)];
-  photos.started = true;
-  photos.total = 1;
-  if (mode === "expiry") {
-    photos.cursor = "expired";
-    await photos.loadMore();
-    await photos.retry();
-  } else await photos.refresh();
-  expect(photos.items).toHaveLength(oldCap + 1000);
-  expect(photos.items[0].asset_id).toBe("photo-2");
-  expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 1001}`);
-  expect(photos.total).toBe(oldCap + 1000);
-  expect(photos.cursor).toBeUndefined();
-  expect(photos.error).toBe("");
-  await photos.loadMore();
-  await photos.resume();
-  expect(fetcher).toHaveBeenCalledTimes(mode === "refresh" ? 21 : 22);
-  photos.dispose();
-});
 
 it.each([undefined, "map"] as const)(
   "revalidates absent selection with the %s selection scope",

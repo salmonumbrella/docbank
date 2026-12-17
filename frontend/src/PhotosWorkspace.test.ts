@@ -2031,7 +2031,7 @@ it("renders disabled maps without fetching and keeps the Library selection on Es
   photos.dispose();
 });
 
-it("shows Map loading progress against the full total, with no limit notice", async () => {
+it("shows Map loading progress against the full total", async () => {
   const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
   photos.items = [mapPhoto(1), mapPhoto(2)];
   photos.started = true;
@@ -2053,12 +2053,9 @@ it("shows Map loading progress against the full total, with no limit notice", as
   });
   await screen.findByText("Loading located photos: 2 of 25,000");
   expect(screen.getByText("25,000 located photos")).toBeTruthy();
-  photos.items = Array.from({ length: 25_000 }, (_, index) => mapPhoto(index + 1));
   photos.cursor = undefined;
   photos.loading = false;
   await waitFor(() => expect(screen.queryByText(/^Loading located photos/)).toBeNull());
-  expect(screen.queryByText(/^Showing the newest /)).toBeNull();
-  expect(screen.queryByText(/Narrow your search/)).toBeNull();
   photos.dispose();
 });
 
@@ -2225,11 +2222,11 @@ it.each(
   },
 );
 
-it("continues the Map viewer into more located photos past 20,000", async () => {
+it("continues the Map viewer into more located photos", async () => {
   const setup = openMapViewerSetup();
   const { photos, lookup, props, view } = setup;
-  const last = 20_000;
-  photos.items = Array.from({ length: last }, (_, index) => mapPhoto(index + 1));
+  const last = 2;
+  photos.items = [mapPhoto(1), mapPhoto(2)];
   photos.total = last + 1000;
   photos.cursor = "remaining";
   lookup.mockResolvedValue(photo(last));

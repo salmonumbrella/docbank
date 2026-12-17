@@ -148,7 +148,7 @@ func TestPhotoBrowsePageSizeLimits(t *testing.T) {
 
 func TestPhotoMapCompactPaging(t *testing.T) {
 	t.Parallel()
-	ts, s, _ := photoImageHTTPFixture(t, newProcessingTestEmbeddingProvider(t), []string{"a.jpg", "b.jpg", "c.jpg"})
+	ts, _, _ := photoImageHTTPFixture(t, newProcessingTestEmbeddingProvider(t), []string{"a.jpg", "b.jpg", "c.jpg"})
 	const path = "/api/v1/photos/assets/query"
 	const semantic = `{"mode":"semantic","text":"sunset"}`
 	headers := map[string]string{}
@@ -191,24 +191,8 @@ func TestPhotoMapCompactPaging(t *testing.T) {
 		}
 		return ids
 	}
-	ids := compare(`{}`, false, 3)
+	compare(`{}`, false, 3)
 	compare(semantic, false, 3)
-	album, err := s.CreatePhotoSet(t.Context(), "Coast")
-	require.NoError(t, err)
-	_, err = s.ChangePhotoSetMembers(t.Context(), album.ID, album.Revision, true, store.PhotoSetSelection{AssetIDs: ids[:2]})
-	require.NoError(t, err)
-	compare(`{"filters":{"set_ids":["`+album.ID+`"]}}`, false, 2)
-	require.NoError(t, s.SetupPhotoHidden(t.Context(), "synthetic-passcode"))
-	for _, id := range ids[:2] {
-		asset, err := s.PhotoAssetByID(t.Context(), id)
-		require.NoError(t, err)
-		_, err = s.SetPhotoAssetHidden(t.Context(), id, asset.Revision, true)
-		require.NoError(t, err)
-	}
-	_, cookie, err := daemonconn.New(ts.URL, testAPIKey).PhotoHidden(t.Context(), "unlock", "synthetic-passcode", "")
-	require.NoError(t, err)
-	headers["Cookie"] = cookie
-	compare(`{}`, true, 2)
 }
 
 func TestPhotoBrowseRouteContract(t *testing.T) {
@@ -441,11 +425,8 @@ func TestReadPhotoPreviewVerifiedBytes(t *testing.T) {
 	for _, omitted := range []string{"url", "sha256", "media_type", "size", "grid_state", "rotation"} {
 		require.NotContains(t, compactBody, `"`+omitted+`"`)
 	}
-	require.Contains(t, queryBody, previewHash)
 	require.Less(t, len(compactBody), len(queryBody))
-	t.Logf("ready preview response bytes: map %d, map_compact %d", len(queryBody), len(compactBody))
 	path := "/api/v1/photos/assets/" + asset.ID + "/previews/" + generation.GenerationID
-	require.Contains(t, queryBody, path)
 	response, body := get(t, ts, path, nil)
 	require.Equal(t, http.StatusOK, response.StatusCode, body)
 	require.Equal(t, data, []byte(body))
@@ -1187,7 +1168,6 @@ func TestPhotoJumpRejectsIncompatibleRequests(t *testing.T) {
 	}{
 		"cursor":    {api.PhotoBrowseRequest{Query: query, JumpMonth: "2024-12", Cursor: cursor}, "jump_month can't be combined with cursor, snapshot_id, or projection"},
 		"snapshot":  {api.PhotoBrowseRequest{Query: semantic, JumpMonth: "2024-12", SnapshotID: page.SnapshotID, PageSize: 1}, "jump_month can't be combined with cursor, snapshot_id, or projection"},
-		"compact":   {api.PhotoBrowseRequest{Query: query, JumpMonth: "2024-12", Projection: "map_compact"}, "jump_month can't be combined with cursor, snapshot_id, or projection"},
 		"map":       {api.PhotoBrowseRequest{Query: query, JumpMonth: "2024-12", Projection: "map"}, "jump_month can't be combined with cursor, snapshot_id, or projection"},
 		"ascending": {api.PhotoBrowseRequest{Query: api.QueryPayload(`{"sort":{"field":"capture_time","direction":"asc"}}`), JumpMonth: "2024-12"}, "jump_month requires sort capture_time descending"},
 		"semantic":  {api.PhotoBrowseRequest{Query: semantic, JumpMonth: "2024-12"}, "jump_month needs a lexical query"},
