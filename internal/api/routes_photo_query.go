@@ -470,7 +470,7 @@ func (row PhotoMapRow) compact(grid store.PhotoPreviewSlot) PhotoMapCompactRow {
 		Rotation: row.Rotation, CaptureTime: row.CaptureTime, FileModifiedTime: row.FileModifiedTime,
 		WidthPX: row.WidthPX, HeightPX: row.HeightPX, Latitude: row.Latitude, Longitude: row.Longitude,
 	}
-	if grid.State == "ready" {
+	if grid.State == string(document.VisualPreviewReady) {
 		out.GridGenerationID = grid.Generation.GenerationID
 		out.GridWidth, out.GridHeight = grid.Generation.Preview.Output.Width, grid.Generation.Preview.Output.Height
 	} else {
