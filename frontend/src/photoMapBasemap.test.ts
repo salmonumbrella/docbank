@@ -109,12 +109,6 @@ it.each([
   expect(mocks.addProtocol).toHaveBeenCalledOnce();
 });
 
-it("still draws an archive whose metadata cannot be read", async () => {
-  mocks.getMetadata.mockRejectedValueOnce(new SyntaxError("Unexpected end of JSON input"));
-  await add();
-  expect(mocks.addProtocol).toHaveBeenCalledOnce();
-});
-
 it("reports a rejected session while reading the metadata", async () => {
   const denied = new APIError("denied", 401, "unauthorized");
   mocks.getMetadata.mockRejectedValueOnce(denied);

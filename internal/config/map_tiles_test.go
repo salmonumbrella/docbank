@@ -81,7 +81,7 @@ func TestMapTilesArchive(t *testing.T) {
 	both := tiles
 	both.TileURL = "https://example.org/{z}/{x}/{y}"
 	require.ErrorContains(t, both.Validate(), "either pmtiles_path or tile_url")
-	for _, invalid := range []string{"world.pmtiles", "https://example.org/world.pmtiles", "//host/archive.pmtiles"} {
+	for _, invalid := range []string{"world.pmtiles", "https://example.org/world.pmtiles"} {
 		tiles.PMTilesPath = invalid
 		require.ErrorContains(t, tiles.Validate(), "absolute local file")
 	}

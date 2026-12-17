@@ -145,7 +145,7 @@ func (m MapTilesConfig) Validate() error {
 		if m.TileURL != "" {
 			return errors.New("[web.map_tiles] choose either pmtiles_path or tile_url")
 		}
-		if !filepath.IsAbs(m.PMTilesPath) || strings.ContainsRune(m.PMTilesPath, 0) || strings.HasPrefix(m.PMTilesPath, `\\`) || strings.HasPrefix(m.PMTilesPath, "//") {
+		if !filepath.IsAbs(m.PMTilesPath) {
 			return errors.New("[web.map_tiles] pmtiles_path requires an absolute local file path")
 		}
 	}

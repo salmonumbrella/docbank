@@ -867,16 +867,7 @@ it("draws the world outline under the markers when no tiles are configured", asy
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("keeps markers and tells the owner when the outline cannot load or the session expired", async () => {
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({}, { status: 500 })));
-  setup([{ ...mapPhoto(1), latitude: 1, longitude: 1 }], undefined, outlineTiles);
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toBe(
-      "The world outline couldn't load. Reload this page to try again.",
-    ),
-  );
-  expect(mocks.cluster.addTo).toHaveBeenCalledOnce();
-  cleanup();
+it("hands an expired session on the outline request to sign-in", async () => {
   const onauthfailure = vi.fn();
   vi.stubGlobal(
     "fetch",

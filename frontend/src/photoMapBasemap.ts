@@ -17,23 +17,12 @@ let serial = 0;
 const protomapsLayers = new Set(["earth", "roads", "buildings", "boundaries"]);
 
 /**
- * False only when the archive declares its vector layers and none is a Protomaps one. Missing or
- * unreadable metadata passes, since the layers are then unknown. Only the declared layer ids are
- * read; nothing else the archive supplies is used. A rejected session still reaches the caller.
+ * False only when the archive declares its vector layers and none is a Protomaps one. Missing
+ * layer metadata passes, since the layers are then unknown. Only the declared layer ids are
+ * read; nothing else the archive supplies is used.
  */
 async function declaresProtomapsLayers(archive: PMTiles): Promise<boolean> {
-  let metadata: unknown;
-  try {
-    metadata = await archive.getMetadata();
-  } catch (cause) {
-    if (
-      cause instanceof APIError ||
-      (cause instanceof DOMException && cause.name === "AbortError")
-    ) {
-      throw cause;
-    }
-    return true;
-  }
+  const metadata = await archive.getMetadata();
   const declared = (metadata as { vector_layers?: unknown } | null)?.vector_layers;
   if (!Array.isArray(declared) || declared.length === 0) return true;
   return declared.some((entry) =>

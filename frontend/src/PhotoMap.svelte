@@ -49,7 +49,7 @@
   let frame: number | undefined;
   let coverFrame: number | undefined;
   let tileError = $state(false);
-  // Set when the outline or the local basemap fails; the markers stay usable on what drew.
+  // Set when the local basemap fails; the markers stay usable on the outline.
   let mapError = $state("");
   const failedTiles = new Set<string>();
   let scanned: PhotoMapRow[] = [];
@@ -432,7 +432,6 @@
         if (loads.signal.aborted) return;
         if (cause instanceof APIError && (cause.status === 401 || cause.status === 403))
           onauthfailure?.(cause);
-        else mapError = "The world outline couldn't load. Reload this page to try again.";
       };
       sessionResponse(mapOutlineURL, {
         session,
