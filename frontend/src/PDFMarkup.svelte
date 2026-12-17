@@ -165,7 +165,8 @@
 </script>
 
 <div class="markup">
-  <div class="markup-reader">
+  <!-- Frozen while saving so an edit can't land after the bytes were captured. -->
+  <div class="markup-reader" inert={busy}>
     <OriginalPreview
       {session}
       {source}

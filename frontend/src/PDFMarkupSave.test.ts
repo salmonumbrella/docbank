@@ -170,6 +170,21 @@ it("saves a copy under the typed name and shows the name the server chose", asyn
   });
 });
 
+it("freezes the reader while a save is in flight and thaws it after a copy", async () => {
+  let finish: (value: UploadReceipt) => void = () => {};
+  const { uploadFile } = open(() => new Promise<UploadReceipt>((resolve) => (finish = resolve)));
+  const frozen = () => (document.querySelector(".markup-reader") as HTMLElement).inert;
+  await edit();
+  expect(frozen()).toBe(false);
+  await click("Save as new file");
+  await click("Save new file");
+  await waitFor(() => expect(uploadFile).toHaveBeenCalledOnce());
+  expect(frozen()).toBe(true);
+  finish(receipt("Form (filled).pdf"));
+  await waitFor(() => expect(screen.getByText("Saved as Form (filled).pdf")).toBeTruthy());
+  expect(frozen()).toBe(false);
+});
+
 it("asks before discarding unsaved edits", async () => {
   const { onexit } = open(async () => receipt("x"));
   await click("Done");
