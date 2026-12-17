@@ -2024,8 +2024,10 @@ to `config.toml` and restart Docbank.
 pmtiles_path = "/maps/region.pmtiles"
 ```
 
-The path must point directly to a regular file. A symlink isn't one and
-fails. Omit `tile_url` when setting `pmtiles_path`. The daemon reads the file on demand. Signed-in
+Use an unambiguous local path, such as `C:\maps\region.pmtiles` on Windows;
+network share paths are not supported. The path must point directly to a regular
+file; a symlink fails. Omit `tile_url` when setting `pmtiles_path`. The daemon
+reads the file on demand. Signed-in
 clients can read the archive in ranges, so use only map data they may see.
 Stop the daemon before replacing the archive and reload the page after
 restarting. The path stays on the server.
@@ -2033,14 +2035,14 @@ restarting. The path stays on the server.
 MapLibre GL draws the vector tiles locally without downloading fonts or
 styles. The built-in style expects the Protomaps basemap layers `earth`,
 `water`, `landuse`, `roads`, `buildings` and `boundaries`, so use a Protomaps
-archive. When an archive declares its vector layers and none is one of those,
-such as an OpenMapTiles archive, the map shows the outline and the notice
+archive. When an archive declares its vector layers and none is `earth`, `roads`,
+`buildings` or `boundaries`, such as an OpenMapTiles archive, the map shows the outline and the notice
 "Map basemap couldn't load. Check pmtiles_path in config.toml, then restart
 Docbank." An archive that doesn't declare its layers is drawn, and can leave
 only the outline if its schema differs. Local detail omits place
-labels and needs WebGL. Map data ©
+labels and needs WebGL 2. Map data ©
 [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
-Set `attribution` for any additional credit. If WebGL is unavailable or
+Set `attribution` for any additional credit. If WebGL 2 is unavailable or
 the archive can't load, the map keeps the outline.
 
 To use an online provider instead, open **Settings → Photos**, pick a

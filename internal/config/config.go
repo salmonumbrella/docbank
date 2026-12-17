@@ -140,12 +140,23 @@ func (m MapTilesConfig) Host() string {
 	return u.Host
 }
 
+// isNetworkMapPath rejects UNC shares on every platform while allowing the
+// extended Windows syntax for an absolute local drive.
+func isNetworkMapPath(path string) bool {
+	p := strings.ReplaceAll(path, `\`, "/")
+	if !strings.HasPrefix(p, "//") {
+		return false
+	}
+	return !(len(p) >= 7 && strings.HasPrefix(p, "//?/") &&
+		((p[4] >= 'A' && p[4] <= 'Z') || (p[4] >= 'a' && p[4] <= 'z')) && p[5:7] == ":/")
+}
+
 func (m MapTilesConfig) Validate() error {
 	if m.PMTilesPath != "" {
 		if m.TileURL != "" {
 			return errors.New("[web.map_tiles] choose either pmtiles_path or tile_url")
 		}
-		if !filepath.IsAbs(m.PMTilesPath) {
+		if !filepath.IsAbs(m.PMTilesPath) || isNetworkMapPath(m.PMTilesPath) {
 			return errors.New("[web.map_tiles] pmtiles_path requires an absolute local file path")
 		}
 	}

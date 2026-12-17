@@ -45,6 +45,8 @@ func TestBrowserRestart(t *testing.T) {
 		{name: "no field", localText: true, body: map[string]any{}, wantWindow: true, status: http.StatusAccepted},
 		{name: "host view", localText: true, body: map[string]any{"open_window": false}, status: http.StatusAccepted},
 		{name: "watch", watch: true, wantWindow: true, status: http.StatusAccepted},
+		{name: "map zoom", config: "[web.map_tiles]\nmax_zoom = 8\n", wantWindow: true, status: http.StatusAccepted},
+		{name: "map attribution", config: "[web.map_tiles]\nattribution = \"Example outline\"\n", wantWindow: true, status: http.StatusAccepted},
 		{name: "offline archive", config: "[web.map_tiles]\npmtiles_path = " + strconv.Quote(filepath.ToSlash(filepath.Join(t.TempDir(), "local.pmtiles"))) + "\n", wantWindow: true, status: http.StatusAccepted},
 		{name: "map reset while off", config: "[web.map_tiles]\nmax_zoom = 7\n", maxZoom: 7, providers: []string{"usgs", "off"}, wantWindow: true, status: http.StatusAccepted},
 		{name: "map saved but not running; status unavailable", localTextErr: true, providers: []string{"usgs"}, wantWindow: true, status: http.StatusAccepted},
@@ -80,6 +82,11 @@ func TestBrowserRestart(t *testing.T) {
 			for _, provider := range tc.providers {
 				res, body := do(t, ts, http.MethodPut, "/api/v1/settings", headers, map[string]any{"map_provider": provider})
 				require.Equal(t, http.StatusOK, res.StatusCode, body)
+			}
+			if tc.name == "map zoom" || tc.name == "map attribution" {
+				res, body := do(t, ts, http.MethodGet, "/api/v1/settings", headers, nil)
+				require.Equal(t, http.StatusOK, res.StatusCode, body)
+				require.Contains(t, body, `"map_restart_required":true`)
 			}
 			res, body := do(t, ts, http.MethodPost, "/api/v1/settings/restart", headers, tc.body)
 			require.Equal(t, tc.status, res.StatusCode, body)
@@ -165,35 +172,6 @@ func TestSettingsMapProvider(t *testing.T) {
 		require.Equal(t, http.StatusForbidden, w.Code, w.Body.String())
 		require.NoFileExists(t, filepath.Join(filepath.Dir(live.DBPath), "config.toml"))
 	})
-}
-
-func TestWebMapOutlineRestart(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		name, setting string
-	}{
-		{name: "zoom", setting: "max_zoom = 8"},
-		{name: "attribution", setting: `attribution = "Example outline"`},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			var restarted bool
-			ts, _ := newTestServer(t, func(d *api.Deps) {
-				d.RestartForSettings = func(context.Context, bool) (string, error) {
-					restarted = true
-					return "", nil
-				}
-				require.NoError(t, os.WriteFile(filepath.Join(d.VaultRoot, "config.toml"), []byte("[web.map_tiles]\n"+tc.setting+"\n"), 0o600))
-			})
-			headers := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
-			res, body := do(t, ts, http.MethodGet, "/api/v1/settings", headers, nil)
-			require.Equal(t, http.StatusOK, res.StatusCode, body)
-			require.Contains(t, body, `"map_restart_required":true`)
-			res, body = do(t, ts, http.MethodPost, "/api/v1/settings/restart", headers, nil)
-			require.Equal(t, http.StatusAccepted, res.StatusCode, body)
-			require.True(t, restarted)
-		})
-	}
 }
 
 func TestSettingsReadMapWithoutAPIKeyFile(t *testing.T) {

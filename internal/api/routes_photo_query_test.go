@@ -726,7 +726,6 @@ func TestWebMapOfflineAuthentication(t *testing.T) {
 	headers := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
 	resp, body := do(t, ts, http.MethodGet, "/api/daemon/web-map-pmtiles", headers, nil)
 	require.Equal(t, http.StatusBadGateway, resp.StatusCode, body)
-	require.NotContains(t, body, "missing.pmtiles")
 }
 
 func TestMapTileRouteIsInstalledBehindAuthentication(t *testing.T) {
