@@ -15,6 +15,7 @@ import {
   albumResponse,
   savedSmartSet,
   storage,
+  compactMapRows,
 } from "./photo-test-fixtures.js";
 import * as api from "./generated/docbank.js";
 import * as photoEvents from "./photoEvents.js";
@@ -2179,7 +2180,7 @@ it.each([
         if (reload || request.cursor) return new Promise<Response>((resolve) => (finish = resolve));
         return Response.json({
           items: [],
-          map_items: [mapPhoto(1)],
+          map_compact_items: compactMapRows([mapPhoto(1)]),
           total: 2,
           next_cursor: "second",
         });
@@ -2194,7 +2195,7 @@ it.each([
   }
   await waitFor(() => expect(finish).toBeTypeOf("function"));
   await waitFor(() => expect(map.props?.items.map((row) => row.asset_id)).toEqual(["photo-1"]));
-  finish(Response.json({ items: [], map_items: [mapPhoto(2)], total: 2 }));
+  finish(Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 2 }));
   await waitFor(() => expect(map.props?.items).toHaveLength(2));
   const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
   async function returnToMap() {
@@ -2227,7 +2228,11 @@ it.each([
     const interrupted = finish;
     visibility.mockReturnValue("hidden");
     await fireEvent(document, new Event("visibilitychange"));
-    await act(() => interrupted(Response.json({ items: [], map_items: [mapPhoto(1)], total: 1 })));
+    await act(() =>
+      interrupted(
+        Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(1)]), total: 1 }),
+      ),
+    );
     visibility.mockReturnValue("visible");
     await fireEvent(document, new Event("visibilitychange"));
     await waitFor(() => {
@@ -2242,7 +2247,7 @@ it.each([
   const failed = finish;
   await fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(finish).not.toBe(failed));
-  finish(Response.json({ items: [], map_items: [mapPhoto(2)], total: 1 }));
+  finish(Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 1 }));
   await waitFor(() => expect(map.props?.items.map((row) => row.asset_id)).toEqual(["photo-2"]));
 });
 
@@ -2292,14 +2297,18 @@ it.each(["retry", "poll", "changed authority"])(
           if (!request.projection) return Response.json({ items: [], total: 0 });
           cursors.push(request.cursor);
           if (changeID === "first")
-            return Response.json({ items: [], map_items: [mapPhoto(1)], total: 1 });
+            return Response.json({
+              items: [],
+              map_compact_items: compactMapRows([mapPhoto(1)]),
+              total: 1,
+            });
           if (request.cursor === "second" && !failed) {
             failed = true;
             return Response.json({ detail: "Map unavailable" }, { status: 503 });
           }
           return Response.json({
             items: [],
-            map_items: [mapPhoto(request.cursor ? 3 : 2)],
+            map_compact_items: compactMapRows([mapPhoto(request.cursor ? 3 : 2)]),
             total: 2,
             next_cursor: request.cursor ? undefined : "second",
           });
@@ -2398,7 +2407,7 @@ it.each(["albums", "map"])("shows Album not found for an unknown %s", async (vie
       if (url.endsWith("/photos/hidden")) return albumResponse({ configured: true });
       return albumResponse({
         items: [],
-        map_items: [],
+        map_compact_items: [],
         nodes: [],
         tags: [],
         profiles: [],
@@ -2471,7 +2480,7 @@ it.each(["album", "direct album", "Hidden", "existing gps_bounds"])(
           queries.push(request);
           return albumResponse(
             request.projection
-              ? { items: [], map_items: [mapPhoto(1)], total: 1 }
+              ? { items: [], map_compact_items: compactMapRows([mapPhoto(1)]), total: 1 }
               : { items: [photo(1)], total: 1 },
           );
         }
@@ -2518,8 +2527,10 @@ it.each(["album", "direct album", "Hidden", "existing gps_bounds"])(
       }
       await fireEvent.click(screen.getByRole("button", { name: "Map" }));
     }
-    await waitFor(() => expect(queries.some((request) => request.projection === "map")).toBe(true));
-    const request = queries.find((request) => request.projection === "map")!;
+    await waitFor(() =>
+      expect(queries.some((request) => request.projection === "map_compact")).toBe(true),
+    );
+    const request = queries.find((request) => request.projection === "map_compact")!;
     expect(location.pathname).toBe(libraryScope ? "/photos/map" : mapPath);
     expect(location.search).toBe("?retained=library");
     expect(
@@ -4158,7 +4169,12 @@ it("resume requests Map authored revalidation", async () => {
     if (url.endsWith("/photos/hidden"))
       return Response.json({ configured: true, change_id: "same" });
     if (url.endsWith("/photos/assets/query")) {
-      return Response.json({ items: [], map_items: [mapPhoto(1)], total: 1, facets: [] });
+      return Response.json({
+        items: [],
+        map_compact_items: compactMapRows([mapPhoto(1)]),
+        total: 1,
+        facets: [],
+      });
     }
     return Response.json({ items: [], nodes: [], tags: [], profiles: [] });
   });

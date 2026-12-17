@@ -4,14 +4,27 @@
   import "leaflet/dist/leaflet.css";
   import "leaflet.markercluster";
   import "leaflet.markercluster/dist/MarkerCluster.css";
-  import { type MapTiles } from "./photoMap.js";
+  import {
+    clusterCover,
+    compactCount,
+    maxMapLatitude,
+    type MapTiles,
+    type PhotoMarkerOptions,
+  } from "./photoMap.js";
   import { APIError, sessionResponse } from "./api-transport.js";
   import type { PhotoMapRow } from "./generated/docbank.js";
   import type { MapView, PhotoRow } from "./photos.svelte.js";
+  import { previewObjectURL, type PhotoPreviewCache } from "./photoPreviewCache.js";
+  type PhotoMarker = L.Marker & { options: L.MarkerOptions & PhotoMarkerOptions };
+  /** Spreading photos from one spot stops here, so a huge cluster cannot flood the page. */
+  const maxSpread = 100;
+  /** The pixel radius markercluster groups by, which also decides what counts as one spot. */
+  const clusterRadius = 80;
   let {
     items,
     appendedFrom,
     tiles,
+    cache,
     session,
     onauthfailure,
     view,
@@ -22,6 +35,7 @@
     items: PhotoMapRow[];
     appendedFrom?: PhotoRow[];
     tiles: MapTiles;
+    cache: PhotoPreviewCache;
     session: string;
     onauthfailure?: (cause: unknown) => void;
     view?: MapView;
@@ -33,14 +47,124 @@
   let map: L.Map | undefined;
   let cluster: L.MarkerClusterGroup | undefined;
   let frame: number | undefined;
+  let coverFrame: number | undefined;
   let tileError = $state(false);
   const failedTiles = new Set<string>();
   let scanned: PhotoMapRow[] = [];
   let inView: PhotoMapRow[] = [];
-  const markers = new Map<string, L.Marker>();
+  const markers = new Map<string, PhotoMarker>();
   let built: PhotoMapRow[] = [];
-  let pending: PhotoMapRow[] = [];
+  let pending: { row: PhotoMapRow; rank: number }[] = [];
   let offset = 0;
+  let reranked = false;
+  // Every marker shares one icon and these handlers, which read the photo from the marker.
+  let singleIcon: L.DivIcon | undefined;
+  const covers = new Map<HTMLElement, { key: string; release: () => void }>();
+  const readyGeneration = (row: PhotoMapRow) =>
+    row.previews.grid.state === "ready" ? (row.previews.grid.generation_id ?? "") : "";
+  function openMarker(event: L.LeafletEvent) {
+    const marker = event.target as PhotoMarker;
+    const element = marker.getElement();
+    if (element) onopen(marker.options.assetId, element);
+  }
+  function keyMarker(event: L.LeafletKeyboardEvent) {
+    if (event.originalEvent.key === "Enter" || event.originalEvent.key === " ") {
+      event.originalEvent.preventDefault();
+      openMarker(event);
+    }
+  }
+  function addMarker(event: L.LeafletEvent) {
+    const marker = event.target as PhotoMarker;
+    const element = marker.getElement();
+    if (!element) return;
+    const { assetId, generation, rotation } = marker.options;
+    element.dataset.mapAsset = assetId;
+    if (generation) {
+      element.dataset.coverAsset = assetId;
+      element.dataset.coverGeneration = generation;
+      element.dataset.coverRotation = String(rotation);
+    }
+    syncCoversSoon();
+  }
+  /** Loads each on-screen marker's thumbnail, and releases those whose element left the page. */
+  function syncCovers() {
+    coverFrame = undefined;
+    if (!map) return;
+    const live = new Set<HTMLElement>();
+    for (const element of container.querySelectorAll<HTMLElement>("[data-cover-generation]")) {
+      live.add(element);
+      const { coverAsset: asset, coverGeneration: generation } = element.dataset;
+      const rotation = Number(element.dataset.coverRotation ?? 0);
+      const key = `${asset}:${generation}:${rotation}`;
+      const current = covers.get(element);
+      if (current?.key === key) continue;
+      current?.release();
+      const release = previewObjectURL(
+        cache,
+        asset!,
+        generation!,
+        (url) => {
+          element.querySelector(":scope > img")?.remove();
+          const image = document.createElement("img");
+          image.alt = "";
+          image.draggable = false;
+          if (rotation) image.style.transform = `rotate(${rotation}deg)`;
+          image.src = url;
+          element.append(image);
+          element.classList.add("photo-map-covered");
+        },
+        // The numbered circle or dot stays when a preview cannot load.
+        () => {},
+      );
+      covers.set(element, {
+        key,
+        release: () => {
+          release();
+          element.querySelector(":scope > img")?.remove();
+          element.classList.remove("photo-map-covered");
+        },
+      });
+    }
+    for (const [element, cover] of covers)
+      if (!live.has(element)) {
+        cover.release();
+        covers.delete(element);
+      }
+  }
+  function syncCoversSoon() {
+    coverFrame ??= L.Util.requestAnimFrame(syncCovers);
+  }
+  function clusterIcon(group: L.MarkerCluster) {
+    const count = compactCount(group.getChildCount());
+    const cover = clusterCover(group.getAllChildMarkers() as PhotoMarker[]);
+    syncCoversSoon();
+    if (!cover)
+      return L.divIcon({ className: "photo-map-cluster", html: count, iconSize: [36, 36] });
+    const { assetId, generation, rotation } = cover.options;
+    return L.divIcon({
+      className: "photo-map-cluster photo-map-cluster-cover",
+      html: `<span class="photo-map-cover" data-cover-asset="${assetId}" data-cover-generation="${generation}" data-cover-rotation="${rotation}"></span><span class="photo-map-count">${count}</span>`,
+      iconSize: [52, 52],
+    });
+  }
+  /** True when a small cluster's photos all sit within one cluster radius at the deepest zoom. */
+  function atOneSpot(layer: L.MarkerCluster) {
+    if (!map || layer.getChildCount() > maxSpread) return false;
+    const zoom = map.getMaxZoom();
+    const points = layer.getAllChildMarkers().map((child) => map!.project(child.getLatLng(), zoom));
+    return points.every((point) => point.distanceTo(points[0]!) <= clusterRadius);
+  }
+  /** Photos from one spot spread out; anything else, or too many, zooms in. */
+  function activateCluster(
+    event: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: Event },
+  ) {
+    const key = event.originalEvent instanceof KeyboardEvent ? event.originalEvent.key : "";
+    if (event.type === "clusterkeypress" && key !== "Enter") return;
+    if (atOneSpot(event.layer)) event.layer.spiderfy();
+    else event.layer.zoomToBounds();
+    // Return focus to the map for keyboard users, as markercluster does.
+    if (key === "Enter") map?.getContainer().focus();
+  }
   // Geoapify's terms ask for links to it and OpenStreetMap in the credit line.
   const creditLinks: Record<string, string> = {
     Geoapify: "https://www.geoapify.com/",
@@ -57,16 +181,30 @@
     if (frame !== undefined) L.Util.cancelAnimFrame(frame);
     frame = undefined;
   }
+  function cancelCovers() {
+    if (coverFrame !== undefined) L.Util.cancelAnimFrame(coverFrame);
+    coverFrame = undefined;
+    for (const cover of covers.values()) cover.release();
+    covers.clear();
+  }
   function visible(incremental = false) {
     if (!map) return;
-    const bounds = map.getPixelBounds();
+    const bounds = map.getBounds();
+    const [south, north, west, east] = [
+      bounds.getSouth(),
+      bounds.getNorth(),
+      bounds.getWest(),
+      bounds.getEast(),
+    ];
     const append = incremental && appendedFrom === scanned;
-    const hits = (append ? items.slice(scanned.length) : items).filter(
-      (row) =>
-        row.latitude != null &&
-        row.longitude != null &&
-        bounds.contains(map!.project([row.latitude, row.longitude])),
-    );
+    const hits = (append ? items.slice(scanned.length) : items).filter((row) => {
+      if (row.latitude == null || row.longitude == null) return false;
+      // Photos at a pole sit on the map's edge, as they are drawn.
+      const latitude = Math.max(-maxMapLatitude, Math.min(maxMapLatitude, row.latitude));
+      return (
+        latitude >= south && latitude <= north && row.longitude >= west && row.longitude <= east
+      );
+    });
     inView = append ? [...inView, ...hits] : hits;
     scanned = items;
     onvisible(inView);
@@ -86,7 +224,8 @@
           markers.delete(id);
         }
     }
-    for (const row of append ? photos.slice(built.length) : photos) {
+    for (let rank = append ? built.length : 0; rank < photos.length; rank++) {
+      const row = photos[rank]!;
       const marker = markers.get(row.asset_id);
       const position = marker?.getLatLng();
       if (
@@ -95,13 +234,18 @@
         row.longitude == null ||
         position?.lat !== row.latitude ||
         position?.lng !== row.longitude ||
-        marker.options.title !== row.name
+        marker.options.title !== row.name ||
+        marker.options.generation !== readyGeneration(row) ||
+        marker.options.rotation !== row.rotation
       ) {
         if (marker) {
           removed.push(marker);
           markers.delete(row.asset_id);
         }
-        pending.push(row);
+        pending.push({ row, rank });
+      } else if (marker.options.rank !== rank) {
+        marker.options.rank = rank;
+        reranked = true;
       }
     }
     built = photos;
@@ -112,29 +256,22 @@
       const layers: L.Marker[] = [],
         end = Math.min(offset + 200, pending.length);
       for (; offset < end; offset++) {
-        const photo = pending[offset]!;
+        const { row: photo, rank } = pending[offset]!;
         if (photo.latitude == null || photo.longitude == null) continue;
-        const marker = L.marker([photo.latitude, photo.longitude], {
+        const options: L.MarkerOptions & PhotoMarkerOptions = {
           title: photo.name,
           alt: photo.name,
           autoPanOnFocus: false,
-          icon: L.divIcon({ className: "photo-map-dot", iconSize: [16, 16] }),
-        });
-        marker.on("keypress", (event) => {
-          if (event.originalEvent.key === "Enter" || event.originalEvent.key === " ") {
-            event.originalEvent.preventDefault();
-            const element = marker.getElement();
-            if (element) onopen(photo.asset_id, element);
-          }
-        });
-        marker.on("click", () => {
-          const element = marker.getElement();
-          if (element) onopen(photo.asset_id, element);
-        });
-        marker.on("add", () => {
-          const element = marker.getElement();
-          if (element) element.dataset.mapAsset = photo.asset_id;
-        });
+          icon: (singleIcon ??= L.divIcon({ className: "photo-map-dot", iconSize: [16, 16] })),
+          assetId: photo.asset_id,
+          generation: readyGeneration(photo),
+          rotation: photo.rotation,
+          rank,
+        };
+        const marker = L.marker([photo.latitude, photo.longitude], options) as PhotoMarker;
+        marker.on("keypress", keyMarker);
+        marker.on("click", openMarker);
+        marker.on("add", addMarker);
         markers.set(photo.asset_id, marker);
         layers.push(marker);
       }
@@ -143,9 +280,16 @@
       else {
         pending = [];
         offset = 0;
+        settle();
       }
     }
+    // Covers follow Map order, so clusters rebuild their icons once the order has settled.
+    function settle() {
+      if (reranked) target.refreshClusters();
+      reranked = false;
+    }
     if (offset < pending.length) frame = L.Util.requestAnimFrame(batch);
+    else settle();
     visible(true);
   }
   $effect(() => {
@@ -253,13 +397,13 @@
       .addTo(map);
     cluster = L.markerClusterGroup({
       showCoverageOnHover: false,
-      iconCreateFunction: (group) =>
-        L.divIcon({
-          className: "photo-map-cluster",
-          html: String(group.getChildCount()),
-          iconSize: [36, 36],
-        }),
+      // Clicks spread photos from one spot or zoom in, but never spread a crowd.
+      spiderfyOnMaxZoom: false,
+      zoomToBoundsOnClick: false,
+      iconCreateFunction: (group) => clusterIcon(group),
     });
+    cluster.on("clusterclick clusterkeypress", activateCluster as L.LeafletEventHandlerFn);
+    cluster.on("animationend", syncCoversSoon);
     cluster.on("clusterkeypress", (event) => {
       if (
         "originalEvent" in event &&
@@ -275,6 +419,7 @@
     map.on("moveend", () => {
       if (!map) return;
       visible();
+      syncCoversSoon();
       const center = map.getCenter();
       onview?.({ lat: center.lat, lng: center.lng, zoom: map.getZoom() });
     });
@@ -284,6 +429,7 @@
     observer.observe(container);
     return () => {
       cancelBuild();
+      cancelCovers();
       observer.disconnect();
       map?.remove();
       map = undefined;
@@ -336,5 +482,55 @@
     background: var(--bg-surface);
     border: 2px solid var(--accent-blue);
     font-weight: 600;
+  }
+  /* A photo with a ready preview shows it, and a cluster shows its first ready photo. */
+  :global(.photo-map-dot.photo-map-covered) {
+    box-sizing: border-box;
+    width: 44px !important;
+    height: 44px !important;
+    margin: -22px 0 0 -22px !important;
+    overflow: hidden;
+    background: var(--bg-inset);
+    border-radius: 8px;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+  }
+  :global(.photo-map-cluster.photo-map-cluster-cover) {
+    display: block;
+    background: none;
+    border: 0;
+    border-radius: 0;
+  }
+  :global(.photo-map-cover) {
+    position: absolute;
+    inset: 0;
+    box-sizing: border-box;
+    overflow: hidden;
+    background: var(--bg-inset);
+    border: 2px solid white;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+  }
+  :global(.photo-map-covered > img) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  :global(.photo-map-count) {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    box-sizing: border-box;
+    min-width: 22px;
+    height: 22px;
+    padding: 0 5px;
+    color: var(--text-primary);
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 18px;
+    text-align: center;
+    background: var(--bg-surface);
+    border: 2px solid var(--accent-blue);
+    border-radius: 11px;
   }
 </style>

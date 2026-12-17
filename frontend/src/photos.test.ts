@@ -6,12 +6,12 @@ import { HiddenAccess } from "./hiddenAccess.svelte.js";
 import { APIError } from "./api-transport.js";
 import * as download from "./download.js";
 import * as api from "./generated/docbank.js";
+import type { PhotoMapRow } from "./generated/docbank.js";
 import {
   Photos,
   lookupPhotoRows,
   loadDensity,
   photoQuery,
-  mapPhotoLimit,
   type PhotoRow,
 } from "./photos.svelte.js";
 import {
@@ -22,6 +22,7 @@ import {
   preparedPhoto,
   mapPhoto,
   savedSmartSet as savedSmartSetFixture,
+  compactMapRows,
 } from "./photo-test-fixtures.js";
 import type { Query } from "./query.js";
 import * as snapshots from "./snapshots.js";
@@ -44,7 +45,9 @@ const response = (
 ) =>
   new Response(
     JSON.stringify({
-      ...(mapProjection ? { items: [], map_items: items } : { items }),
+      ...(mapProjection
+        ? { items: [], map_compact_items: compactMapRows(items as PhotoMapRow[]) }
+        : { items }),
       total: 3,
       next_cursor: cursor,
     }),
@@ -342,9 +345,16 @@ it("keeps the first Map count and bounds each page", async () => {
   const fetcher = vi
     .fn()
     .mockResolvedValueOnce(
-      Response.json({ items: [], map_items: [mapPhoto(1)], total: 2, next_cursor: "next" }),
+      Response.json({
+        items: [],
+        map_compact_items: compactMapRows([mapPhoto(1)]),
+        total: 2,
+        next_cursor: "next",
+      }),
     )
-    .mockResolvedValueOnce(Response.json({ items: [], map_items: [mapPhoto(2)], total: 2 }));
+    .mockResolvedValueOnce(
+      Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 2 }),
+    );
   stubPhotoFetch(fetcher);
   const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
   await photos.loadMore();
@@ -356,49 +366,56 @@ it("keeps the first Map count and bounds each page", async () => {
   photos.dispose();
 });
 
-it("stops Map loadMore and resume at the located photo limit", async () => {
-  const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
+// The old cap stopped the Map at 20,000 located photos, so a trip beyond it never appeared.
+const oldCap = 20_000;
+const compactPages = (total: number, shift = 1) =>
+  vi.fn(async (_url: string, init: RequestInit) => {
     const request = JSON.parse(init.body as string);
+    if (request.cursor === "expired")
+      return Response.json({ code: "cursor_expired" }, { status: 410 });
     const start = Number(request.cursor ?? 0);
+    const count = Math.min(request.page_size, total - start);
     return Response.json({
       items: [],
-      map_items: Array.from({ length: 1000 }, (_, index) => mapPhoto(start + index + 1)),
-      total: mapPhotoLimit + 1000,
-      next_cursor: String(start + 1000),
+      map_compact_items: compactMapRows(
+        Array.from({ length: count }, (_, index) => mapPhoto(start + index + shift)),
+      ),
+      total,
+      next_cursor: start + count < total ? String(start + count) : undefined,
     });
   });
+
+it("loads every located photo past 20,000, including the oldest, with no cap", async () => {
+  const fetcher = compactPages(oldCap + 1000);
   stubPhotoFetch(fetcher);
   const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
   await photos.loadMore();
-  expect(photos.items).toHaveLength(mapPhotoLimit);
-  expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit}`);
-  expect(photos.total).toBe(mapPhotoLimit + 1000);
-  expect(photos.cursor).toBe(String(mapPhotoLimit));
-  expect(photos.mapCapped).toBe(true);
+  expect(fetcher).toHaveBeenCalledTimes(21);
+  expect(photos.items).toHaveLength(oldCap + 1000);
+  expect(photos.items).toHaveLength(photos.total);
+  expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 1000}`);
+  expect(photos.cursor).toBeUndefined();
+  expect(photos.error).toBe("");
+  const bodies = fetcher.mock.calls.map(([, init]) => JSON.parse(init.body as string));
+  expect(bodies.every((body) => body.projection === "map_compact" && body.page_size === 1000)).toBe(
+    true,
+  );
   await photos.loadMore();
-  await photos.resume();
-  expect(fetcher).toHaveBeenCalledTimes(20);
+  expect(fetcher).toHaveBeenCalledTimes(21);
   photos.dispose();
 });
 
 it.each(["initial", "refresh", "expiry"])(
-  "bounds Map requests with duplicate rows and retains partial pages, %s",
+  "loads a Map past 20,000 with duplicate rows across pages, %s",
   async (mode) => {
-    const cursors: (string | undefined)[] = [];
-    const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
-      const request = JSON.parse(init.body as string);
-      if (request.cursor === "expired")
-        return Response.json({ code: "cursor_expired" }, { status: 410 });
-      cursors.push(request.cursor);
-      const start = Number(request.cursor ?? 0);
-      const rows = Array.from({ length: 1000 }, (_, index) => mapPhoto(start + index + 1));
-      if (start === 1000) rows[0] = mapPhoto(1);
-      return Response.json({
-        items: [],
-        map_items: rows,
-        total: mapPhotoLimit + 2000,
-        next_cursor: String(start + 1000),
-      });
+    const base = compactPages(oldCap + 2000);
+    const fetcher = vi.fn(async (url: string, init: RequestInit) => {
+      const response = await base(url, init);
+      if (response.status !== 200) return response;
+      const body = await response.json();
+      if (JSON.parse(init.body as string).cursor === "1000")
+        body.map_compact_items[0] = compactMapRows([mapPhoto(1)])[0];
+      return Response.json(body);
     });
     stubPhotoFetch(fetcher);
     const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
@@ -412,129 +429,64 @@ it.each(["initial", "refresh", "expiry"])(
       await photos.loadMore();
       await photos.retry();
     } else await photos.loadMore();
-    expect(cursors).toHaveLength(20);
-    expect(photos.items).toHaveLength(mapPhotoLimit - 1);
-    expect(photos.cursor).toBe(String(mapPhotoLimit));
+    expect(photos.items).toHaveLength(oldCap + 1999);
+    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 2000}`);
+    expect(photos.total).toBe(oldCap + 2000);
+    expect(photos.cursor).toBeUndefined();
+    expect(photos.error).toBe("");
     await photos.resume();
-    expect(photos.items).toHaveLength(mapPhotoLimit);
-    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit + 1}`);
-    expect(photos.cursor).toBe(String(mapPhotoLimit));
-    photos.items = photos.items.slice(1);
-    await photos.resume();
-    expect(photos.items).toHaveLength(mapPhotoLimit);
-    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit + 2}`);
-    expect(cursors.slice(-2)).toEqual([String(mapPhotoLimit), String(mapPhotoLimit)]);
+    expect(fetcher).toHaveBeenCalledTimes(mode === "expiry" ? 23 : 22);
     photos.dispose();
   },
 );
 
 it.each(["trash", "hide"])(
-  "refills a capped Map with 20,001 located photos after confirmed %s",
+  "keeps the rest of a Map with 20,001 located photos after confirmed %s",
   async (action) => {
-    const fetcher = vi.fn(async (url: string, init: RequestInit) => {
-      if (!url.endsWith("/query")) return Response.json({ id: "photo-1", revision: 2 });
-      const request = JSON.parse(init.body as string);
-      const start = Number(request.cursor ?? 0);
-      const count = Math.min(request.page_size, mapPhotoLimit + 1 - start);
-      return Response.json({
-        items: [],
-        map_items: Array.from({ length: count }, (_, index) => mapPhoto(start + index + 1)),
-        total: mapPhotoLimit + 1,
-        next_cursor: start + count <= mapPhotoLimit ? String(start + count) : undefined,
-      });
-    });
+    const base = compactPages(oldCap + 1);
+    const fetcher = vi.fn(async (url: string, init: RequestInit) =>
+      url.endsWith("/query") ? base(url, init) : Response.json({ id: "photo-1", revision: 2 }),
+    );
     stubPhotoFetch(fetcher);
     const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
     await photos.loadMore();
-    expect(photos.items).toHaveLength(mapPhotoLimit);
-    expect(photos.cursor).toBe(String(mapPhotoLimit));
-    expect(photos.mapCapped).toBe(true);
+    expect(photos.items).toHaveLength(oldCap + 1);
     photos.selectLoaded(["photo-1"]);
     if (action === "trash") expect(await photos.trashSelected()).toBe(true);
     else await photos.setHidden("photo-1");
     await vi.waitFor(() => expect(photos.loading).toBe(false));
-    expect(photos.items).toHaveLength(mapPhotoLimit);
+    expect(photos.items).toHaveLength(oldCap);
     expect(photos.items[0].asset_id).toBe("photo-2");
-    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit + 1}`);
-    expect(photos.total).toBe(mapPhotoLimit);
+    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 1}`);
+    expect(photos.total).toBe(oldCap);
     expect(photos.cursor).toBeUndefined();
-    expect(photos.mapCapped).toBe(false);
-    expect(JSON.parse(fetcher.mock.calls.at(-1)![1].body as string)).toMatchObject({
-      cursor: String(mapPhotoLimit),
-      page_size: 1000,
-    });
-    expect(fetcher).toHaveBeenCalledTimes(22);
     photos.dispose();
   },
 );
 
-it("retains a partly consumed Map page when refilling the ceiling", async () => {
-  const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
-  photos.items = Array.from({ length: mapPhotoLimit - 1 }, (_, index) => mapPhoto(index + 1));
-  photos.started = true;
-  photos.total = mapPhotoLimit + 1;
-  photos.cursor = "remaining";
-  const fetcher = vi.fn(async () =>
-    Response.json({
-      items: [],
-      map_items: [mapPhoto(mapPhotoLimit), mapPhoto(mapPhotoLimit + 1)],
-      total: mapPhotoLimit + 1,
-    }),
-  );
+it.each(["refresh", "expiry"])("loads every page when a Map is replaced, %s", async (mode) => {
+  const fetcher = compactPages(oldCap + 1000, 2);
   stubPhotoFetch(fetcher);
-  await photos.resume();
-  expect(photos.items).toHaveLength(mapPhotoLimit);
-  expect(photos.cursor).toBe("remaining");
-  expect(photos.mapCapped).toBe(true);
-  photos.items = photos.items.slice(1);
-  photos.total--;
-  await photos.resume();
-  expect(photos.items).toHaveLength(mapPhotoLimit);
-  expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit + 1}`);
+  const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
+  photos.items = [mapPhoto(1)];
+  photos.started = true;
+  photos.total = 1;
+  if (mode === "expiry") {
+    photos.cursor = "expired";
+    await photos.loadMore();
+    await photos.retry();
+  } else await photos.refresh();
+  expect(photos.items).toHaveLength(oldCap + 1000);
+  expect(photos.items[0].asset_id).toBe("photo-2");
+  expect(photos.items.at(-1)?.asset_id).toBe(`photo-${oldCap + 1001}`);
+  expect(photos.total).toBe(oldCap + 1000);
   expect(photos.cursor).toBeUndefined();
-  expect(photos.mapCapped).toBe(false);
-  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(photos.error).toBe("");
+  await photos.loadMore();
+  await photos.resume();
+  expect(fetcher).toHaveBeenCalledTimes(mode === "refresh" ? 21 : 22);
   photos.dispose();
 });
-
-it.each(["refresh", "expiry"])(
-  "stops Map replacement at the located photo limit, %s",
-  async (mode) => {
-    const fetcher = vi.fn(async (_url: string, init: RequestInit) => {
-      const request = JSON.parse(init.body as string);
-      if (request.cursor === "expired")
-        return Response.json({ code: "cursor_expired" }, { status: 410 });
-      const start = Number(request.cursor ?? 0);
-      return Response.json({
-        items: [],
-        map_items: Array.from({ length: 1000 }, (_, index) => mapPhoto(start + index + 2)),
-        total: mapPhotoLimit + 1000,
-        next_cursor: String(start + 1000),
-      });
-    });
-    stubPhotoFetch(fetcher);
-    const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
-    photos.items = [mapPhoto(1)];
-    photos.started = true;
-    photos.total = 1;
-    if (mode === "expiry") {
-      photos.cursor = "expired";
-      await photos.loadMore();
-      await photos.retry();
-    } else await photos.refresh();
-    expect(photos.items).toHaveLength(mapPhotoLimit);
-    expect(photos.items[0].asset_id).toBe("photo-2");
-    expect(photos.items.at(-1)?.asset_id).toBe(`photo-${mapPhotoLimit + 1}`);
-    expect(photos.total).toBe(mapPhotoLimit + 1000);
-    expect(photos.cursor).toBe(String(mapPhotoLimit));
-    expect(photos.mapCapped).toBe(true);
-    expect(photos.error).toBe("");
-    await photos.loadMore();
-    await photos.resume();
-    expect(fetcher).toHaveBeenCalledTimes(mode === "refresh" ? 20 : 21);
-    photos.dispose();
-  },
-);
 
 it.each([undefined, "map"] as const)(
   "revalidates absent selection with the %s selection scope",
@@ -602,7 +554,7 @@ it("retains prepared Map targets when a metadata edit leaves the inherited filte
     ...photoQuery,
     filters: { gps_bounds, asset_ids: ["photo-1"] },
   });
-  expect(revalidation).toMatchObject({ projection: "map", hidden: false });
+  expect(revalidation).toMatchObject({ projection: "map_compact", hidden: false });
   photos.dispose();
 });
 
@@ -2091,7 +2043,10 @@ it.each(["success", "failure", "expired", "invalid_photo_cursor", "cancel"])(
     expect(photos.items.map((row) => row.asset_id)).toEqual(["photo-2", "photo-1", "photo-3"]);
     expect(photos.total).toBe(3);
     expect(photos.error).toBe("");
-    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toMatchObject({ query, projection: "map" });
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toMatchObject({
+      query,
+      projection: "map_compact",
+    });
     if (outcome === "failure" || outcome === "cancel")
       expect(JSON.parse(fetcher.mock.calls[2]![1].body).cursor).toBe("second");
     if (rejected)
@@ -2173,7 +2128,7 @@ it("routes Map Reload authentication failures through the store handler", async 
   });
   expect(onauth).toHaveBeenCalledTimes(1);
   expect(onauth).toHaveBeenCalledWith(expect.objectContaining({ status: 401 }));
-  expect(JSON.parse(fetcher.mock.calls[0]![1].body).projection).toBe("map");
+  expect(JSON.parse(fetcher.mock.calls[0]![1].body).projection).toBe("map_compact");
   photos.dispose();
 });
 
@@ -2186,9 +2141,16 @@ it("refreshes the complete GPS query when its accepted population grows", async 
   const fetcher = vi.fn();
   fetcher
     .mockResolvedValueOnce(
-      Response.json({ items: [], map_items: rows, total: 251, next_cursor: "last" }),
+      Response.json({
+        items: [],
+        map_compact_items: compactMapRows(rows),
+        total: 251,
+        next_cursor: "last",
+      }),
     )
-    .mockResolvedValueOnce(Response.json({ items: [], map_items: [mapPhoto(251)], total: 251 }));
+    .mockResolvedValueOnce(
+      Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(251)]), total: 251 }),
+    );
   vi.stubGlobal("fetch", fetcher);
   await photos.refresh();
   expect(photos.items).toHaveLength(251);
@@ -2222,11 +2184,17 @@ it.each(["complete", "partial", "rejected", "uncertain"])(
     if (outcome === "partial") fetcher.mockResolvedValueOnce(response([mapPhoto(3)]));
     if (outcome === "uncertain")
       fetcher
-        .mockResolvedValueOnce(Response.json({ items: [], map_items: [mapPhoto(2)], total: 1 }))
+        .mockResolvedValueOnce(
+          Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 1 }),
+        )
         .mockResolvedValueOnce(response([], undefined, true));
     if (outcome === "rejected")
       fetcher.mockResolvedValueOnce(
-        Response.json({ items: [], map_items: [mapPhoto(1), mapPhoto(2)], total: 2 }),
+        Response.json({
+          items: [],
+          map_compact_items: compactMapRows([mapPhoto(1), mapPhoto(2)]),
+          total: 2,
+        }),
       );
     vi.stubGlobal("fetch", fetcher);
     const pending = outcome === "partial" ? photos.loadMore() : undefined;
@@ -2260,7 +2228,7 @@ it("replaces a ranked Map snapshot after trashing one of its photos", async () =
       expect(request.snapshot_id).toBeUndefined();
       return Response.json({
         items: [],
-        map_items: [mapPhoto(2)],
+        map_compact_items: compactMapRows([mapPhoto(2)]),
         total: 1,
         snapshot_id: "replacement-snapshot",
       });
@@ -2354,7 +2322,11 @@ it.each(["fresh", "unlocated", "missing", "aborted"])(
       fetcher.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     else
       fetcher.mockResolvedValueOnce(
-        Response.json({ items: [], map_items: member ? [summary] : [], total: member ? 1 : 0 }),
+        Response.json({
+          items: [],
+          map_compact_items: compactMapRows(member ? [summary] : []),
+          total: member ? 1 : 0,
+        }),
       );
     if (outcome !== "missing" && outcome !== "aborted")
       fetcher.mockResolvedValueOnce(Response.json({ items: [fresh], total: 1 }));
@@ -2378,7 +2350,7 @@ it.each(["fresh", "unlocated", "missing", "aborted"])(
     const reload = photos.reload("photo-1", controller.signal);
     if (outcome === "aborted") {
       controller.abort();
-      finish(Response.json({ items: [], map_items: [summary], total: 1 }));
+      finish(Response.json({ items: [], map_compact_items: compactMapRows([summary]), total: 1 }));
       await expect(reload).rejects.toMatchObject({ name: "AbortError" });
       expect(photos.items[0]).toEqual(original);
       photos.dispose();
@@ -3652,12 +3624,14 @@ it.each(["listed", "outside", "recount failure"] as const)(
     const fetcher = vi.fn().mockResolvedValueOnce(Response.json({ id: "photo-1", revision: 2 }));
     if (scenario === "outside")
       fetcher.mockResolvedValueOnce(
-        Response.json({ items: [], map_items: [mapPhoto(2)], total: 1 }),
+        Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 1 }),
       );
     if (scenario === "recount failure")
       fetcher
         .mockResolvedValueOnce(Response.json({ detail: "Busy" }, { status: 503 }))
-        .mockResolvedValue(Response.json({ items: [], map_items: [mapPhoto(2)], total: 1 }));
+        .mockResolvedValue(
+          Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 1 }),
+        );
     vi.stubGlobal("fetch", fetcher);
     expect(await photos.trashSelected()).toBe(true);
     await vi.waitFor(() => expect(photos.loading).toBe(false));
@@ -3686,7 +3660,7 @@ it("retries a cancelled Map recount when the Map resumes", async () => {
         ),
     )
     .mockImplementation(async () =>
-      Response.json({ items: [], map_items: [mapPhoto(2)], total: 1 }),
+      Response.json({ items: [], map_compact_items: compactMapRows([mapPhoto(2)]), total: 1 }),
     );
   vi.stubGlobal("fetch", fetcher);
   const trashed = photos.trashSelected();
@@ -4084,7 +4058,7 @@ it.each(["reload", "revalidateAuthored"] as const)(
     const gps_bounds = { south: "0", west: "0", north: "1", east: "1" };
     const read = vi.spyOn(api, "listPhotoAssets").mockImplementation(async (request) => ({
       items: request.projection ? [] : [photo(1)],
-      map_items: request.query.text ? [] : [mapPhoto(1)],
+      map_compact_items: compactMapRows(request.query.text ? [] : [mapPhoto(1)]),
       total: request.query.text ? 0 : 1,
       facets: [],
       relevance_available: false,

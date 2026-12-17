@@ -1,9 +1,8 @@
 import { fixedTempDir, screenshot, expect, test } from "./fixed-inputs";
 import type { Page } from "@playwright/test";
 import { execFile } from "node:child_process";
-import { mkdir, readFile, writeFile, rm } from "node:fs/promises";
-import { createServer, type Server } from "node:https";
-import type { AddressInfo } from "node:net";
+import { mkdir, writeFile, rm } from "node:fs/promises";
+import { startTileProvider } from "./map-tile-provider";
 import path from "node:path";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
@@ -13,8 +12,6 @@ const binary =
   process.env.DOCBANK_SCREENSHOT_BINARY ??
   path.join(repository, "bin", process.platform === "win32" ? "docbank.exe" : "docbank");
 const output = process.env.DOCBANK_MAP_PROOF_DIR;
-const tilePNG =
-  "iVBORw0KGgoAAAANSUhEUgAAAQAAAAEACAIAAADTED8xAAAEEElEQVR42u3YwQmFMBBF0fTfkS2Ie5eCNQRxqSBIOggzc2Aa8F0O/Py2n0fQu+7+X9BPWLb1PftPvAYAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAAAAAAANgfAADsDwAA9gcAAPsDAID9AQDA/gAAYH8AALA/AADYHwAA7A8AAPYHAAD7AwCA/QEAwP4AAGB/AACwPwAA2B8AAOwPAAD2BwAA+wMAgP0BAMD+AABgfwAAsD8AAAAAAAAAAAAAAAIAAIAAAAAgAAAACAAAAAIAAIAAAAAgAAAACABAQgDjZzhX7QBwADgHgHMVAXgEewT7F0gAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAAAAAAAAwP4AAGB/AACwPwAA2B8AAOwPAAD2BwAA+wMAgP0BAMD+AABgfwAAsD8AANgfAADsDwAA9gcAAPsDAID9AQDA/gAAYH8AALA/AADYHwAA7A8AAPYHAAD7AwCA/QEAAAAAAAAAAAAAEAAAAAQAAAABAABAAAAAEAAAAAQAAAABAABAAAASAvgaRLwxQNyvsP/cA8DVBuAnkJ9A3gACAACAAAAAIAAAAAgAAAACAACAAAAAIAAAAAgAAAACAACAAAAAIAAAAAgAAAACAACAAAAAIAAAAAgAAAACAACAAAAAIAAAAAgAAAACAACAAAAAIAAAAAgAAAAAAAAAAPYHAAD7AwCA/QEAwP4AAGB/AACwPwAA2B8AAOwPAAD2BwAA+wMAgP0BAMD+AABgfwAAsD8AANgfAADsDwAA9gcAAPsDAID9AQDA/gAAYH8AALA/AADYHwAA7A8AAAAAAAAAAAAAgAAAACAAAAAIAAAAAgAAgAAAACAAAAAIAAAAAgCQEMD4Gc5VOwAcAM4B4FxFAB7BHsH+BRIAAAAEAAAAAQAAQAAAABAAAAAEAAAAAQAAQAAAABAAAAAEAAAAAQAAQAAAABAAAAAEAAAAAQAAQAAAABAAAAAEAAAAAQAAQAAAABAAAAAEAAAAAQAAQAAAAAAAAAAAsD8AANgfAADsDwAA9gcAAPsDAID9AQDA/gAAYH8AALA/AADYHwAA7A8AAPYHAAD7AwCA/QEAwP4AAGB/AACwPwAA2B8AAOwPAAD2BwAA+wMAgP0BAMD+AABgfwAAAAAAAAAAAAAABAAAAAEAAEAAAAAQAAAABAAAAAEAAEAAAAAQAAAABAAgFYAHCWia2leX7zIAAAAASUVORK5CYII=";
 test.skip(!output, "DOCBANK_MAP_PROOF_DIR enables synthetic map proof");
 
 // Leaflet fades each basemap tile in, so a capture taken too early shows the
@@ -77,37 +74,10 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
       },
     });
   });
-  // A synthetic HTTPS provider that the daemon reaches through the real tile route.
-  let provider: Server | undefined,
-    providerRequests = 0,
-    providerFails = false;
+  let provider: Awaited<ReturnType<typeof startTileProvider>> | undefined;
   try {
-    await mkdir(path.join(workspace, "tls"));
-    await exec("go", ["run", "./frontend/screenshots/tile-tls.go", path.join(workspace, "tls")], {
-      cwd: repository,
-      env,
-      timeout: 180_000,
-    });
-    provider = createServer(
-      {
-        key: await readFile(path.join(workspace, "tls", "leaf.key")),
-        cert: await readFile(path.join(workspace, "tls", "leaf.pem")),
-      },
-      (_request, response) => {
-        providerRequests++;
-        if (providerFails) {
-          response.writeHead(404).end();
-          return;
-        }
-        response
-          .writeHead(200, { "Content-Type": "image/png" })
-          .end(Buffer.from(tilePNG, "base64"));
-      },
-    );
-    await new Promise<void>((resolve) =>
-      provider!.listen(process.env.DOCBANK_FIXED_EPOCH ? 18765 : 0, "127.0.0.1", resolve),
-    );
-    const providerHost = `127.0.0.1:${(provider.address() as AddressInfo).port}`;
+    provider = await startTileProvider(workspace, env);
+    const providerHost = provider.host;
     await exec(
       "go",
       [
@@ -157,7 +127,7 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
     const initialRefresh = page.waitForResponse(
       (response) =>
         response.url().endsWith("/photos/assets/query") &&
-        response.request().postDataJSON()?.projection === "map" &&
+        response.request().postDataJSON()?.projection === "map_compact" &&
         listings > Math.max(1, listingsAtConnection),
     );
     await page.goto(enabledURL.href);
@@ -166,6 +136,11 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
     await expect(page.getByText("14 located photos", { exact: true })).toBeVisible();
     expect(libraryReads).toBe(beforeMap);
     await expect(page.locator(".photo-map-cluster").first()).toBeVisible();
+    // A cluster shows one of its photos, with its count beside it.
+    await expect(
+      page.locator(".photo-map-cluster-cover .photo-map-cover img").first(),
+    ).toBeVisible();
+    await expect(page.locator(".photo-map-cluster-cover .photo-map-count").first()).toBeVisible();
     expect(mapChunks).toBe(1);
     await expect(
       page.getByText(`${providerHost} receives Docbank's IP address and viewed map areas.`, {
@@ -173,7 +148,7 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
       }),
     ).toBeVisible();
     await expect.poll(() => tileRequests).toBeGreaterThan(0);
-    await expect.poll(() => providerRequests).toBeGreaterThan(0);
+    await expect.poll(() => provider!.state.requests).toBeGreaterThan(0);
     expect(await page.content()).not.toContain("synthetic-provider-key");
     expect(
       browserRequests.some(
@@ -601,16 +576,16 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
       .getByRole("button", { name: "Retry", exact: true })
       .click({ timeout: 15_000 });
     await expect(page.getByText("13 located photos", { exact: true })).toBeVisible();
-    providerFails = true;
+    provider.state.fails = true;
     // Routing disables the browser cache so requests reach the failing provider.
     await page.route("**/api/daemon/web-map-tiles/**", (route) => route.continue());
-    const beforeFailure = providerRequests;
+    const beforeFailure = provider.state.requests;
     await page.setViewportSize({ width: 1440, height: 960 });
     await page.goto("about:blank");
     await page.goto(enabledURL.href);
     await expect(page.getByText("13 located photos", { exact: true })).toBeVisible();
     await expect(page.locator(".photo-map-cluster").first()).toBeVisible();
-    await expect.poll(() => providerRequests).toBeGreaterThan(beforeFailure);
+    await expect.poll(() => provider!.state.requests).toBeGreaterThan(beforeFailure);
     await expect(page.getByRole("alert")).toHaveText(
       `Map tiles from ${providerHost} couldn't load. Check tile_url in config.toml, then restart Docbank.`,
     );
@@ -649,7 +624,7 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
       JSON.stringify({ url: enabledURL.href, workspace, binary }, null, 2),
     );
   } finally {
-    provider?.close();
+    provider?.server.close();
     if (!process.env.DOCBANK_KEEP_MAP_PREVIEW) {
       await run("daemon", "stop");
       await rm(workspace, { recursive: true, force: true });
