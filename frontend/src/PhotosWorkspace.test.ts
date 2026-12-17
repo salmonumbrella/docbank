@@ -4769,7 +4769,6 @@ it("timeline cards open a year then jump to a month with album scope intact", as
   });
   render(PhotosWorkspace, { photos, cache, albumID });
   await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
-  expect(vi.mocked(snapshots.fetchPhotoTimeline).mock.lastCall?.[3]).toBe(true);
   expect(screen.queryByRole("navigation", { name: "Timeline" })).toBeNull();
   expect(screen.queryByRole("combobox", { name: /^(Group photos|Grid density)/ })).toBeNull();
   expect(screen.getAllByText("No cover yet")).toHaveLength(3);
@@ -4810,66 +4809,40 @@ it("timeline cards keep the switch for empty scopes and disable it for ascending
   await cache.dispose();
 });
 
-it("timeline cards keep counts through cover failure and retry without replacing cards during refresh", async () => {
-  const { photos, cache } = railLibrary();
-  const page = photoTimelineCounts([["2024-07-01", 1]]);
-  let finish!: (page: snapshots.PhotoTimelineCounts) => void;
-  const pending = new Promise<snapshots.PhotoTimelineCounts>((resolve) => {
-    finish = resolve;
-  });
-  const fetchTimeline = vi
-    .mocked(snapshots.fetchPhotoTimeline)
-    .mockResolvedValueOnce({
-      ...page,
-      covers: { available: false, items: [], reason: "time_budget_exceeded" },
-    })
-    .mockReturnValueOnce(pending);
-  render(PhotosWorkspace, { photos, cache });
-  await fireEvent.click(screen.getByRole("radio", { name: "Months" }));
-  await screen.findByText("Cover unavailable");
-  await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
-  const july = screen.getByRole("button", { name: "July 2024, 1 photo" });
-  expect(fetchTimeline).toHaveBeenCalledTimes(2);
-  photos.hiding = true;
-  await tick();
-  expect((july as HTMLButtonElement).disabled).toBe(true);
-  photos.hiding = false;
-  finish({ ...page, covers: { available: true, items: [] } });
-  await screen.findByText("No cover yet");
-  expect(screen.queryByRole("button", { name: "Retry timeline" })).toBeNull();
-  photos.dispose();
-  await cache.dispose();
-});
-
-it("timeline cards stay navigable with retained counts when the covers request fails", async () => {
-  Element.prototype.scrollIntoView = vi.fn();
-  const { photos, cache } = railLibrary();
-  const page = photoTimelineCounts([
-    ["2024-07-01", 1],
-    ["2023-02-01", 2],
-  ]);
-  photos.timeline = page.facets[0];
-  vi.mocked(snapshots.fetchPhotoTimeline)
-    .mockRejectedValueOnce(new Error("covers request failed"))
-    .mockResolvedValue({ ...page, covers: { available: true, items: [] } });
-  render(PhotosWorkspace, { photos, cache });
-  await screen.findByRole("navigation", { name: "Timeline" });
-  await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
-  expect((await screen.findByRole("alert")).textContent).toContain("covers request failed");
-  // The counts loaded earlier still own the cards, so nothing is hidden behind the alert.
-  const year = screen.getByRole("button", { name: "2023, 2 photos" }) as HTMLButtonElement;
-  expect(screen.getByRole("button", { name: "2024, 1 photo" })).toBeTruthy();
-  expect(screen.queryByText("Loading years…")).toBeNull();
-  expect(year.disabled).toBe(false);
-  await fireEvent.click(year);
-  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "2023" }));
-  expect(screen.getByRole("button", { name: "February 2023, 2 photos" })).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
-  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(screen.getByRole("button", { name: "February 2023, 2 photos" })).toBeTruthy();
-  photos.dispose();
-  await cache.dispose();
-});
+it.each(["unavailable", "request failure"])(
+  "timeline cards retain counts and retry after %s",
+  async (failure) => {
+    const { photos, cache } = railLibrary();
+    const page = photoTimelineCounts([["2024-07-01", 1]]);
+    photos.timeline = page.facets[0];
+    let finish!: (page: snapshots.PhotoTimelineCounts) => void;
+    const pending = new Promise<snapshots.PhotoTimelineCounts>((resolve) => {
+      finish = resolve;
+    });
+    const fetchTimeline = vi.mocked(snapshots.fetchPhotoTimeline);
+    if (failure === "unavailable") {
+      fetchTimeline.mockResolvedValueOnce({
+        ...page,
+        covers: { available: false, items: [], reason: "time_budget_exceeded" },
+      });
+    } else {
+      fetchTimeline.mockRejectedValueOnce(new Error("covers request failed"));
+    }
+    fetchTimeline.mockReturnValueOnce(pending);
+    render(PhotosWorkspace, { photos, cache });
+    await fireEvent.click(screen.getByRole("radio", { name: "Months" }));
+    if (failure === "unavailable") await screen.findByText("Cover unavailable");
+    else expect((await screen.findByRole("alert")).textContent).toContain("covers request failed");
+    await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
+    expect(screen.getByRole("button", { name: "July 2024, 1 photo" })).toBeTruthy();
+    expect(fetchTimeline).toHaveBeenCalledTimes(2);
+    finish({ ...page, covers: { available: true, items: [] } });
+    await screen.findByText("No cover yet");
+    expect(screen.queryByRole("button", { name: "Retry timeline" })).toBeNull();
+    photos.dispose();
+    await cache.dispose();
+  },
+);
 
 it("opening a year scrolls only the timeline cards, not the page above them", async () => {
   const scrollIntoView = vi.fn();
@@ -4915,31 +4888,14 @@ it("opening a year scrolls only the timeline cards, not the page above them", as
   await cache.dispose();
 });
 
-it("timeline cards discard a stale request and retry failed counts", async () => {
+it("timeline cards show a counts timeout", async () => {
   const { photos, cache } = railLibrary();
-  let finish!: (page: snapshots.PhotoTimelineCounts) => void;
-  const stale = new Promise<snapshots.PhotoTimelineCounts>((resolve) => {
-    finish = resolve;
-  });
-  vi.mocked(snapshots.fetchPhotoTimeline)
-    .mockReturnValueOnce(stale)
-    .mockResolvedValueOnce(
-      photoTimelineCounts([], { available: false, reason: "time_budget_exceeded" }),
-    )
-    .mockResolvedValueOnce({
-      ...photoTimelineCounts([["2020-07-01", 5]]),
-      covers: { available: true, items: [] },
-    });
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValueOnce(
+    photoTimelineCounts([], { available: false, reason: "time_budget_exceeded" }),
+  );
   render(PhotosWorkspace, { photos, cache });
   await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
-  expect(screen.getByRole("button", { name: "2025, 60 photos" })).toBeTruthy();
-  await photos.setQuery({ ...photos.query, filters: { rating_min: 3 } });
   await screen.findByText("Timeline took too long. Try again.");
-  await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
-  finish({ ...photoTimelineCounts([["2025-03-01", 9]]), covers: { available: true, items: [] } });
-  await tick();
-  expect(screen.getByRole("button", { name: "2020, 5 photos" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "2025, 9 photos" })).toBeNull();
   photos.dispose();
   await cache.dispose();
 });

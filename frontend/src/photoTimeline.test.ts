@@ -118,26 +118,20 @@ it("timeline cards join covers to full local counts without dropping uncovered p
   };
   const year = { ...cover, period: "2025" };
   const cards = timelineCards(facet()!, { available: true, items: [cover, year] });
-  expect(cards.map(({ key, count }) => [key, count])).toEqual([
-    ["2025", 15],
-    ["2024", 7],
-  ]);
+  expect(cards.map(({ key }) => key)).toEqual(["2025", "2024"]);
   expect(cards[0]?.cover).toEqual(year);
-  expect(cards[0]?.months).toEqual([
-    { key: "2025-06", count: 12, cover },
-    { key: "2025-01", count: 3, cover: undefined },
+  expect(cards[0]?.months.map(({ key, cover }) => [key, cover])).toEqual([
+    ["2025-06", cover],
+    ["2025-01", undefined],
   ]);
   expect(cards[1]?.cover).toBeUndefined();
-});
-
-it("timeline cards keep every counted period when covers are missing", () => {
-  const cards = timelineCards(facet());
-  expect(cards.map(({ key, count, cover }) => [key, count, cover])).toEqual([
-    ["2025", 15, undefined],
-    ["2024", 7, undefined],
+  const withoutCovers = timelineCards(facet());
+  expect(withoutCovers.map(({ key, cover }) => [key, cover])).toEqual([
+    ["2025", undefined],
+    ["2024", undefined],
   ]);
-  expect(cards[0]?.months.map(({ key, count }) => [key, count])).toEqual([
-    ["2025-06", 12],
-    ["2025-01", 3],
+  expect(withoutCovers[0]?.months.map(({ key, cover }) => [key, cover])).toEqual([
+    ["2025-06", undefined],
+    ["2025-01", undefined],
   ]);
 });

@@ -3851,7 +3851,7 @@ it("reloads covers after a month jump and cancels a pending counts-only refresh"
   const oldCovers = { available: true, items: [] };
   const newCovers = {
     available: true,
-    items: [{ period: "2024", asset_id: "new", generation_id: "new", rotation: 0 }],
+    items: [{ period: "2024", asset_id: "new", generation_id: "new", rotation: 0 as const }],
   };
   let finishCounts!: (value: snapshots.PhotoTimelineCounts) => void;
   const timeline = vi

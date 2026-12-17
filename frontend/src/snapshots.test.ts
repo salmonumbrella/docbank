@@ -575,31 +575,6 @@ it("decodes photo timeline counts without accepting snapshot authority", async (
   expect(result.facets[0].missing).toBe(2);
   expect(String(fetcher.mock.calls[0][0])).toMatch(/\/api\/v1\/photos\/assets\/timeline$/);
   expect(Object.keys(JSON.parse(String(fetcher.mock.calls[0][1]?.body)))).toEqual(["query"]);
-  const item = {
-    period: "2024",
-    asset_id: "00000000-0000-4000-8000-000000000001",
-    generation_id: "a".repeat(64),
-    rotation: 90,
-  };
-  const read = (covers: unknown) => {
-    fetcher.mockResolvedValue(jsonResponse({ ...counts, covers }));
-    return fetchPhotoTimeline("session", query, new AbortController().signal, true);
-  };
-  const covers = { available: true, items: [item] };
-  expect((await read(covers)).covers).toEqual(covers);
-  expect(JSON.parse(String(fetcher.mock.calls[1][1].body)).covers).toBe(true);
-  for (const invalid of [
-    { ...item, period: "2024-13" },
-    { ...item, asset_id: "invalid" },
-    { ...item, rotation: 7 },
-    { ...item, generation_id: "" },
-  ]) {
-    await expect(read({ available: true, items: [invalid] })).rejects.toThrow(/cover/);
-  }
-  await expect(read({ available: false, reason: "read_failed", items: [item] })).rejects.toThrow(
-    /cover/,
-  );
-  await expect(read({ available: true, items: [item, item] })).rejects.toThrow(/cover/);
   for (const key of ["2024-02-30", "0000-01-01"]) {
     const dated = values.map((value, index) =>
       index === 0 ? { ...value, key, label: key } : value,
@@ -641,6 +616,51 @@ it("decodes photo timeline counts without accepting snapshot authority", async (
       new AbortController().signal,
     ),
   ).rejects.toThrow("values exceeds its bound");
+});
+
+it("validates photo timeline covers", async () => {
+  const full = await page();
+  const counts = {
+    query: full.query,
+    dependencies: full.dependencies,
+    generation: full.generation,
+    coverage: full.coverage,
+    observed_at: full.observed_at,
+    facets: [
+      { dimension: "capture_day", available: true, total: 0, missing: 0, other: 0, values: [] },
+    ],
+  };
+  const fetcher = vi.fn();
+  vi.stubGlobal("fetch", fetcher);
+  const item = {
+    period: "2024",
+    asset_id: "00000000-0000-4000-8000-000000000001",
+    generation_id: "a".repeat(64),
+    rotation: 90,
+  };
+  const read = (covers: unknown) => {
+    fetcher.mockResolvedValue(jsonResponse({ ...counts, covers }));
+    return fetchPhotoTimeline("session", query, new AbortController().signal, true);
+  };
+  const covers = { available: true, items: [item] };
+  expect((await read(covers)).covers).toEqual(covers);
+  expect(JSON.parse(String(fetcher.mock.calls[0][1].body)).covers).toBe(true);
+  for (const invalid of [
+    { ...item, period: "2024-13" },
+    { ...item, asset_id: "invalid" },
+    { ...item, rotation: 7 },
+    { ...item, generation_id: "" },
+  ]) {
+    await expect(read({ available: true, items: [invalid] })).rejects.toThrow(
+      "invalid timeline cover",
+    );
+  }
+  await expect(read({ available: false, reason: "read_failed", items: [item] })).rejects.toThrow(
+    "invalid timeline cover status",
+  );
+  await expect(read({ available: true, items: [item, item] })).rejects.toThrow(
+    "invalid timeline cover",
+  );
 });
 
 it("retains photo ranking status on snapshot continuation pages", async () => {
