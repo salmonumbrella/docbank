@@ -311,6 +311,20 @@ func (s *Store) ListPhotoAssets(
 				}
 			}
 		}
+		// Burst probes use their own FROM. Keep the spatial driver local
+		// to count, page, missing-key and session-edge statements.
+		stackScope := scope
+		if seek := compiled.locationSeek; seek.drive && scope.queue == "" && len(request.assetIDs) == 0 {
+			countFrom = seek.from
+			displayFrom = countFrom + `
+ LEFT JOIN source_metadata_generations mg ON mg.generation_id=h.generation_id
+ LEFT JOIN photo_timeline pl ON pl.file_id=f.file_id`
+			from = displayFrom
+			if sortField == "added_time" {
+				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
+			}
+			scope.match = joinCompiledFragments([]compiledQueryFragment{seek.filter, scope.match}, ` AND `)
+		}
 		counted := false
 		for _, facet := range page.Facets {
 			if facet.Available && reflect.DeepEqual(compiled.Query.Filters, queryWithoutSnapshotFacet(compiled.Query, facet.Dimension).Filters) {
@@ -339,7 +353,7 @@ func (s *Store) ListPhotoAssets(
 		// Stored-key sorts count here; relevance ranking counts the matches it ranks.
 		if boundary == nil && !counted && ok {
 			countScope := scope
-			if len(request.assetIDs) == 0 && searchMatch == nil {
+			if len(request.assetIDs) == 0 && searchMatch == nil && compiled.locationSeek.from == "" {
 				countCompiled, err := (queryCompiler{photoDisplayMetadata: true, photoMetadataSet: true, photoHidden: request.Hidden}).compile(ctx, request.Query, queryResolver{q: q, postgres: postgres})
 				if err != nil {
 					return err
@@ -548,7 +562,7 @@ func (s *Store) ListPhotoAssets(
 			}
 		}
 		if stackSort {
-			err = s.listPhotoStackPage(ctx, q, scope, settings.BurstGapSeconds, primary == "DESC", request.PageSize, boundary, identity, readRaw, &page, request.SourceMetadataFingerprint, jump, sessionEdge)
+			err = s.listPhotoStackPage(ctx, q, stackScope, settings.BurstGapSeconds, primary == "DESC", request.PageSize, boundary, identity, readRaw, &page, request.SourceMetadataFingerprint, jump, sessionEdge)
 		} else {
 			page.Items, err = readRaw(boundary, request.PageSize+1)
 			if len(page.Items) > request.PageSize {
@@ -838,11 +852,17 @@ func photoBrowseMatch(compiled CompiledQuery, generation string, coverage Covera
 	if err != nil {
 		return compiledQueryFragment{}, err
 	}
-	return withPhotoCaptureSeek(compiledQueryFragment{
+	match := withPhotoCaptureSeek(compiledQueryFragment{
 		sql:       `EXISTS (SELECT 1 FROM photo_files member JOIN nodes n ON n.id=member.node_id CROSS JOIN content_versions cv WHERE member.asset_id=a.asset_id AND ` + predicate.sql + `)`,
 		args:      predicate.args,
 		relations: predicate.relations,
-	}, compiled), nil
+	}, compiled)
+	if seek := compiled.locationSeek; seek.from != "" {
+		files := `SELECT f.file_id FROM ` + seek.from + ` WHERE ` + seek.filter.sql
+		display := compiledQueryFragment{sql: `a.display_file_id IN (` + files + `)`, args: seek.filter.args}
+		match = joinCompiledFragments([]compiledQueryFragment{display, match}, ` AND `)
+	}
+	return match, nil
 }
 
 // withPhotoCaptureSeek puts a seek on the timeline's sort-key index in front
