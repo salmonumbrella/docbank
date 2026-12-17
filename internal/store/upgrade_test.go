@@ -142,7 +142,7 @@ func TestUpgradeLegacyPlainTextCutsOverServingAuthority(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			dbPath := filepath.Join(t.TempDir(), "docbank.db")
 			fixture := createV090Fixture(t, dbPath, test.driver)
-			const legacyText = "heritage-token Cafe\u0301\r\nlegacy line"
+			const legacyText = "heritage-token 去年在北京 Cafe\u0301\r\nlegacy line"
 			const legacyVersion = "20000000-0000-4000-8000-000000000001"
 
 			db, err := test.driver.Open(dbPath, docsqlite.OpenOptions{
@@ -179,6 +179,9 @@ func TestUpgradeLegacyPlainTextCutsOverServingAuthority(t *testing.T) {
 			require.Len(t, textHits, 1)
 			assert.Equal(t, "/loose.txt", textHits[0].Path)
 			assert.Equal(t, SearchMatchContent, textHits[0].Match)
+			pairHits, _, err := s.SearchPage(t.Context(), "北京", 20)
+			require.NoError(t, err)
+			assert.Equal(t, textHits, pairHits)
 			nameHits, _, err := s.SearchPage(t.Context(), "loose", 20)
 			require.NoError(t, err)
 			require.Len(t, nameHits, 1)

@@ -571,7 +571,7 @@ func checkPurgeDerivativesRemovesCompleteLiveManifestButNeverOriginal(t *testing
 		}, generation.ID))
 	require.NoError(t, s.RecordExtraction(ctx, ExtractionResult{
 		BlobHash: catalogSourceHash, Extractor: "plain-text", ExtractorVersion: 1,
-		Status: ExtractionOK, Text: "portable legacy sensitive text",
+		Status: ExtractionOK, Text: "portable legacy sensitive text 在北京",
 	}))
 
 	if postgres {
@@ -598,9 +598,9 @@ func checkPurgeDerivativesRemovesCompleteLiveManifestButNeverOriginal(t *testing
 		"rendition_artifacts", "rendition_units", "rendition_lexical_segments",
 		"rendition_lexical_heads", "rendition_lexical_generations",
 		"rendition_lexical_generation_manifests", "rendition_lexical_index",
-		"extracted_text", "content_fts",
+		"extracted_text", "content_fts", "content_pair_fts", "rendition_lexical_pair_fts",
 	} {
-		if postgres && table == "content_fts" {
+		if postgres && strings.HasSuffix(table, "_fts") {
 			continue
 		}
 		var count int
@@ -713,7 +713,7 @@ func TestLateLegacyExtractionCannotRecreatePurgedDerivativeAfterRestore(t *testi
 	// restore-time queue rebuild must both honor the durable suppression.
 	s := newTestStore(t)
 	ctx := t.Context()
-	const text = "late-sensitive-derivative"
+	const text = "late-sensitive-derivative 在北京"
 	hash := fakeHash("1b")
 	node, err := s.CreateFile(ctx, s.RootID(), "late.txt", hash, int64(len(text)), "text/plain")
 	require.NoError(t, err)
@@ -733,6 +733,9 @@ func TestLateLegacyExtractionCannotRecreatePurgedDerivativeAfterRestore(t *testi
 		ExtractorVersion: legacyPlainTextExtractorVersion, Status: ExtractionOK, Text: text,
 	}))
 	assertNoLegacyDerivativeState(t, s, hash, text)
+	var pairs int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM content_pair_fts`).Scan(&pairs))
+	assert.Zero(t, pairs)
 
 	var exported bytes.Buffer
 	require.NoError(t, s.ExportMetadata(ctx, &exported))
@@ -2227,14 +2230,9 @@ func TestDeleteBlobRows(t *testing.T) {
 		fakeHash("a1"), s.primaryStoreID, "30000000-0000-4000-8000-000000000001",
 	)
 	require.NoError(t, err)
-	_, err = s.db.ExecContext(t.Context(),
-		`INSERT INTO extracted_text (blob_hash, extractor, extractor_version, status, attempts, text, extracted_at)
-		 VALUES (?, 'plain-text', 1, 'ok', 1, 'searchable', ?)`,
-		fakeHash("a1"), "2026-01-01T00:00:00Z")
-	require.NoError(t, err)
-	_, err = s.db.ExecContext(t.Context(), `INSERT INTO content_fts(rowid,blob_hash,extractor,text)
-		SELECT rowid,blob_hash,extractor,text FROM extracted_text WHERE blob_hash=?`, fakeHash("a1"))
-	require.NoError(t, err)
+	require.NoError(t, s.RecordExtraction(ctx, ExtractionResult{
+		BlobHash: fakeHash("a1"), Extractor: "synthetic", ExtractorVersion: 1, Status: ExtractionOK, Text: "searchable 在北京",
+	}))
 
 	require.NoError(t, s.DeleteBlobRows(ctx, []string{fakeHash("a1")}))
 
@@ -2245,6 +2243,8 @@ func TestDeleteBlobRows(t *testing.T) {
 	assert.Equal(t, 0, n)
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM content_fts`).Scan(&n))
 	assert.Equal(t, 0, n)
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM content_pair_fts`).Scan(&n))
+	assert.Zero(t, n)
 	require.NoError(t, s.db.QueryRowContext(t.Context(),
 		`SELECT COUNT(*) FROM blob_pack_entries WHERE blob_hash=?`,
 		fakeHash("a1"),

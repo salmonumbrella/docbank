@@ -57,7 +57,7 @@ func checkTermReportHistoryRetainsReusableRequestAcrossMetadataRoundTrip(t *test
 	var exported bytes.Buffer
 	require.NoError(t, s.ExportMetadata(ctx, &exported))
 	require.Contains(t, exported.String(), `"type":"term_report_history"`)
-	restored := restoreTermReportHistory(t, s.postgresSchema != "", exported.Bytes())
+	restored := restoreMetadataForTest(t, s.postgresSchema != "", exported.Bytes())
 	restoredPage, err := restored.ListTermReportHistory(ctx, 0, 50)
 	require.NoError(t, err)
 	require.Equal(t, page, restoredPage)
@@ -106,7 +106,7 @@ func checkTermReportHistoryBoundsRetentionAcrossRestore(t *testing.T, open func(
 	// The bounded request and receipt list is portable metadata.
 	var exported bytes.Buffer
 	require.NoError(t, s.ExportMetadata(ctx, &exported))
-	restored := restoreTermReportHistory(t, s.postgresSchema != "", exported.Bytes())
+	restored := restoreMetadataForTest(t, s.postgresSchema != "", exported.Bytes())
 	restoredPage, err := restored.ListTermReportHistory(ctx, 0, 50)
 	require.NoError(t, err)
 	require.Equal(t, page, restoredPage)
@@ -146,7 +146,7 @@ func TestTermReportHistoryAcceptsMaximumValidTermText(t *testing.T) {
 	require.Equal(t, []TermReportHistory{item}, page.Items)
 }
 
-func restoreTermReportHistory(t *testing.T, postgres bool, exported []byte) *Store {
+func restoreMetadataForTest(t *testing.T, postgres bool, exported []byte) *Store {
 	t.Helper()
 	ctx := t.Context()
 	if postgres {

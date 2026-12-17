@@ -1,7 +1,10 @@
 package store
 
 import (
+	"bytes"
+	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -233,62 +236,132 @@ func TestCompiledQuerySQLiteRequiresPopulationRelations(t *testing.T) {
 	require.ElementsMatch(t, []int64{first.ID, second.ID}, got)
 }
 
-func TestSQLiteUnspacedContentSearch(t *testing.T) {
-	const text = "去年在北京拍的照片"
+func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
+	t.Helper()
+	const sentence = "去年在北京拍的照片"
+	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 45) + sentence + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス。明日。日光 湖水山水"
+
 	for _, source := range []string{"legacy", "rendition"} {
 		t.Run(source, func(t *testing.T) {
-			s := newTestStore(t)
+			s := open(t)
 			ctx := t.Context()
 			var node Node
+			var err error
 			if source == "legacy" {
-				var err error
-				node, err = s.CreateFile(ctx, s.RootID(), "photo.txt", fakeHash("a1"), 10, "text/plain")
+				node, err = s.CreateFile(ctx, s.RootID(), "album.txt", fakeHash("a1"), 10, "text/plain")
 				require.NoError(t, err)
 				require.NoError(t, s.RecordExtraction(ctx, ExtractionResult{
 					BlobHash: node.BlobHash, Extractor: "plain-text", ExtractorVersion: 1, Status: ExtractionOK, Text: text,
 				}))
 			} else {
 				versions := seedRenditionCatalogVersions(t, s)
-				var err error
 				node, err = s.NodeByPath(ctx, "/synthetic-source-a.pdf")
 				require.NoError(t, err)
 				profile := catalogProcessingProfile(t, false)
 				build := lexicalSearchBuild(s, profile, catalogBuildID, text)
+				second := build.LexicalSegments[0]
+				second.ID, second.Order = "lexical_segment_"+fakeHash("42"), 1
+				second.Text = "separate passage 京都"
+				second.CharStart, second.CharEnd = second.CharEnd, second.CharEnd+len([]rune(second.Text))
+				second.Checksum = testSHA256([]byte(second.Text))
+				build.LexicalSegments = append(build.LexicalSegments, second)
 				require.NoError(t, s.StageRenditionBuild(ctx, build))
 				attachment := RenditionAttachmentRecord{ID: catalogAttachmentFirst, VaultID: s.VaultID(),
 					ContentVersionID: versions[0], BuildID: build.ID, Profile: profile, AttachedAt: embeddingCatalogTime}
 				require.NoError(t, publishAttachmentForTest(t, s, attachment))
 			}
-			t.Run("search", func(t *testing.T) {
-				control, _, err := s.SearchPageWithOptions(ctx, text, 10, SearchOptions{})
+			check := func(term string, want ...int64) {
+				t.Helper()
+				hits, _, err := s.SearchPageWithOptions(ctx, term, 10, SearchOptions{})
 				require.NoError(t, err)
-				require.Len(t, control, 1, "fixture must be searchable by its full text")
-				hits, _, err := s.SearchPageWithOptions(ctx, "北京", 10, SearchOptions{})
+				var ids []int64
+				for _, hit := range hits {
+					ids = append(ids, hit.Node.ID)
+				}
+				assert.ElementsMatch(t, want, ids, "search %q", term)
+				value, err := query.Parse([]byte(`{"syntax":"simple"}`))
 				require.NoError(t, err)
-				if assert.Len(t, hits, 1, "a word inside unspaced content should match") {
-					assert.Equal(t, node.ID, hits[0].Node.ID)
-				}
-			})
-			t.Run("simple_query", func(t *testing.T) {
-				check := func(q metadataQuerier, generation string) {
-					for _, term := range []string{text, "北京"} {
-						value, err := query.Parse([]byte(`{"syntax":"simple"}`))
-						require.NoError(t, err)
-						value.Text = term
-						compiled, err := compileQuery(ctx, value, queryResolver{q: s.db})
-						require.NoError(t, err)
-						assert.Equal(t, []int64{node.ID}, compiledFixtureIDs(t, q, compiled, generation), "query %q", term)
-					}
-				}
-				if source == "legacy" {
-					check(s.db, "")
+				value.Text = term
+				compiled, err := compileQuery(ctx, value, queryResolver{q: s.db, postgres: s.postgresSchema != ""})
+				require.NoError(t, err)
+				require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
+					assert.ElementsMatch(t, want, compiledFixtureIDs(t, q, compiled, generation.ID), "simple %q", term)
+					return nil
+				}))
+			}
+			for _, term := range []string{sentence, "北京", "北京 photo", "photo 北京", "カー", "서울", "ไทย", "人人人", "らが", "北京 서울", "photo"} {
+				check(term, node.ID)
+			}
+			for _, term := range []string{"北", "北京2024", "北京 separate", "京都 photo", "明日光", "山水山", "人人人人", "カ\u3099ラ", "グラ", "北京，서울", "北京 absent"} {
+				check(term)
+			}
+			for _, term := range []string{"北京", "北京 photo"} {
+				hits, _, err := s.SearchExplainedLexicalCandidates(ctx, term, 10, SearchOptions{}, false)
+				require.NoError(t, err)
+				require.Len(t, hits, 1)
+				assert.True(t, utf8.ValidString(hits[0].Excerpt))
+				assert.NotContains(t, hits[0].Excerpt, "\x01")
+				assert.NotContains(t, hits[0].Excerpt, "\x02")
+				if term == "北京" {
+					assert.Contains(t, hits[0].Excerpt, sentence)
 				} else {
-					require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
-						check(q, generation.ID)
-						return nil
-					}))
+					assert.Contains(t, hits[0].Excerpt, "photographs")
 				}
-			})
+				if source == "rendition" {
+					assert.Equal(t, catalogBuildID, hits[0].BuildID)
+					assert.Equal(t, "lexical_segment_"+fakeHash("41"), hits[0].SegmentID)
+				}
+			}
+			quoted, _, err := s.SearchPage(ctx, `"北京"`, 10)
+			require.NoError(t, err)
+			require.Empty(t, quoted)
+			advanced := compileFixtureQuery(t, s, "北京", query.Filters{})
+			require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
+				require.Empty(t, compiledFixtureIDs(t, q, advanced, generation.ID))
+				return nil
+			}))
+			for _, mime := range []string{"image/png", "text/plain", "application/pdf"} {
+				hits, _, err := s.SearchPageWithOptions(ctx, "北京", 10, SearchOptions{MIMEType: mime})
+				require.NoError(t, err)
+				assert.Equal(t, mime == node.MimeType, len(hits) == 1, mime)
+			}
+			if source == "rendition" {
+				opts := SearchOptions{SelectedBuilds: []SearchSelectedBuild{{ContentVersionID: node.CurrentVersionID, BuildID: catalogBuildID}}}
+				hits, _, err := s.SearchExplainedLexicalCandidates(ctx, "北京", 10, opts, false)
+				require.NoError(t, err)
+				require.Len(t, hits, 1)
+				opts.SelectedBuilds[0].BuildID = fakeHash("d8")
+				hits, _, err = s.SearchExplainedLexicalCandidates(ctx, "北京", 10, opts, false)
+				require.NoError(t, err)
+				require.Empty(t, hits)
+			}
+			var exported bytes.Buffer
+			require.NoError(t, s.ExportMetadata(ctx, &exported))
+			restored := restoreMetadataForTest(t, s.postgresSchema != "", exported.Bytes())
+			hits, _, err := restored.SearchPage(ctx, "北京", 10)
+			require.NoError(t, err)
+			require.Len(t, hits, 1)
+			_, _, err = restored.ReplaceContent(ctx, node.ID, UnconditionalRev, fakeHash("fb"), 3, "text/plain")
+			require.NoError(t, err)
+			hits, _, err = restored.SearchPage(ctx, "北京", 10)
+			require.NoError(t, err)
+			require.Empty(t, hits)
+			// A name prefix still leads the content hit. A substring inside
+			// a filename never acquires the document pair semantics.
+			name, err := s.CreateFile(ctx, s.RootID(), "北京.txt", fakeHash("e7"), 1, "text/plain")
+			require.NoError(t, err)
+			_, err = s.CreateFile(ctx, s.RootID(), "去年在北京.txt", fakeHash("e8"), 1, "text/plain")
+			require.NoError(t, err)
+			check("北京", name.ID, node.ID)
+			check("北京 photo", node.ID)
+			hits, more, err := s.SearchPage(ctx, "北京", 1)
+			require.NoError(t, err)
+			require.Len(t, hits, 1)
+			assert.Equal(t, SearchMatchName, hits[0].Match)
+			assert.True(t, more)
+			_, _, err = s.Trash(ctx, node.ID, UnconditionalRev)
+			require.NoError(t, err)
+			check("北京", name.ID)
 		})
 	}
 }

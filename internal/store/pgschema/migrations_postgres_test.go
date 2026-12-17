@@ -219,3 +219,33 @@ func installedCatalog(t *testing.T, db *sql.DB, schema string) map[string]string
 	require.NotEmpty(t, result)
 	return result
 }
+
+func TestUnspacedPairsBackfill(t *testing.T) {
+	t.Parallel()
+	db, owner := pgtest.NewDatabase(t)
+	ctx := t.Context()
+	cfg := Config{Schema: "documents", SchemaOwner: owner}
+	first := strings.NewReplacer("{{schema}}", "documents", "{{fingerprint}}", migrations[0].fingerprint)
+	_, err := db.ExecContext(ctx, "CREATE SCHEMA documents;\n"+first.Replace(migrations[0].ddl+"\n"+versionOneSeeds))
+	require.NoError(t, err)
+	_, err = setup(ctx, db, cfg, migrations[:10], true)
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, `INSERT INTO documents.extracted_text
+		(blob_hash,extractor,extractor_version,status,text,search_text,extracted_at)
+		VALUES ('synthetic','plain-text',1,'ok','去年在北京','去年在北京','2026-01-01T00:00:00.000000000Z');
+		INSERT INTO documents.blobs(hash,size,created_at) VALUES ('synthetic',12,'2026-01-01T00:00:00.000000000Z');
+		INSERT INTO documents.rendition_builds
+			SELECT 'build',vault_uid,'synthetic','request','lexical','policy','{}','auth','operation','{}',
+				'evidence','rendition','markdown','complete',0,0,'[]','2026-01-01T00:00:00.000000000Z',0,0,1
+			FROM documents.vault_metadata;
+		INSERT INTO documents.rendition_lexical_index(row_id,build_id,segment_id,text,search_text)
+		VALUES(1,'build','segment','去年在北京','去年在北京')`)
+	require.NoError(t, err)
+	_, err = Setup(ctx, db, cfg)
+	require.NoError(t, err)
+	for _, table := range []string{"extracted_text", "rendition_lexical_index"} {
+		var found bool
+		require.NoError(t, db.QueryRowContext(ctx, `SELECT search_pairs @> ARRAY['0531704eac'] FROM documents.`+table).Scan(&found))
+		require.True(t, found, table)
+	}
+}

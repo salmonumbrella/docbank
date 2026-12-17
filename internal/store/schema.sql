@@ -1689,16 +1689,24 @@ CREATE VIRTUAL TABLE IF NOT EXISTS rendition_lexical_fts USING fts5(
     content_rowid='row_id'
 );
 
+CREATE VIRTUAL TABLE IF NOT EXISTS rendition_lexical_pair_fts USING fts5(
+    pairs, content='', contentless_delete=1, tokenize='ascii'
+);
+
 CREATE TRIGGER IF NOT EXISTS rendition_lexical_index_insert
 AFTER INSERT ON rendition_lexical_index BEGIN
     INSERT INTO rendition_lexical_fts(rowid, build_id, segment_id, text)
     VALUES (NEW.row_id, NEW.build_id, NEW.segment_id, NEW.text);
+    INSERT INTO rendition_lexical_pair_fts(rowid, pairs)
+    SELECT NEW.row_id, pairs FROM (SELECT docbank_unspaced_pairs_v1(NEW.text) AS pairs)
+    WHERE pairs <> '';
 END;
 
 CREATE TRIGGER IF NOT EXISTS rendition_lexical_index_delete
 AFTER DELETE ON rendition_lexical_index BEGIN
     INSERT INTO rendition_lexical_fts(rendition_lexical_fts, rowid, build_id, segment_id, text)
     VALUES ('delete', OLD.row_id, OLD.build_id, OLD.segment_id, OLD.text);
+    DELETE FROM rendition_lexical_pair_fts WHERE rowid=OLD.row_id;
 END;
 
 CREATE TABLE IF NOT EXISTS rendition_lexical_generations (
@@ -2256,6 +2264,15 @@ CREATE VIRTUAL TABLE IF NOT EXISTS content_fts USING fts5(
     extractor UNINDEXED,
     text
 );
+
+CREATE VIRTUAL TABLE IF NOT EXISTS content_pair_fts USING fts5(
+    pairs, content='', contentless_delete=1, tokenize='ascii'
+);
+
+CREATE TRIGGER IF NOT EXISTS extracted_text_pair_delete
+AFTER DELETE ON extracted_text BEGIN
+    DELETE FROM content_pair_fts WHERE rowid=OLD.id;
+END;
 
 -- FTS over live node names. External-content table kept in sync by triggers;
 -- trashed nodes are filtered at query time (the row stays indexed).

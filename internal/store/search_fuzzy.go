@@ -37,7 +37,7 @@ func parseFuzzyQuery(raw string) (fuzzyQuery, error) {
 	if raw == "" {
 		return fuzzyQuery{}, ErrFuzzyQuery
 	}
-	_, _, phrase := prepareSearch(raw)
+	_, _, _, phrase := prepareSearch(raw)
 	if phrase || len(raw) > 256 || !fuzzyASCII(raw) {
 		return fuzzyQuery{}, nil
 	}

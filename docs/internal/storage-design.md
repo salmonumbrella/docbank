@@ -142,6 +142,24 @@ paths in one batch, inside the same lexical-generation read that selects the
 content and evidence. The batch preserves candidate order and does not change
 ranking or truncation. One content candidate keeps the single-node lookup.
 
+Simple document content search finds whole query terms of two or more Han,
+kana (including ー), Hangul or Thai code points inside longer runs. For example,
+`北京 photo` finds `去年在北京拍的照片 photographs`. Ordinary prefixes and
+every exact term must occur in one indexed passage. A retained rendition
+segment is one passage, except that legacy plain text keeps whole-document
+matching. Single characters, quoted phrases, advanced syntax, filenames and
+photo searches keep their existing token rules.
+
+SQLite indexes adjacent pairs in contentless FTS5 tables keyed by the original
+search row IDs. PostgreSQL uses GIN on generated arrays of distinct pairs.
+Both check the original sequence of code points in the passage to reject
+reordered, repeated or separated pairs. Neither normalizes these terms.
+Mixed searches rank and excerpt the ordinary terms. For pair-only searches
+SQLite ranks by pair frequency with BM25 and PostgreSQL orders equal scores
+by name and node ID. Excerpts show the stored passage around the first term.
+The projections rebuild from retained text on metadata import. PostgreSQL
+also computes the arrays when the migration adds the stored columns.
+
 Folder-scoped search builds a recursive set of the selected directory and its
 live descendant directories, then tests each matching result's immediate parent. Files stay
 out of that set, and the selected directory is not its own descendant. The
