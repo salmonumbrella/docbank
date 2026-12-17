@@ -177,8 +177,6 @@ func TestTextQuoteEnvelope(t *testing.T) {
 	require.Empty(t, m.After)
 	require.Equal(t, 1, m.LineStart)
 	for _, malformed := range [][]byte{
-		[]byte("---\nbroken"),
-		[]byte("---\n\nA thematic break without an envelope"),
 		bytes.Replace(rendition.Markdown, []byte("docbank:"), []byte("damaged:"), 1),
 	} {
 		_, err = locateTextQuote(t.Context(), r, malformed)

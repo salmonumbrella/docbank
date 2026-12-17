@@ -121,9 +121,6 @@ func registerTextQuoteRoute(api huma.API, d Deps) {
 			return nil, processingUnavailable()
 		}
 		result, err := d.Processing.LocateTextQuote(ctx, request)
-		if errors.Is(err, document.ErrTextNavigationLimit) {
-			return nil, NewError(422, "text_navigation_limit", "rendition exceeds 4 MiB, a match spans more than 16000 code points, or the result is too large")
-		}
 		if err != nil {
 			problem := textNavigationProblem(err)
 			if problem.Status == 500 {

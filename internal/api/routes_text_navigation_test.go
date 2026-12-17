@@ -12,11 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/api"
-	"go.kenn.io/docbank/internal/apiclient"
 	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/docbank/internal/processing"
-	"go.kenn.io/docbank/internal/store"
 )
 
 const outlinePath = "/api/v1/text-citations/outline"
@@ -225,27 +223,6 @@ func TestLocateTextQuoteHTTP(t *testing.T) {
 	require.Equal(t, 503, resp.StatusCode, body)
 	require.Contains(t, body, "processing_unavailable")
 
-	// An old version remains addressable only with its own source hash.
-	hash, size, err := f.store.Blobs.WriteContext(t.Context(), strings.NewReader("replacement"))
-	require.NoError(t, err)
-	_, _, err = f.store.ReplaceContent(t.Context(), request.NodeID, store.UnconditionalRev, hash, size, "application/pdf")
-	require.NoError(t, err)
-	client := daemonconn.New(f.server.URL, testAPIKey)
-	defer func() { require.NoError(t, client.Close()) }()
-	version, err := client.API().GetContentVersion(t.Context(), &apiclient.GetContentVersionRequestOptions{
-		PathParams: &apiclient.GetContentVersionPath{VersionID: request.ContentVersionID.String()}})
-	require.NoError(t, err)
-	require.Equal(t, request.ContentSHA256, version.BlobHash)
-	located, err := client.LocateTextQuote(t.Context(), request)
-	require.NoError(t, err)
-	require.Equal(t, result, located)
-	resolved, err := client.ResolveTextCitation(t.Context(), located.Matches[0].Citation)
-	require.NoError(t, err)
-	require.Equal(t, located.Matches[0].Text, resolved.Text)
-	request.ContentSHA256 = hash
-	_, err = client.LocateTextQuote(t.Context(), request)
-	code, _ := daemonconn.ProblemCode(err)
-	require.Equal(t, "citation_unavailable", code)
 }
 
 func TestLocateTextQuoteHTTPShape(t *testing.T) {

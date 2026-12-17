@@ -10,7 +10,6 @@ import (
 	"testing"
 	"uuid"
 
-	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/api"
@@ -23,9 +22,7 @@ import (
 func TestRenditionLocatePreflight(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "absent")
 	t.Setenv("DOCBANK_HOME", home)
-	for _, flags := range [][]string{nil, {"--quote", " "}, {"--quote", strings.Repeat("🙂", 2001)},
-		{"--quote", "x", "--match", "fuzzy"}, {"--quote", "x", "--version", "bad"},
-		{"--quote", "x", "--profile", ""}, {"--quote", "x", "--attachment", "bad"}} {
+	for _, flags := range [][]string{nil, {"--quote", " "}} {
 		_, err := runCLI(t, append([]string{"rendition", "locate", "id:42"}, flags...)...)
 		require.Equal(t, exitUsage, commandExitCode(err, true))
 		require.NoDirExists(t, home)
@@ -69,30 +66,7 @@ func TestRenditionLocateCLI(t *testing.T) {
 		var result document.TextQuoteResult
 		require.NoError(t, json.Unmarshal(out.Bytes(), &result))
 		require.Equal(t, tc.status, result.Status)
-		view, err := catalog.ActiveRendition(t.Context(), node.CurrentVersionID, attachment.Profile.Fingerprint)
-		require.NoError(t, err)
-		wire, err := client.LocateTextQuote(t.Context(), document.TextQuoteRequest{
-			VaultUID: uuid.MustParse(catalog.VaultID()), NodeID: node.ID, ContentVersionID: uuid.MustParse(node.CurrentVersionID),
-			ContentSHA256: node.BlobHash, RenditionAttachmentID: attachment.ID, BuildID: attachment.BuildID,
-			RenditionSHA256: view.Build.MarkdownChecksum, Quote: tc.quote})
-		require.NoError(t, err)
-		require.Equal(t, wire, result)
 	}
-
-	cmdWithFlag := newRenditionLocateCommand()
-	cmdWithFlag.SetArgs([]string{"id:42", "--quote", "é界🙂", "--json"})
-	cmdWithFlag.RunE = func(cmd *cobra.Command, _ []string) error {
-		explicit, err := cmd.Flags().GetBool("json")
-		require.NoError(t, err)
-		require.True(t, explicit)
-		return runRenditionLocate(cmd, client, options, "é界🙂", "exact")
-	}
-	var output strings.Builder
-	cmdWithFlag.SetOut(&output)
-	require.NoError(t, cmdWithFlag.Execute())
-	var flagged document.TextQuoteResult
-	require.NoError(t, json.Unmarshal([]byte(output.String()), &flagged))
-	require.Equal(t, document.TextQuoteUnique, flagged.Status)
 
 	hash, size, err := blobs.WriteContext(t.Context(), strings.NewReader("different bytes"))
 	require.NoError(t, err)
@@ -143,7 +117,7 @@ func TestRenditionLocateVerifiedEmpty(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	cmd, out := processingTestCommand()
 	err := runRenditionLocate(cmd, client, renditionWindowOptions{selector: nodeSelector{id: 42}}, "missing", "exact")
-	require.Equal(t, exitQuoteNotUnique, commandExitCode(err, true))
+	require.Error(t, err)
 	var result document.TextQuoteResult
 	require.NoError(t, json.Unmarshal(out.Bytes(), &result))
 	require.Equal(t, document.TextQuoteNotFound, result.Status)

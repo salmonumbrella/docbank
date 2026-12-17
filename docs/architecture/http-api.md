@@ -785,9 +785,9 @@ past the artifact, returns 422 `invalid_text_quote`.
 
 The daemon verifies the complete artifact under the shared 4 MiB navigation
 limit. A malformed envelope fails verification. If a returned normalized
-span exceeds 16,000 stored code points or the full candidate list exceeds the MCP response
-budget, the daemon returns 422 `text_navigation_limit` without partial results.
-Try a narrower range or exact matching.
+span exceeds 16,000 stored code points, the daemon returns 422
+`text_navigation_limit` without partial results. Try a narrower range or exact
+matching.
 
 #### Retained text sections
 

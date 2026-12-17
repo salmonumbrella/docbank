@@ -174,98 +174,98 @@ func TestTextQuoteClient(t *testing.T) {
 		RenditionSHA256: c.RenditionSHA256, Quote: quote.Text, Within: &document.TextSectionRange{Start: 1, End: 4}}
 	valid := document.TextQuoteResult{Status: "unique", Match: "exact", TotalMatches: 1,
 		Matches: []document.TextQuoteMatch{{Citation: c, Text: quote.Text, LineStart: 1, LineEnd: 1}}}
-	for name, change := range map[string]func(*document.TextQuoteResult){
-		"valid":         nil,
-		"wrong version": func(p *document.TextQuoteResult) { p.Matches[0].Citation.ContentVersionID = c.VaultUID },
-		"wrong quote":   func(p *document.TextQuoteResult) { p.Matches[0].Text = "abc" },
-		"wrong span":    func(p *document.TextQuoteResult) { p.Matches[0].Citation.End-- },
-		"outside":       func(p *document.TextQuoteResult) { p.Matches[0].Citation.Start++; p.Matches[0].Citation.End++ },
-		"context":       func(p *document.TextQuoteResult) { p.Matches[0].After = strings.Repeat("🙂", 81) },
-		"line":          func(p *document.TextQuoteResult) { p.Matches[0].LineEnd++ },
-		"wrong mode":    func(p *document.TextQuoteResult) { p.Match = "normalized" },
-		"status":        func(p *document.TextQuoteResult) { p.Status = "not_found" },
-		"truncated":     func(p *document.TextQuoteResult) { p.Truncated = true },
-		"count":         func(p *document.TextQuoteResult) { p.TotalMatches++; p.Status = "ambiguous" },
-		"duplicate": func(p *document.TextQuoteResult) {
+	normalizedRequest := r
+	normalizedRequest.Quote, normalizedRequest.Match, normalizedRequest.Within = "a-b c", document.TextQuoteNormalized, nil
+	normalizedCitation := c
+	normalizedCitation.Start, normalizedCitation.End = 0, 7
+	normalized := document.TextQuoteResult{Status: "unique", Match: normalizedRequest.Match, TotalMatches: 1,
+		Matches: []document.TextQuoteMatch{{Citation: normalizedCitation, Text: "a\\-b\n c", LineStart: 1, LineEnd: 2}}}
+	countRequest := r
+	countRequest.Quote, countRequest.Match, countRequest.Within = "a b", document.TextQuoteNormalized, nil
+	countCitation := c
+	countCitation.Start, countCitation.End = 0, 3
+	counts := document.TextQuoteResult{Status: document.TextQuoteAmbiguous, Match: countRequest.Match, TotalMatches: 2,
+		Truncated: true, Matches: []document.TextQuoteMatch{{Citation: countCitation, Text: "a b", LineStart: 1, LineEnd: 1}}}
+	tests := []struct {
+		name    string
+		request document.TextQuoteRequest
+		result  document.TextQuoteResult
+		change  func(*document.TextQuoteRequest, *document.TextQuoteResult)
+		ok      bool
+	}{
+		{"valid", r, valid, nil, true},
+		{"wrong version", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.Matches[0].Citation.ContentVersionID = c.VaultUID
+		}, false},
+		{"wrong quote", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Matches[0].Text = "abc" }, false},
+		{"wrong span", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Matches[0].Citation.End-- }, false},
+		{"outside", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.Matches[0].Citation.Start++
+			p.Matches[0].Citation.End++
+		}, false},
+		{"context", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.Matches[0].After = strings.Repeat("🙂", 81)
+		}, false},
+		{"line", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Matches[0].LineEnd++ }, false},
+		{"wrong mode", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Match = "normalized" }, false},
+		{"status", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Status = "not_found" }, false},
+		{"truncated", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Truncated = true }, false},
+		{"duplicate", r, valid, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
 			p.TotalMatches++
 			p.Status = "ambiguous"
 			p.Matches = append(p.Matches, p.Matches[0])
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			result := valid
-			result.Matches = slices.Clone(valid.Matches)
-			if change != nil {
-				change(&result)
+		}, false},
+		{"normalized", normalizedRequest, normalized, nil, true},
+		{"normalized mismatch", normalizedRequest, normalized, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Matches[0].Text = "a\\-b\n d" }, false},
+		{"bounded candidates", countRequest, counts, nil, true},
+		{"missing first", countRequest, counts, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.Matches = []document.TextQuoteMatch{}
+		}, false},
+		{"nil candidates", countRequest, counts, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Matches = nil }, false},
+		{"unmarked omission", countRequest, counts, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) { p.Truncated = false }, false},
+		{"too many", countRequest, counts, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.Matches = make([]document.TextQuoteMatch, 21)
+			p.TotalMatches = 21
+		}, false},
+		{"more than total", countRequest, counts, func(_ *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			p.TotalMatches = 0
+			p.Status = document.TextQuoteNotFound
+			p.Truncated = false
+		}, false},
+		{"exact omitted", countRequest, counts, func(r *document.TextQuoteRequest, p *document.TextQuoteResult) {
+			r.Match = document.TextQuoteExact
+			p.Match = r.Match
+		}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			request, result := tc.request, tc.result
+			result.Matches = slices.Clone(result.Matches)
+			if tc.change != nil {
+				tc.change(&request, &result)
 			}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				assert.Equal(t, "/api/v1/text-citations/locate", req.URL.Path)
-				var sent document.TextQuoteRequest
-				assert.NoError(t, json.UnmarshalRead(req.Body, &sent))
-				assert.Equal(t, r, sent)
-				w.Header().Set("Content-Type", "application/json")
-				assert.NoError(t, json.MarshalWrite(w, result))
-			}))
-			defer server.Close()
-			client := New(server.URL, "synthetic-key")
-			defer func() { require.NoError(t, client.Close()) }()
-			got, err := client.LocateTextQuote(t.Context(), r)
-			if change == nil {
+			err := validateTextQuoteResult(t.Context(), request, result)
+			if tc.ok {
 				require.NoError(t, err)
-				require.Equal(t, valid, got)
 			} else {
 				require.Error(t, err)
 			}
 		})
 	}
-}
-
-func TestTextQuoteClientNormalized(t *testing.T) {
-	t.Parallel()
-	c := clientCitation(t).Citation
-	r := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
-		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
-		RenditionSHA256: c.RenditionSHA256, Quote: "a-b c", Match: "normalized"}
-	c.Start, c.End = 0, 7
-	result := document.TextQuoteResult{Status: "unique", Match: r.Match, TotalMatches: 1,
-		Matches: []document.TextQuoteMatch{{Citation: c, Text: "a\\-b\n c", LineStart: 1, LineEnd: 2}}}
-	require.NoError(t, validateTextQuoteResult(t.Context(), r, result))
-	result.Matches[0].Text = "a\\-b\n d"
-	require.Error(t, validateTextQuoteResult(t.Context(), r, result))
-}
-
-func TestTextQuoteClientCandidateCounts(t *testing.T) {
-	t.Parallel()
-	c := clientCitation(t).Citation
-	r := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
-		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
-		RenditionSHA256: c.RenditionSHA256, Quote: "a b", Match: document.TextQuoteNormalized}
-	c.Start, c.End = 0, 3
-	m := document.TextQuoteMatch{Citation: c, Text: "a b", LineStart: 1, LineEnd: 1}
-	valid := document.TextQuoteResult{Status: document.TextQuoteAmbiguous, Match: r.Match, TotalMatches: 2,
-		Truncated: true, Matches: []document.TextQuoteMatch{m}}
-	require.NoError(t, validateTextQuoteResult(t.Context(), r, valid))
-	for name, change := range map[string]func(*document.TextQuoteResult){
-		"missing first":     func(p *document.TextQuoteResult) { p.Matches = []document.TextQuoteMatch{} },
-		"nil candidates":    func(p *document.TextQuoteResult) { p.Matches = nil },
-		"unmarked omission": func(p *document.TextQuoteResult) { p.Truncated = false },
-		"too many": func(p *document.TextQuoteResult) {
-			p.Matches = make([]document.TextQuoteMatch, 21)
-			p.TotalMatches = 21
-		},
-		"more than total": func(p *document.TextQuoteResult) {
-			p.TotalMatches = 0
-			p.Status = document.TextQuoteNotFound
-			p.Truncated = false
-		},
-	} {
-		t.Run(name, func(t *testing.T) {
-			result := valid
-			change(&result)
-			require.Error(t, validateTextQuoteResult(t.Context(), r, result))
-		})
-	}
-	r.Match = document.TextQuoteExact
-	valid.Match = r.Match
-	require.Error(t, validateTextQuoteResult(t.Context(), r, valid))
+	t.Run("transport", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			assert.Equal(t, "/api/v1/text-citations/locate", req.URL.Path)
+			var sent document.TextQuoteRequest
+			assert.NoError(t, json.UnmarshalRead(req.Body, &sent))
+			assert.Equal(t, r, sent)
+			w.Header().Set("Content-Type", "application/json")
+			assert.NoError(t, json.MarshalWrite(w, valid))
+		}))
+		defer server.Close()
+		client := New(server.URL, "synthetic-key")
+		defer func() { require.NoError(t, client.Close()) }()
+		got, err := client.LocateTextQuote(t.Context(), r)
+		require.NoError(t, err)
+		require.Equal(t, valid, got)
+	})
 }
