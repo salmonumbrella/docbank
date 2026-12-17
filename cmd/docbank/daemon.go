@@ -236,7 +236,9 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	}
 
 	background := os.Getenv(daemonconn.EnvBackgroundDaemon) == "1"
-	logger, closeLogger, err := buildServeLogger(layout, background)
+	// A reset preview must not modify the user files it is reporting.
+	preview := os.Getenv("DOCBANK_DEMO_ISOLATED") == "1" && os.Getenv("DOCBANK_DEMO_PREVIEW") == "1"
+	logger, closeLogger, err := buildServeLogger(layout, background && !preview)
 	if err != nil {
 		return err
 	}
@@ -262,6 +264,9 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	upgradeStatus, err := inspectReleasedSchemaUpgradeFunc(sigCtx, layout.DBPath())
 	if err != nil {
 		return err
+	}
+	if preview && upgradeStatus.Needed {
+		return errors.New("demo requires a schema upgrade; start and stop its daemon before previewing reset")
 	}
 
 	telemetryReporter := telemetry.New(telemetry.Options{Dir: layout.Root, Version: version.Version, Commit: version.Commit, Logger: logger})
@@ -417,6 +422,7 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	}
 
 	vaultParams := daemonVaultParams{
+		preview:           preview,
 		rootCtx:           ctx,
 		sigCtx:            sigCtx,
 		layout:            layout,

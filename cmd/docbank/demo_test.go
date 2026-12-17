@@ -229,9 +229,7 @@ func TestDemoReset(t *testing.T) {
 				require.NoError(t, err)
 				assert.False(t, found, "preview daemon must stop")
 			}
-			if change == "config" {
-				require.Equal(t, before, demoSnapshot(t, f.dir))
-			}
+			require.Equal(t, before, demoSnapshot(t, f.dir), "preview must leave the demo unchanged")
 			if change == "config" {
 				f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
 				require.NoError(t, os.WriteFile(filepath.Join(f.dir, "config.toml"), []byte(demoConfig), 0o600))
@@ -287,6 +285,27 @@ func TestDemoResetStaleDigest(t *testing.T) {
 	_, preview = f.run(t, exitUsage, "demo", f.dir, "--reset")
 	f.create(t, "--reset", "--confirm-reset", demoResetDigest(t, preview))
 	f.run(t, 0, "daemon", "stop")
+}
+
+func TestDemoResetChangedDuringPreview(t *testing.T) {
+	f := newDemoFixture(t)
+	f.create(t)
+	f.run(t, 0, "daemon", "stop")
+	path := filepath.Join(f.dir, "logs", "user-file.txt")
+	require.NoError(t, os.WriteFile(path, []byte("before"), 0o600))
+	var out bytes.Buffer
+	err := resetDemoWithInventory(t.Context(), home.Layout{Root: f.dir}, "", &out, func(_ context.Context, _ home.Layout) (string, error) {
+		if err := os.WriteFile(path, []byte("after"), 0o600); err != nil {
+			return "", err
+		}
+		return "Live documents:\n", nil
+	})
+	require.ErrorContains(t, err, "demo changed during preview, run it again")
+	assert.NotContains(t, err.Error(), "--confirm-reset")
+	assert.Empty(t, out.String())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, "after", string(data))
 }
 
 func TestDemoRefusesUnsafeHomes(t *testing.T) {

@@ -210,6 +210,10 @@ func (inv *demoInventory) warning(dir, logical, digest string) error {
 }
 
 func resetDemo(ctx context.Context, layout home.Layout, confirm string, out io.Writer) (retErr error) {
+	return resetDemoWithInventory(ctx, layout, confirm, out, demoLogicalInventory)
+}
+
+func resetDemoWithInventory(ctx context.Context, layout home.Layout, confirm string, out io.Writer, logicalInventory func(context.Context, home.Layout) (string, error)) (retErr error) {
 	root, err := fslink.OpenRoot(layout.Root)
 	if err != nil {
 		return usageError(fmt.Errorf("opening demo directory: %w", err))
@@ -252,11 +256,15 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm string, out io.W
 		if statErr != nil {
 			return statErr
 		}
+		before, err := demoDigest(ctx, root, inv)
+		if err != nil {
+			return err
+		}
 		if err := lock.Release(); err != nil {
 			return err
 		}
 		held = false
-		logical, err := demoLogicalInventory(ctx, layout)
+		logical, err := logicalInventory(ctx, layout)
 		if err != nil {
 			return err
 		}
@@ -272,13 +280,16 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm string, out io.W
 		if err != nil {
 			return err
 		}
-		config, err := readDemoConfig(root)
-		if err != nil || !bytes.Equal(config, []byte(demoConfig)) {
-			return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable.\n", "")
-		}
 		digest, err := demoDigest(ctx, root, inv)
 		if err != nil {
 			return err
+		}
+		if before != digest {
+			return usageError(errors.New("demo changed during preview, run it again"))
+		}
+		config, err := readDemoConfig(root)
+		if err != nil || !bytes.Equal(config, []byte(demoConfig)) {
+			return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable.\n", "")
 		}
 		return inv.warning(layout.Root, logical, digest)
 	}
@@ -368,7 +379,8 @@ func readDemoConfig(root *os.Root) ([]byte, error) {
 }
 
 func demoLogicalInventory(ctx context.Context, layout home.Layout) (report string, retErr error) {
-	c, stop, err := daemonconn.EnsureAt(ctx, layout.Root, demoDaemonEnv(os.Environ(), layout))
+	env := append(demoDaemonEnv(os.Environ(), layout), "DOCBANK_DEMO_PREVIEW=1")
+	c, stop, err := daemonconn.EnsureAt(ctx, layout.Root, env)
 	if err != nil {
 		return "", err
 	}
