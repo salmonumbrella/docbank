@@ -20,7 +20,8 @@ func NormalizeTextQuote(ctx context.Context, text string) (string, error) {
 // terminal offset lets an exclusive end include the entire last whitespace run.
 // Both offsets fit int32 under the whole-artifact navigation limit.
 func normalizeForQuote(ctx context.Context, text string, mapOffsets bool) (string, []int32, error) {
-	if len(text) > document.MaxTextNavigationBytes {
+	n := len(text)
+	if n > document.MaxTextNavigationBytes {
 		return "", nil, document.ErrTextNavigationLimit
 	}
 	var normalized strings.Builder
@@ -59,8 +60,7 @@ func normalizeForQuote(ctx context.Context, text string, mapOffsets bool) (strin
 		}
 	}
 	if mapOffsets {
-		// The limit above makes this mask a no-op while keeping the conversion bounded.
-		offsets = append(offsets, int32(len(text)&(document.MaxTextNavigationBytes*2-1)))
+		offsets = append(offsets, int32(n))
 	}
 	return normalized.String(), offsets, ctx.Err()
 }
