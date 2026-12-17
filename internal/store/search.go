@@ -3110,7 +3110,8 @@ func ftsQuery(input string) string {
 
 // SearchRequiredTerms returns the terms required by ordinary lexical search.
 func SearchRequiredTerms(query string) []string {
-	_, _, terms, _ := prepareSearch(query)
+	var terms []string
+	_, _, terms, _ = prepareSearch(query)
 	return terms
 }
 

@@ -24,8 +24,10 @@ func UnspacedPairs(text string) string {
 			if b.Len() != 0 {
 				b.WriteByte(' ')
 			}
-			for shift := 36; shift >= 0; shift -= 4 {
-				b.WriteByte("0123456789abcdef"[(uint64(prev)<<20|uint64(r))>>shift&15])
+			for _, ch := range [...]rune{prev, r} {
+				for shift := 16; shift >= 0; shift -= 4 {
+					b.WriteByte("0123456789abcdef"[ch>>shift&15])
+				}
 			}
 		}
 		prev = r

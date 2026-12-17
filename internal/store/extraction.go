@@ -656,7 +656,8 @@ func replaceContentFTSTx(
 		return nil
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO content_pair_fts(rowid,pairs)
-		SELECT $1,pairs FROM (SELECT docbank_unspaced_pairs_v1($2) AS pairs) WHERE pairs<>''`, rowID, text); err != nil {
+		WITH projection AS MATERIALIZED (SELECT $1 AS row_id, docbank_unspaced_pairs_v1($2) AS pairs)
+		SELECT row_id,pairs FROM projection WHERE pairs<>''`, rowID, text); err != nil {
 		return fmt.Errorf("indexing extracted text pairs: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,

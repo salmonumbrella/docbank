@@ -158,7 +158,12 @@ Mixed searches rank and excerpt the ordinary terms. For pair-only searches
 SQLite ranks by pair frequency with BM25 and PostgreSQL orders equal scores
 by name and node ID. Excerpts show the stored passage around the first term.
 The projections rebuild from retained text on metadata import. PostgreSQL
-also computes the arrays when the migration adds the stored columns.
+also computes the arrays when the migration adds the stored columns. That
+migration rewrites both source tables under exclusive locks, blocking access
+for the duration; its cost grows with the retained text and index size.
+The Go script membership guard pins the persisted projection to the current
+Unicode ranges. Changing those ranges requires a versioned projection and a
+rebuild of existing pair indexes, as well as PostgreSQL parity.
 
 Folder-scoped search builds a recursive set of the selected directory and its
 live descendant directories, then tests each matching result's immediate parent. Files stay

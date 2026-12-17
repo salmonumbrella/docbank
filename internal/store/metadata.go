@@ -1086,8 +1086,11 @@ func (s *Store) importMetadata(ctx context.Context, r io.Reader, beforeCommit fu
 			SELECT rowid,blob_hash,extractor,text FROM extracted_text WHERE status=$1 AND text IS NOT NULL`, ExtractionOK); err != nil {
 			return fmt.Errorf("restoring extracted-text search projection: %w", err)
 		} else if _, err := tx.ExecContext(ctx, `INSERT INTO content_pair_fts(rowid,pairs)
-			SELECT rowid,docbank_unspaced_pairs_v1(text) FROM extracted_text
-			WHERE status=$1 AND text IS NOT NULL AND docbank_unspaced_pairs_v1(text)<>''`, ExtractionOK); err != nil {
+			-- OFFSET prevents flattening, so the projection is computed once per row.
+			SELECT rowid,pairs FROM (
+				SELECT rowid,docbank_unspaced_pairs_v1(text) AS pairs FROM extracted_text
+				WHERE status=$1 AND text IS NOT NULL LIMIT -1 OFFSET 0
+			) WHERE pairs<>''`, ExtractionOK); err != nil {
 			return fmt.Errorf("restoring extracted-text search pairs: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, allocationQuery, header.NodeSequence); err != nil {
