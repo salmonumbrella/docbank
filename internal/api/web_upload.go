@@ -650,6 +650,9 @@ func validateWebUploadDestination(ctx context.Context, d Deps, parentID int64) *
 // Inspect the verified head before inviting the browser to send bytes. ReplaceContent
 // checks the same revision again inside the transaction that installs the new head.
 func webPDFUpdateSource(ctx context.Context, d Deps, request webUploadRequest) ([]byte, error) {
+	if err := d.Store.CheckContentReplacementTarget(ctx, request.replaceNodeID, request.ifRevision); err != nil {
+		return nil, err
+	}
 	node, err := d.Store.NodeByID(ctx, request.replaceNodeID)
 	if err != nil {
 		return nil, err
@@ -657,11 +660,8 @@ func webPDFUpdateSource(ctx context.Context, d Deps, request webUploadRequest) (
 	if node.Revision != request.ifRevision {
 		return nil, store.ErrStaleRevision
 	}
-	if node.TrashedAt != nil {
-		return nil, store.ErrNotFound
-	}
 	mediaType, _, err := mime.ParseMediaType(node.MimeType)
-	if node.IsDir() || node.Name != request.name || err != nil || mediaType != "application/pdf" || node.Size < 1 {
+	if node.Name != request.name || err != nil || mediaType != "application/pdf" || node.Size < 1 {
 		return nil, NewError(http.StatusUnprocessableEntity, "validation", "expected a live PDF file")
 	}
 	if request.expectedSize > document.MaxPageSourceBytes {
@@ -697,7 +697,6 @@ func notIncrementalPDF() *Error {
 type pdfUpdateReader struct {
 	body   io.Reader
 	prefix []byte
-	grew   bool
 }
 
 func (r *pdfUpdateReader) Read(p []byte) (int, error) {
@@ -707,10 +706,6 @@ func (r *pdfUpdateReader) Read(p []byte) (int, error) {
 		return 0, notIncrementalPDF()
 	}
 	r.prefix = r.prefix[match:]
-	r.grew = r.grew || n > match
-	if errors.Is(err, io.EOF) && !r.grew {
-		return 0, notIncrementalPDF()
-	}
 	return n, err
 }
 

@@ -133,7 +133,8 @@ stored PDF for signature fields before accepting the upload. It compares the
 incoming prefix with the verified source and uses the same revision, size and
 SHA-256 checks as content replacement. The existing `content_replace` audit
 entry records the previous and new hashes and sizes. It carries no separate
-incremental flag.
+incremental flag. The prefix can be checked again using the two retained
+versions.
 
 A stale revision or a signature field, including a blank field, restricts the
 save to a new file. The same restriction applies when signature fields cannot

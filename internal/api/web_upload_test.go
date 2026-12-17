@@ -1368,7 +1368,8 @@ func TestBrowserPDFUpdate(t *testing.T) {
 	}{
 		{"append", pdf, nil, true, 0, ""},
 		{"changed prefix", pdf, nil, true, 422, "not_incremental"},
-		{"short body", pdf, nil, true, 422, "not_incremental"},
+		{"short body", pdf, nil, true, 422, "size_mismatch"},
+		{"directory", pdf, nil, false, 422, "not_file"},
 		{"hash mismatch", pdf, map[string]any{"expected_hash": uploadIdentity(pdf)}, true, 422, "digest_mismatch"},
 		{"changed after ready", pdf, nil, true, 412, "stale_revision"},
 		{"stale", pdf, map[string]any{"if_revision": 99}, false, 412, "stale_revision"},
@@ -1391,13 +1392,17 @@ func TestBrowserPDFUpdate(t *testing.T) {
 			require.NoError(t, err)
 			node, err := s.CreateFile(ctx, s.RootID(), "form.pdf", hash, size, "application/pdf")
 			require.NoError(t, err)
+			if tc.name == "directory" {
+				node, err = s.Mkdir(ctx, s.RootID(), "directory")
+				require.NoError(t, err)
+			}
 			body := append(bytes.Clone(tc.source), "\n% update\n%%EOF\n"...)
 			if tc.name == "changed prefix" {
 				body[len(tc.source)-1] ^= 1
 			}
 			begin := map[string]any{
 				"type": "begin", "request_id": "edit", "replace_node_id": node.ID, "if_revision": node.Revision,
-				"name": node.Name, "mime_type": node.MimeType, "expected_hash": uploadIdentity(body), "expected_size": len(body),
+				"name": node.Name, "mime_type": "application/pdf", "expected_hash": uploadIdentity(body), "expected_size": len(body),
 			}
 			maps.Copy(begin, tc.override)
 			conn := browserUploadSocket(t, ts)
@@ -1422,6 +1427,12 @@ func TestBrowserPDFUpdate(t *testing.T) {
 				require.NoError(t, conn.Write(ctx, websocket.MessageBinary, body[5:]))
 				require.NoError(t, wsjson.Write(ctx, conn, map[string]string{"type": "end", "request_id": "edit"}))
 				require.NoError(t, wsjson.Read(ctx, conn, &msg))
+			}
+			if tc.name == "directory" {
+				require.Equal(t, "error", msg.Type)
+				require.Equal(t, tc.code, msg.Code)
+				require.Equal(t, tc.status, msg.Status)
+				return
 			}
 			versions, total, err := s.ContentVersions(ctx, node.ID, 10, 0)
 			require.NoError(t, err)
