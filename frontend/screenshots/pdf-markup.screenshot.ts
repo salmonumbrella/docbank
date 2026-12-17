@@ -1,4 +1,5 @@
 import { fixedTempDir, expect, test as base, type Locator, type Page } from "./fixed-inputs";
+import { numberedPDF } from "./pdf-fixture";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -48,17 +49,7 @@ function registrationPDF(signature = false): string {
         ]
       : []),
   ];
-  let pdf = "%PDF-1.7\n";
-  const offsets = objects.map((body, index) => {
-    const offset = pdf.length;
-    pdf += `${index + 1} 0 obj\n${body}\nendobj\n`;
-    return offset;
-  });
-  const xref = pdf.length;
-  return (
-    pdf +
-    `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, "0")} 00000 n \n`).join("")}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`
-  );
+  return numberedPDF(objects);
 }
 
 interface Vault {
@@ -229,28 +220,46 @@ async function markUp(page: Page, editor: Locator, name: string) {
     ],
     false,
   );
-  // Ink becomes a mark a moment after the pen lifts. Switching tools straight
-  // away must not lose it.
-  await tool(page, editor, "Ink");
-  await drag(page, editor, [
-    [60, 104],
-    [80, 78],
-    [100, 106],
-    [120, 80],
-    [150, 104],
-    [190, 84],
-  ]);
-  await tool(page, editor, "Text");
-  await drag(page, editor, [
-    [44, 192],
-    [310, 160],
-  ]);
-  await page.waitForTimeout(400);
-  await page.keyboard.press("ControlOrMeta+a");
-  await page.keyboard.type("2 kayaks, 4 life vests");
-  // Leave the text box: back to the pointer where there is a button for it.
-  if (narrow(page)) await editor.getByText("Unsaved changes", { exact: true }).click();
-  else await editor.getByRole("button", { name: "Toggle Pointer Mode", exact: true }).click();
+  const ink = async () => {
+    await tool(page, editor, "Ink");
+    await drag(page, editor, [
+      [60, 104],
+      [80, 78],
+      [100, 106],
+      [120, 80],
+      [150, 104],
+      [190, 84],
+    ]);
+  };
+  const text = async () => {
+    await tool(page, editor, "Text");
+    await drag(page, editor, [
+      [44, 192],
+      [310, 160],
+    ]);
+    await page.waitForTimeout(400);
+    await page.keyboard.press("ControlOrMeta+a");
+    await page.keyboard.type("2 kayaks, 4 life vests");
+  };
+  if (narrow(page)) {
+    // Ink becomes a mark a moment after the pen lifts. Switching tools straight
+    // away must not lose it.
+    await ink();
+    await text();
+    // Leave the text box: back to the pointer where there is a button for it.
+    await editor.getByText("Unsaved changes", { exact: true }).click();
+    return;
+  }
+  await text();
+  await editor.getByRole("button", { name: "Toggle Pointer Mode", exact: true }).click();
+  // A box that is still selected spends the next stroke on being deselected, so
+  // click the empty page with the pointer first. Ink is then the last mark, drawn
+  // right before Save version, which waits for the pen to settle.
+  const at = await pagePoint(editor);
+  const empty = at(300, 30);
+  await page.mouse.click(empty.x, empty.y);
+  await expect(editor.getByRole("button", { name: "Delete selected annotation" })).toBeHidden();
+  await ink();
 }
 
 const reopenStamp = /\/Subtype\s*\/(Highlight|Ink|FreeText)/g;
