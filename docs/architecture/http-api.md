@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-16
 title: HTTP API
 description: The agent-first HTTP API, with filesystem-shaped endpoints, revision preconditions, and the daemon's error contract.
 ---
@@ -191,6 +191,7 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `POST /text-citations/outline` | read headings and whole-section bounds from retained text | Implemented |
 | `POST /text-citations/section` | read an exact page of a retained text section | Implemented |
 | `POST /kata/cite` | quote a verified document passage into a new or existing Kata issue | Implemented |
+| `POST /kata/issues` | [list issues citing a document](../usage/kata-evidence.md#find-issues-that-cite-a-document) with `node_id` and optional `cursor` (up to 1,024 UTF-8 bytes). Follow `next_cursor` even on empty pages. Restart without a cursor on `409 kata_cursor_stale`. Kata schemas before 0.43.0 in the supported range return `503 kata_lookup_unsupported`. | Implemented |
 | `POST /kata/context` | read saved Docbank evidence from a Kata issue with its current source status | Implemented |
 | `GET /coverage?profile=&vault_uid=&content_version_id=` · `POST /search` | inspect separate rendition/embedding coverage / search an authorized source-version set | Implemented |
 | `POST /search/similar` | stored-vector neighbors | Implemented |

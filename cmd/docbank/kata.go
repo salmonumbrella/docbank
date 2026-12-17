@@ -14,7 +14,7 @@ import (
 )
 
 func newKataCommand() *cobra.Command {
-	command := &cobra.Command{Use: "kata", Short: "Quote document passages in Kata issues", Long: "Create or append verified document passages with cite.\nUse context to read saved quotes and check their current source state.\nEnable [integrations.kata] before using these commands.", GroupID: groupInterfaces}
+	command := &cobra.Command{Use: "kata", Short: "Quote document passages in Kata issues", Long: "Create or append verified document passages with cite.\nUse issues to find issues that cite a document.\nUse context to read saved quotes and check their current source state.\nEnable [integrations.kata] before using these commands.", GroupID: groupInterfaces}
 	var start, end, offset int
 	var title, brief, issue, key, quote, citationFile, expectedVersion string
 	var asJSON bool
@@ -77,8 +77,65 @@ func newKataCommand() *cobra.Command {
 		}}
 	contextCmd.Flags().IntVar(&offset, "offset", 0, "evidence entry offset from the preceding page")
 	contextCmd.Flags().BoolVar(&asJSON, "json", false, "print JSON")
-	command.AddCommand(cite, contextCmd)
+	command.AddCommand(cite, contextCmd, newKataIssuesCommand())
 	return command
+}
+
+func newKataIssuesCommand() *cobra.Command {
+	var cursor string
+	var asJSON bool
+	command := &cobra.Command{Use: "issues <path-or-id>", Short: "List Kata issues citing a document", Args: cobra.ExactArgs(1),
+		Example: "  docbank kata issues /notes.txt\n  docbank kata issues id:12 --cursor CURSOR --json",
+		Long:    "Find original and rendition references across all versions of this document.\nFollow next_cursor even on empty pages. Restart without --cursor if stale.\nRequires Kata API 0.43.0 or newer. Use kata context to recheck quotations.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			selector, err := parseNodeSelector(args[0])
+			if err != nil {
+				return err
+			}
+			connection, err := daemonconn.Ensure(cmd.Context())
+			if err != nil {
+				return err
+			}
+			// A purged node can still have saved citations.
+			id := selector.id
+			if !selector.isID() {
+				node, err := selector.resolveIncludingTrash(cmd.Context(), connection)
+				if err != nil {
+					return err
+				}
+				id = node.ID
+			}
+			page, err := connection.KataIssues(cmd.Context(), kataevidence.CitingRequest{NodeID: id, Cursor: cursor})
+			if err != nil {
+				return err
+			}
+			if asJSON {
+				return writeCLIJSON(cmd.OutOrStdout(), page)
+			}
+			return writeKataIssues(cmd.OutOrStdout(), page)
+		}}
+	command.Flags().StringVar(&cursor, "cursor", "", "next_cursor from the preceding page")
+	command.Flags().BoolVar(&asJSON, "json", false, "print JSON with matching entry IDs and references")
+	return command
+}
+
+func writeKataIssues(out io.Writer, page kataevidence.Citing) error {
+	for _, issue := range page.Issues {
+		unit := "quotes"
+		if len(issue.Entries) == 1 {
+			unit = "quote"
+		}
+		if _, err := fmt.Fprintf(out, "%s %s (%d %s)\n", searchAgentText(issue.QualifiedRef), searchAgentText(issue.Title), len(issue.Entries), unit); err != nil {
+			return fmt.Errorf("writing Kata issue: %w", err)
+		}
+	}
+	var err error
+	if page.NextCursor != "" {
+		_, err = fmt.Fprintf(out, "Continue with --cursor %s\n", searchAgentValue(page.NextCursor))
+	} else if len(page.Issues) == 0 {
+		_, err = fmt.Fprintln(out, "No Kata issues cite this document.")
+	}
+	return err
 }
 
 func kataCiteSelector(cmd *cobra.Command, arg string, selection kataevidence.Selector, citationFile string) (kataevidence.Selector, error) {

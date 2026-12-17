@@ -82,6 +82,7 @@ var readToolDefinitions = []toolDefinition{
 	originalDownloadTool,
 	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool,
 	kataContextTool,
+	kataIssuesTool,
 	exportPlanTool, exportProblemsTool,
 	reportSummaryTool, reportDatesTool,
 	{name: "get_export_status", title: "Get export status", description: "Read one retained export job without downloading it.", schemas: getExportStatusSchemas},
@@ -264,7 +265,7 @@ func registerToolCatalog(
 		switch tool.Name {
 		case "docbank_skills":
 			handler = appSkills().Handler
-		case kataContextTool.name, kataCiteTool.name:
+		case kataContextTool.name, kataIssuesTool.name, kataCiteTool.name:
 			handler = kataToolHandler(lease, tool.Name, output, logger)
 		case reportSummaryTool.name, reportDatesTool.name, reportCreateTool.name, reportReviseTool.name,
 			reportDownloadTool.name, reportReleaseTool.name:
@@ -673,7 +674,7 @@ func stableDomainError(err error) (string, int) {
 	switch facts.Code {
 	case "kata_incompatible", "kata_unconfigured", "invalid_kata_evidence", "kata_idempotency_conflict", "kata_evidence_changed", "kata_evidence_unavailable",
 		"kata_evidence_unsupported", "kata_evidence_limit", "kata_timeout", "kata_request_failed", "kata_unauthorized", "kata_forbidden", "kata_issue_unavailable",
-		"kata_token_invalid", "kata_evidence_integrity", "kata_idempotency_deleted":
+		"kata_token_invalid", "kata_evidence_integrity", "kata_idempotency_deleted", "kata_cursor_stale", "kata_lookup_unsupported":
 		return facts.Code, 0
 	case "reranking_unavailable", "reranking_failed", "vector_backend_unavailable":
 		return facts.Code, 0
@@ -771,6 +772,10 @@ func domainErrorMessage(code string) string {
 		return "Kata denied permission for this operation."
 	case "kata_issue_unavailable":
 		return "Kata issue or project is unavailable."
+	case "kata_lookup_unsupported":
+		return kataevidence.LookupUnsupportedMessage
+	case "kata_cursor_stale":
+		return kataevidence.CursorRejectedMessage
 	case "kata_incompatible":
 		return "Kata API schema " + kataevidence.SupportedSchemaRange() + " is required."
 	case "kata_unconfigured":

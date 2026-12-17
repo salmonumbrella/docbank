@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-16
 title: CLI reference
 description: Every docbank command, with its flags, output formats, and error behavior.
 ---
@@ -126,8 +126,15 @@ docbank kata cite <path-or-id> --citation citation.json --title TITLE --idempote
 docbank kata context <issue> [--offset N] [--json]
 ```
 
-Create or append a verified passage and read its current source state. This
-command requires an enabled Kata connection. See
+Not in the latest release yet
+
+```text
+docbank kata issues <path-or-id> [--cursor CURSOR] [--json]
+```
+
+Create or append a verified passage, read its current source state, or
+[find issues citing a document](usage/kata-evidence.md#find-issues-that-cite-a-document).
+These commands require an enabled Kata connection. See
 [Cite documents in Kata](usage/kata-evidence.md) for configuration, Unicode
 ranges, retry behavior, and evidence compatibility.
 

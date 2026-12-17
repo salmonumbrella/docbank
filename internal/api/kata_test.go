@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -45,6 +46,11 @@ func TestKataHTTPDisabledAndAuth(t *testing.T) {
 	resp, body := do(t, ts, http.MethodPost, "/api/v1/kata/cite", nil, request)
 	require.Equal(t, 503, resp.StatusCode, body)
 	require.Contains(t, body, "restart the daemon after changing [integrations.kata]")
+	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/issues", nil, kataevidence.CitingRequest{NodeID: 2})
+	require.Equal(t, 503, resp.StatusCode, body)
+	require.Contains(t, body, "kata_unconfigured")
+	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/issues", nil, map[string]any{"node_id": 2, "unknown": true})
+	require.Equal(t, 422, resp.StatusCode, body)
 	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/cite", map[string]string{"X-Api-Key": ""}, request)
 	require.Equal(t, 401, resp.StatusCode, body)
 	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/cite", map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}, request)
@@ -81,6 +87,18 @@ func TestKataHTTPCreateAppendAndStaleness(t *testing.T) {
 	require.Equal(t, 200, resp.StatusCode, body)
 	require.Equal(t, 2, strings.Count(body, `"state":"changed"`))
 	require.Contains(t, body, `"saved_quote":"🙂"`)
+	var evidence kataevidence.Context
+	require.NoError(t, json.Unmarshal([]byte(body), &evidence))
+	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/issues", nil, kataevidence.CitingRequest{NodeID: node.ID})
+	require.Equal(t, 200, resp.StatusCode, body)
+	require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	var page kataevidence.Citing
+	require.NoError(t, json.Unmarshal([]byte(body), &page))
+	require.Len(t, page.Issues, 1)
+	require.Equal(t, contextRequest.Issue, page.Issues[0].QualifiedRef)
+	require.Len(t, page.Issues[0].Entries, 2)
+	require.Equal(t, evidence.Passages[0].Evidence.ID, page.Issues[0].Entries[0].ID)
+	require.NotContains(t, body, "🙂")
 	request.Selector.EndRune = 4
 	request.Selector.Quote = "hell"
 	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/cite", nil, request)
@@ -251,4 +269,37 @@ func TestKataHTTPRejectsInvalidTitlePermanently(t *testing.T) {
 	require.Contains(t, body, `"code":"invalid_kata_evidence"`)
 	require.NotContains(t, strings.ToLower(body), "retry")
 	require.Empty(t, issue().Issue.Body)
+}
+
+func TestKataHTTPIssuesLookupErrors(t *testing.T) {
+	t.Setenv("DKE_API_KATA_KEY", "synthetic-kata-token")
+	for _, tc := range []struct {
+		version, cursor string
+		status          int
+		code, detail    string
+	}{
+		{"0.42.0", "", 503, "kata_lookup_unsupported", "Kata API 0.43.0"},
+		{"0.43.0", "stale", 409, "kata_cursor_stale", "Restart without a cursor"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			kata := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/health" {
+					_, _ = fmt.Fprintf(w, `{"api_schema_version":%q}`, tc.version)
+					return
+				}
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = fmt.Fprint(w, `{"error":{"code":"validation","message":"private details"}}`)
+			}))
+			t.Cleanup(kata.Close)
+			ts, _ := newTestServer(t, func(d *api.Deps) {
+				d.Cfg.Integrations.Kata = config.KataConfig{Enabled: true, Endpoint: kata.URL, APIKeyEnv: "DKE_API_KATA_KEY"}
+			})
+			resp, body := do(t, ts, http.MethodPost, "/api/v1/kata/issues", nil, kataevidence.CitingRequest{NodeID: 2, Cursor: tc.cursor})
+			require.Equal(t, tc.status, resp.StatusCode, body)
+			require.Contains(t, body, tc.code)
+			require.Contains(t, body, tc.detail)
+			require.NotContains(t, body, "private details")
+		})
+	}
 }

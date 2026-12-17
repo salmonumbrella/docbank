@@ -20,9 +20,11 @@ import (
 )
 
 const (
-	operationTimeout = 10 * time.Second
-	maxRequestBytes  = 1 << 20
-	maxResponseBytes = 2 << 20
+	CursorRejectedMessage    = "The cursor no longer matches Kata's visible projects or filters. Restart without a cursor."
+	LookupUnsupportedMessage = "Listing citing issues requires Kata API 0.43.0 or newer. Cite and context still work."
+	operationTimeout         = 10 * time.Second
+	maxRequestBytes          = 1 << 20
+	maxResponseBytes         = 2 << 20
 )
 
 type Issue struct {
@@ -48,7 +50,12 @@ func SupportedSchemaRange() string {
 }
 
 func (e *ClientError) Error() string {
-	if e.Code == "incompatible_api" {
+	switch e.Code {
+	case "lookup_unsupported":
+		return LookupUnsupportedMessage
+	case "cursor_rejected":
+		return CursorRejectedMessage
+	case "incompatible_api":
 		return "unsupported Kata API schema: require " + SupportedSchemaRange()
 	}
 	return fmt.Sprintf("Kata request failed (status %d, code %s)", e.Status, e.Code)
@@ -68,7 +75,7 @@ type Client struct {
 	api             *wire.Client
 	http            *http.Client
 	projects        map[string]int64
-	schemaChecked   bool
+	schema          schemaVersion
 }
 
 func NewClient(cfg config.KataConnection) *Client {
@@ -115,7 +122,7 @@ func (c *Client) CheckProject(ref string) error {
 }
 
 func (c *Client) ensureSchema(ctx context.Context) error {
-	if c.schemaChecked {
+	if c.schema.supports(21) {
 		return nil
 	}
 	var response wire.HealthResponseBody
@@ -126,10 +133,12 @@ func (c *Client) ensureSchema(ctx context.Context) error {
 	if err := decodeResponseNumbers(raw.Body, &response); err != nil {
 		return err
 	}
-	if response.APISchemaVersion == nil || !supportedSchema(*response.APISchemaVersion) {
+	if response.APISchemaVersion != nil {
+		c.schema = parseSchema(*response.APISchemaVersion)
+	}
+	if !c.schema.supports(21) {
 		return &ClientError{Code: "incompatible_api"}
 	}
-	c.schemaChecked = true
 	return nil
 }
 
@@ -140,15 +149,11 @@ func (c *Client) projectID(ctx context.Context, project string) (int64, error) {
 	if id := c.projects[project]; id != 0 {
 		return id, nil
 	}
-	var response wire.ListProjectsResponseBody
-	raw, err := c.api.ListProjectsWithResponse(ctx, &wire.ListProjectsRequestOptions{})
+	projects, err := c.visibleProjects(ctx)
 	if err != nil {
-		return 0, requestError(ctx, err)
-	}
-	if err := decodeResponseNumbers(raw.Body, &response); err != nil {
 		return 0, err
 	}
-	for _, p := range response.Projects {
+	for _, p := range projects {
 		if p.Name == project && p.Active && p.ID > 0 && p.DeletedAt == nil {
 			c.projects[project] = p.ID
 			return p.ID, nil
@@ -248,36 +253,28 @@ func (c *Client) FindMarker(ctx context.Context, marker string) (*Issue, error) 
 	}
 	query := &wire.ListAllIssuesQuery{Meta: []string{"docbank.action=" + marker}, Sort: new(wire.ListAllIssuesQuerySort("oldest")), Limit: new(int64(1))}
 	raw, err := c.api.ListAllIssuesWithResponse(ctx, &wire.ListAllIssuesRequestOptions{Query: query})
-	if err != nil {
-		failure, ok := errors.AsType[*runtime.ClientAPIError](err)
-		if ok && (failure.StatusCode() == 401 || failure.StatusCode() == 403 || failure.StatusCode() == 404) {
-			// A scoped credential can see several projects while lacking global
-			// search authority. Search its complete visible catalog before creating.
-			projects, listErr := c.api.ListProjectsWithResponse(ctx, &wire.ListProjectsRequestOptions{})
-			if listErr != nil {
-				return nil, requestError(ctx, listErr)
+	if globalSearchDenied(err) {
+		// Search every visible project before creating a new issue.
+		projects, listErr := c.visibleProjects(ctx)
+		if listErr != nil {
+			return nil, listErr
+		}
+		for _, project := range projects {
+			query.ProjectID = &project.ID
+			raw, err = c.api.ListAllIssuesWithResponse(ctx, &wire.ListAllIssuesRequestOptions{Query: query})
+			if err != nil {
+				return nil, requestError(ctx, err)
 			}
-			var catalog wire.ListProjectsResponseBody
-			if decodeErr := decodeResponseNumbers(projects.Body, &catalog); decodeErr != nil {
+			var matches wire.ListAllIssuesResponseBody
+			if decodeErr := decodeResponseNumbers(raw.Body, &matches); decodeErr != nil {
 				return nil, decodeErr
 			}
-			for _, project := range catalog.Projects {
-				query.ProjectID = &project.ID
-				raw, err = c.api.ListAllIssuesWithResponse(ctx, &wire.ListAllIssuesRequestOptions{Query: query})
-				if err != nil {
-					return nil, requestError(ctx, err)
-				}
-				var matches wire.ListAllIssuesResponseBody
-				if decodeErr := decodeResponseNumbers(raw.Body, &matches); decodeErr != nil {
-					return nil, decodeErr
-				}
-				if len(matches.Issues) > 0 {
-					break
-				}
+			if len(matches.Issues) > 0 {
+				break
 			}
-			if len(catalog.Projects) == 0 {
-				return nil, nil //nolint:nilnil // No visible projects means no visible marker.
-			}
+		}
+		if len(projects) == 0 {
+			return nil, nil //nolint:nilnil // No visible projects means no visible marker.
 		}
 	}
 	if err != nil {
@@ -290,12 +287,99 @@ func (c *Client) FindMarker(ctx context.Context, marker string) (*Issue, error) 
 	if len(response.Issues) == 0 {
 		return nil, nil //nolint:nilnil // A missing marker is a successful lookup.
 	}
-	found := response.Issues[0]
-	if !config.ValidKataProject(found.ProjectName) {
-		return nil, &ClientError{Code: "invalid_response"}
-	}
-	issue, err := fromIssue(wire.ShowIssueOut{UID: found.UID, ShortID: found.ShortID, Title: found.Title, Body: found.Body, Metadata: found.Metadata}, found.ProjectName)
+	issue, err := listedIssue(response.Issues[0])
 	return &issue, err
+}
+
+func listedIssue(found wire.ListGlobalIssueOut) (Issue, error) {
+	if !config.ValidKataProject(found.ProjectName) {
+		return Issue{}, &ClientError{Code: "invalid_response"}
+	}
+	return fromIssue(wire.ShowIssueOut{UID: found.UID, ShortID: found.ShortID, Title: found.Title, Body: found.Body, Metadata: found.Metadata}, found.ProjectName)
+}
+
+func globalSearchDenied(err error) bool {
+	failure, ok := errors.AsType[*runtime.ClientAPIError](err)
+	return ok && (failure.StatusCode() == 401 || failure.StatusCode() == 403 || failure.StatusCode() == 404)
+}
+
+func (c *Client) visibleProjects(ctx context.Context) ([]wire.ProjectOut, error) {
+	var response wire.ListProjectsResponseBody
+	raw, err := c.api.ListProjectsWithResponse(ctx, &wire.ListProjectsRequestOptions{})
+	if err != nil {
+		return nil, requestError(ctx, err)
+	}
+	if err := decodeResponseNumbers(raw.Body, &response); err != nil {
+		return nil, err
+	}
+	return response.Projects, nil
+}
+
+// ListEvidence reads one stable-order page, including closed issues.
+func (c *Client) ListEvidence(ctx context.Context, cursor string) ([]Issue, string, error) {
+	ctx, cancel := context.WithTimeout(ctx, operationTimeout)
+	defer cancel()
+	if err := c.ensureSchema(ctx); err != nil {
+		return nil, "", err
+	}
+	if !c.schema.supports(43) {
+		return nil, "", &ClientError{Code: "lookup_unsupported"}
+	}
+	query := &wire.ListAllIssuesQuery{Meta: []string{MetadataKey}, Compact: new(true),
+		Sort: new(wire.ListAllIssuesQuerySort("oldest")), Limit: new(int64(CitingPageSize))}
+	if cursor != "" {
+		query.Cursor = &cursor
+	}
+	options := &wire.ListAllIssuesRequestOptions{Query: query}
+	raw, err := c.api.ListAllIssuesWithResponse(ctx, options)
+	if globalSearchDenied(err) {
+		// Keep the complete visible catalog in one cursor-bound query.
+		projects, listErr := c.visibleProjects(ctx)
+		if listErr != nil || len(projects) == 0 {
+			return nil, "", listErr
+		}
+		for _, project := range projects {
+			query.ProjectIds = append(query.ProjectIds, project.ID)
+		}
+		raw, err = c.api.ListAllIssuesWithResponse(ctx, options)
+	}
+	if err != nil {
+		if failure, ok := errors.AsType[*runtime.ClientAPIError](err); ok && cursor != "" && failure.StatusCode() == http.StatusBadRequest {
+			return nil, "", &ClientError{Status: http.StatusBadRequest, Code: "cursor_rejected"}
+		}
+		return nil, "", requestError(ctx, err)
+	}
+	var page wire.ListAllIssuesResponseBody
+	if err := decodeResponseNumbers(raw.Body, &page); err != nil {
+		return nil, "", err
+	}
+	next := ""
+	if page.NextCursor != nil {
+		next = *page.NextCursor
+	}
+	if page.Issues == nil || len(page.Issues) > CitingPageSize || len(next) > MaxCursorBytes ||
+		page.Truncated && next == "" || next != "" && next == cursor {
+		return nil, "", &ClientError{Code: "invalid_response"}
+	}
+	issues := make([]Issue, 0, len(page.Issues))
+	for _, row := range page.Issues {
+		issue, err := listedIssue(row)
+		if err != nil {
+			return nil, "", err
+		}
+		if row.Oversized != nil && *row.Oversized {
+			// Kata drops the metadata of compact rows larger than 64 KiB.
+			issue, err = c.Get(ctx, issue.QualifiedRef)
+			if err != nil {
+				return nil, "", err
+			}
+			if issue.UID != row.UID {
+				return nil, "", &ClientError{Code: "invalid_response"}
+			}
+		}
+		issues = append(issues, issue)
+	}
+	return issues, next, nil
 }
 
 func (c *Client) Patch(ctx context.Context, ref, key string, previous, value jsontext.Value) (Issue, error) {
@@ -432,29 +516,35 @@ func (c *Client) splitRef(ref string, write bool) (string, string, error) {
 	return project, id, nil
 }
 
-func supportedSchema(version string) bool {
+type schemaVersion struct {
+	minor, patch int
+	prerelease   bool
+}
+
+func (v schemaVersion) supports(minor int) bool {
+	return v.minor > minor || v.minor == minor && (v.patch > 0 || !v.prerelease)
+}
+
+func parseSchema(version string) schemaVersion {
 	version = strings.TrimPrefix(version, "v")
 	core, _, _ := strings.Cut(version, "+")
 	core, prerelease, _ := strings.Cut(core, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
-		return false
+		return schemaVersion{}
 	}
 	var numbers [3]int
 	for i, part := range parts {
 		n, err := strconv.Atoi(part)
 		if err != nil || n < 0 || strconv.Itoa(n) != part {
-			return false
+			return schemaVersion{}
 		}
 		numbers[i] = n
 	}
 	if numbers[0] != 0 {
-		return false
+		return schemaVersion{}
 	}
-	if numbers[1] > 21 {
-		return true
-	}
-	return numbers[1] == 21 && (numbers[2] > 0 || prerelease == "")
+	return schemaVersion{minor: numbers[1], patch: numbers[2], prerelease: prerelease != ""}
 }
 
 // Retain only standard cancellation causes, never transport errors containing URLs.

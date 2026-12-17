@@ -15,12 +15,16 @@ func kataIssueRefSchema() schema {
 	return result
 }
 
-func kataIssueReceiptSchema() schema {
+func kataIssueProperties() schema {
 	uid := stringSchema(128)
 	uid["minLength"] = 1
 	ref := stringSchema(257)
 	ref["minLength"] = 1
-	return objectSchema(schema{"uid": uid, "qualified_ref": ref, "title": stringSchema(512)}, "uid", "qualified_ref", "title")
+	return schema{"uid": uid, "qualified_ref": ref, "title": stringSchema(kataevidence.MaxTitleChars)}
+}
+
+func kataIssueReceiptSchema() schema {
+	return objectSchema(kataIssueProperties(), "uid", "qualified_ref", "title")
 }
 
 func kataReferenceSchema() schema {
@@ -60,6 +64,19 @@ func getKataContextSchemas() (schema, schema) {
 			"issue": kataIssueReceiptSchema(), "passages": arraySchema(passage, kataevidence.ContextPageSize),
 			"next_offset": integerSchema(1, kataevidence.MaxContextOffset),
 		}), cacheRequired("issue", "passages")...)
+}
+
+func listKataIssuesSchemas() (schema, schema) {
+	entry := objectSchema(schema{"id": sha256Schema(), "reference": kataReferenceSchema()}, "id", "reference")
+	entries := arraySchema(entry, kataevidence.MaxEntries)
+	entries["minItems"] = 1
+	properties := kataIssueProperties()
+	properties["entries"] = entries
+	issue := objectSchema(properties, "uid", "qualified_ref", "title", "entries")
+	return rootObjectSchema(schema{"node_id": integerSchema(1, math.MaxInt64), "cursor": stringSchema(kataevidence.MaxCursorBytes)}, "node_id"),
+		rootObjectSchema(withPrivateCache(schema{
+			"issues": arraySchema(issue, kataevidence.CitingPageSize), "next_cursor": stringSchema(kataevidence.MaxCursorBytes),
+		}), cacheRequired("issues")...)
 }
 
 func citeKataEvidenceSchemas() (schema, schema) {

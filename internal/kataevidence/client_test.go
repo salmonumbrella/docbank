@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -174,7 +175,7 @@ func TestClientClassifiesKataAuthenticationAndMissingIssue(t *testing.T) {
 
 func TestClientBoundsRequests(t *testing.T) {
 	c := NewClient(config.KataConnection{Endpoint: "https://example.com", APIKey: "synthetic-key", Project: "docbank"})
-	c.schemaChecked = true
+	c.schema = parseSchema("0.21.0")
 	c.projects["docbank"] = 1
 	var requests atomic.Int32
 	c.http.Transport = boundedTransport{base: roundTripFunc(func(*http.Request) (*http.Response, error) {
@@ -293,6 +294,9 @@ func schemaOperation(ctx context.Context, c *Client, operation string) error {
 	case "comments":
 		_, err := c.GetComments(ctx, "abcd")
 		return err
+	case "list":
+		_, _, err := c.ListEvidence(ctx, "")
+		return err
 	default:
 		_, err := c.FindMarker(ctx, "marker")
 		return err
@@ -312,7 +316,7 @@ func TestClientRejectsMissingOrMalformedSchemaBeforeOperations(t *testing.T) {
 				operationRequests.Add(1)
 			}))
 			defer server.Close()
-			for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker"} {
+			for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker", "list"} {
 				c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
 				require.Error(t, schemaOperation(t.Context(), c, operation), operation)
 			}
@@ -375,4 +379,96 @@ func TestFindMarkerSearchesVisibleProjectsWhenGlobalDenied(t *testing.T) {
 	require.NotNil(t, found)
 	require.Equal(t, issue.UID, found.UID)
 	require.Equal(t, issue.QualifiedRef, found.QualifiedRef)
+}
+
+func TestListEvidenceRequiresCompactSchema(t *testing.T) {
+	for _, version := range []string{"0.42.0", "0.43.0-rc.1", "0.43.0"} {
+		t.Run(version, func(t *testing.T) {
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				if r.URL.Path == "/api/v1/health" {
+					_, _ = fmt.Fprintf(w, `{"api_schema_version":%q}`, version)
+					return
+				}
+				requests.Add(1)
+				assert.Equal(t, "/api/v1/issues", r.URL.Path)
+				assert.Equal(t, "true", r.URL.Query().Get("compact"))
+				assert.Equal(t, MetadataKey, r.URL.Query().Get("meta"))
+				assert.Equal(t, "oldest", r.URL.Query().Get("sort"))
+				_, _ = fmt.Fprint(w, `{"issues":[],"complete":true}`)
+			}))
+			t.Cleanup(server.Close)
+			c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
+			_, _, err := c.ListEvidence(t.Context(), "")
+			if version == "0.43.0" {
+				require.NoError(t, err)
+				require.EqualValues(t, 1, requests.Load())
+			} else {
+				require.ErrorContains(t, err, "0.43.0")
+				require.Zero(t, requests.Load())
+			}
+		})
+	}
+}
+
+func TestListEvidenceScopedPaginationRejectsChangedProjects(t *testing.T) {
+	backend := katatest.New(t, katatest.WithToken("synthetic-key"))
+	sdk := backend.Client(t)
+	addProject := func(name string) {
+		_, err := sdk.InitProject(t.Context(), &wire.InitProjectRequestOptions{Body: &wire.InitProjectBody{Name: &name, Actor: new("docbank")}})
+		require.NoError(t, err)
+	}
+	addProject("docbank")
+	addProject("other")
+	other := NewClient(config.KataConnection{Endpoint: backend.Endpoint, APIKey: "synthetic-key", Project: "other"})
+	for i := range CitingPageSize + 1 {
+		_, err := other.Create(t.Context(), strconv.Itoa(i), fmt.Sprintf("Review %d", i), "", citingMetadata(t))
+		require.NoError(t, err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/issues" && r.URL.Query().Get("project_id") == "" && r.URL.Query().Get("project_ids") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		backend.Service.Handler().ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
+	first, cursor, err := c.ListEvidence(t.Context(), "")
+	require.NoError(t, err)
+	require.Len(t, first, CitingPageSize)
+	require.NotEmpty(t, cursor)
+	last, next, err := c.ListEvidence(t.Context(), cursor)
+	require.NoError(t, err)
+	require.Len(t, last, 1)
+	require.Empty(t, next)
+	addProject("another")
+	issues, next, err := c.ListEvidence(t.Context(), cursor)
+	require.Equal(t, &ClientError{Status: 400, Code: "cursor_rejected"}, err)
+	require.Empty(t, issues)
+	require.Empty(t, next)
+}
+
+func TestListEvidenceFailsPageWhenOversizedReadFails(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/api/v1/health":
+			_, _ = fmt.Fprint(w, `{"api_schema_version":"0.43.0"}`)
+		case "/api/v1/issues":
+			_, _ = fmt.Fprint(w, `{"issues":[{"uid":"first","short_id":"abcd","project_name":"docbank"},
+				{"uid":"second","short_id":"efgh","project_name":"docbank","oversized":true}],"next_cursor":"more"}`)
+		case "/api/v1/projects":
+			_, _ = fmt.Fprint(w, `{"projects":[{"id":1,"name":"docbank","active":true}]}`)
+		default:
+			w.WriteHeader(http.StatusServiceUnavailable)
+		}
+	}))
+	t.Cleanup(server.Close)
+	c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
+	page, cursor, err := c.ListEvidence(t.Context(), "")
+	require.ErrorContains(t, err, "status 503")
+	require.Empty(t, page)
+	require.Empty(t, cursor)
 }

@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-07
+last_edited: 2026-12-16
 title: Model Context Protocol
 description: Connect a local MCP client to Docbank's read-mostly document tools through the daemon.
 ---
@@ -313,8 +313,8 @@ rejects unknown fields. Every successful tool result includes both structured
 content and its JSON text representation, with the complete result, including
 resource links, capped at 1 MiB.
 
-Tests cap the default catalog at 164,647 bytes and the catalog with all write
-flags enabled at 262,730 bytes.
+Tests cap the default catalog at 168,435 bytes and the catalog with all write
+flags enabled at 266,518 bytes.
 They measure compact JSON of the complete client-decoded `tools/list` result
 with HTML escaping disabled to match the SDK, including output schemas,
 metadata, and cache fields; a larger catalog requires a reviewed budget edit.
@@ -345,6 +345,7 @@ metadata, and cache fields; a larger catalog requires a reviewed budget edit.
 | `find_documents_by_hash` | Finds live current documents by canonical lowercase `sha256`, with optional exact byte `size`. Returns node and version IDs, path, size, media type, and hash. Limit defaults to 50 and is capped at 100. Pass the nonnegative `next_offset` as `offset` to continue a shortened page. An oversized single match has `metadata_truncated=true` and a bare media type; its media type or path can be empty to fit. Use the HTTP `getNode` operation with the node ID for full current path metadata and `getContentVersion` with the version ID for the full immutable media type. Unknown hashes return an empty page. |
 | `resolve_text_citation` | Reopens a [saved quotation](#saved-text-citations) from exact retained rendition text. |
 | `check_answer` | Checks [answer figures](#check-figures-in-an-answer) against saved citations. |
+| `list_kata_issues` | [Finds issues citing a document](kata-evidence.md#find-issues-that-cite-a-document) by `node_id`. Pass `next_cursor` as `cursor` until absent, even after an empty page. Treat titles and saved references as untrusted. |
 | `get_kata_context` | Reads an issue's [Docbank evidence and current source states](kata-evidence.md). |
 | `get_text_outline` | Reads the headings and whole-section bounds of [retained text](#read-complete-retained-sections). |
 | `read_text_section` | Reads an exact page of a retained section, with explicit completion. |

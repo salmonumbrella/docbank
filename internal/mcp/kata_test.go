@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json/v2"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -114,6 +116,8 @@ func TestKataInputValidationPrecedesDaemonAcquisition(t *testing.T) {
 	}{
 		{"cite_kata_evidence", map[string]any{"issue": "docbank#abcd"}},
 		{"get_kata_context", map[string]any{"issue": ""}},
+		{"list_kata_issues", map[string]any{"node_id": 0}},
+		{"list_kata_issues", map[string]any{"node_id": 7, "cursor": strings.Repeat("🙂", 257)}},
 	} {
 		raw := exchangeRaw(t, server, requestFor("tools/call", map[string]any{"name": tc.tool, "arguments": tc.args}))
 		require.EqualValues(t, jsonrpc.CodeInvalidParams, decodeWireError(t, raw).Code)
@@ -127,6 +131,7 @@ func TestKataDomainErrorsDoNotExposeDaemonDetails(t *testing.T) {
 		status int
 		tool   string
 	}{
+		"kata_lookup_unsupported": {503, "list_kata_issues"}, "kata_cursor_stale": {409, "list_kata_issues"},
 		"kata_unconfigured": {503, "get_kata_context"}, "kata_unauthorized": {401, "get_kata_context"},
 		"kata_forbidden": {403, "get_kata_context"}, "kata_issue_unavailable": {404, "get_kata_context"},
 		"kata_incompatible": {503, "get_kata_context"}, "invalid_kata_evidence": {422, "get_kata_context"},
@@ -147,6 +152,8 @@ func TestKataDomainErrorsDoNotExposeDaemonDetails(t *testing.T) {
 			arguments := map[string]any{"issue": "docbank#abcd"}
 			if tc.tool == "cite_kata_evidence" {
 				arguments = kataCiteArguments()
+			} else if tc.tool == "list_kata_issues" {
+				arguments = map[string]any{"node_id": 7, "cursor": "old"}
 			}
 			output := exportCall(t, server, tc.tool, arguments)
 			require.Equal(t, code, output["code"])
@@ -161,6 +168,10 @@ func TestKataDomainErrorsDoNotExposeDaemonDetails(t *testing.T) {
 				require.Equal(t, "Kata token was rejected; configure Kata with that token", output["message"])
 			case "kata_evidence_integrity":
 				require.Equal(t, "Stored document failed verification; do not retry", output["message"])
+			case "kata_lookup_unsupported":
+				require.Contains(t, output["message"], "0.43.0")
+			case "kata_cursor_stale":
+				require.Contains(t, output["message"], "Restart without a cursor")
 			case "kata_incompatible":
 				require.Equal(t, "Kata API schema "+kataevidence.SupportedSchemaRange()+" is required.", output["message"])
 			}
@@ -198,11 +209,7 @@ func TestKataCiteSchemaSeparatesCreateAndAppend(t *testing.T) {
 func TestKataContextReadsFakeDaemonAndProjectsBoundedReceipt(t *testing.T) {
 	future := kataReferenceFixture()
 	future.Version = 2
-	rendition := kataevidence.Reference{Version: 1, Kind: "docbank", Rendition: &document.TextCitation{
-		Version: 1, VaultUID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), NodeID: 7,
-		ContentVersionID: uuid.MustParse("00000000-0000-4000-8000-000000000007"), ContentSHA256: strings.Repeat("a", 64),
-		RenditionAttachmentID: strings.Repeat("b", 64), BuildID: strings.Repeat("c", 64), RenditionSHA256: strings.Repeat("d", 64), Start: 0, End: 3,
-	}}
+	rendition := kataRenditionFixture()
 	for _, tc := range []struct {
 		name       string
 		passages   []kataevidence.Resolution
@@ -305,4 +312,48 @@ func TestKataReceiptBoundsExistingIssueTitle(t *testing.T) {
 	require.True(t, strings.HasSuffix(got.Title, "…"))
 	require.Equal(t, issue.UID, got.UID)
 	require.Equal(t, issue.QualifiedRef, got.QualifiedRef)
+}
+
+func kataRenditionFixture() kataevidence.Reference {
+	return kataevidence.Reference{Version: 1, Kind: "docbank", Rendition: &document.TextCitation{
+		Version: 1, VaultUID: uuid.MustParse("00000000-0000-4000-8000-000000000001"), NodeID: 7,
+		ContentVersionID: uuid.MustParse("00000000-0000-4000-8000-000000000007"), ContentSHA256: strings.Repeat("a", 64),
+		RenditionAttachmentID: strings.Repeat("b", 64), BuildID: strings.Repeat("c", 64), RenditionSHA256: strings.Repeat("d", 64), Start: 0, End: 3,
+	}}
+}
+
+func TestListKataIssuesFullPageKeepsCursor(t *testing.T) {
+	input := catalogMap(toolCatalog(ServerOptions{}))["list_kata_issues"].InputSchema
+	assertSchemaAccepts(t, input, map[string]any{"node_id": 7, "cursor": "start"})
+	assertSchemaRejects(t, input, map[string]any{"node_id": 0})
+	assertSchemaRejects(t, input, map[string]any{"node_id": 7, "cursor": strings.Repeat("x", 1025)})
+	issue := kataevidence.CitingIssue{QualifiedRef: strings.Repeat("p", 128) + "#" + strings.Repeat("a", 128),
+		UID: strings.Repeat("u", 128), Title: strings.Repeat("🙂", 512)}
+	for i := range kataevidence.MaxEntries {
+		ref := kataRenditionFixture()
+		ref.Rendition.NodeID = math.MaxInt64
+		ref.Rendition.End = math.MaxInt32 - i
+		ref.Rendition.Start = ref.Rendition.End - 3
+		issue.Entries = append(issue.Entries, kataevidence.CitingEntry{ID: kataevidence.ID(ref), Reference: ref})
+	}
+	page := kataevidence.Citing{Issues: slices.Repeat([]kataevidence.CitingIssue{issue}, kataevidence.CitingPageSize), NextCursor: strings.Repeat("n", 1024)}
+	daemon := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "POST /api/v1/kata/issues", r.Method+" "+r.URL.Path)
+		var request kataevidence.CitingRequest
+		assert.NoError(t, json.UnmarshalRead(r.Body, &request))
+		assert.Equal(t, kataevidence.CitingRequest{NodeID: math.MaxInt64, Cursor: "start"}, request)
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.MarshalWrite(w, page))
+	}))
+	t.Cleanup(daemon.Close)
+	server := newServerWithOptionsAndDaemon(testImplementation(), ServerOptions{}, exportTestLease(t, daemon.URL))
+	output := exportCall(t, server, "list_kata_issues", map[string]any{"node_id": math.MaxInt64, "cursor": "start"})
+	require.Equal(t, "private", output["cacheScope"])
+	require.Equal(t, page.NextCursor, output["next_cursor"])
+	issues, ok := output["issues"].([]any)
+	require.True(t, ok)
+	require.Len(t, issues, kataevidence.CitingPageSize)
+	first, ok := issues[0].(map[string]any)
+	require.True(t, ok)
+	require.Len(t, first["entries"], kataevidence.MaxEntries)
 }
