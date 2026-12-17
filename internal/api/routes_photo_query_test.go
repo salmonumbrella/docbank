@@ -152,7 +152,7 @@ func TestPhotoMapCompactPaging(t *testing.T) {
 	const path = "/api/v1/photos/assets/query"
 	const semantic = `{"mode":"semantic","text":"sunset"}`
 	headers := map[string]string{}
-	compare := func(query string, hidden bool, total int) []string {
+	compare := func(query string, hidden bool, total int) {
 		t.Helper()
 		var ids []string
 		for _, projection := range []string{"map", "map_compact"} {
@@ -189,7 +189,6 @@ func TestPhotoMapCompactPaging(t *testing.T) {
 				}
 			}
 		}
-		return ids
 	}
 	compare(`{}`, false, 3)
 	compare(semantic, false, 3)
