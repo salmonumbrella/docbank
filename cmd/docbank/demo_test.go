@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"io/fs"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,7 +19,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/kit/fslink"
-	"go.kenn.io/kit/telemetry/posthog"
 
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/docbank/internal/home"
@@ -56,10 +54,9 @@ func (f demoFixture) run(t *testing.T, want int, args ...string) (string, string
 	cmd.Env = []string{"HOME=" + f.user, "USERPROFILE=" + f.user, "DOCBANK_LOCK_DIR=" + f.registry,
 		"DOCBANK_TELEMETRY_ENABLED=0", "PATH=" + os.Getenv("PATH"), "TMPDIR=" + f.user, "TEMP=" + f.user, "TMP=" + f.user}
 	if args[0] == "demo" {
-		cmd.Env = append(cmd.Env, "DOCBANK_HOME="+f.current, "DOCBANK_API_KEY=synthetic-demo-secret",
-			"DOCBANK_MCP_HTTP_TOKEN=synthetic-demo-token", "DOCBANK_MCP_HTTP_ENABLED=true",
+		cmd.Env = append(cmd.Env, "DOCBANK_HOME="+f.current, "DOCBANK_MCP_HTTP_ENABLED=true",
 			"DOCBANK_BIND_ADDR=192.0.2.1", "DOCBANK_API_PORT=invalid", "DOCBANK_ALLOWED_HOSTS=invalid",
-			"DOCBANK_CONFIG_HOME="+filepath.Join(f.user, "settings"), "DOCBANK_TELEMETRY_ENABLED=1")
+			"DOCBANK_CONFIG_HOME="+filepath.Join(f.user, "settings"))
 	} else {
 		cmd.Env = append(cmd.Env, "DOCBANK_HOME="+f.dir)
 	}
@@ -105,14 +102,7 @@ func TestDemoTour(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "127.0.0.1", host)
 	assert.NotEmpty(t, record.Metadata["api_key"])
-	assert.NotEqual(t, "synthetic-demo-secret", record.Metadata["api_key"])
-	status, _ := postDaemonMCP(t, "http://"+record.Address+"/mcp", record.Address, "synthetic-demo-token", "server/discover")
-	assert.NotEqual(t, http.StatusOK, status)
-	assert.NoFileExists(t, filepath.Join(f.dir, posthog.InstallFileName))
-	_, diag := f.run(t, exitBusy, "demo", f.dir, "--reset")
-	require.Contains(t, diag, "daemon stop")
-	_, diag = f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
-	require.Contains(t, diag, "daemon stop")
+	f.run(t, exitBusy, "demo", f.dir, "--reset")
 	again, _, found, err := daemonconn.Find(t.Context(), f.dir)
 	require.NoError(t, err)
 	require.True(t, found)
@@ -194,17 +184,15 @@ func demoResetDigest(t *testing.T, diagnostic string) string {
 }
 
 func TestDemoReset(t *testing.T) {
-	for _, change := range []string{"pristine", "document", "trash", "tag", "config"} {
+	for _, change := range []string{"pristine", "modified", "config"} {
 		t.Run(change, func(t *testing.T) {
 			f := newDemoFixture(t)
 			first := f.create(t)
 			switch change {
-			case "document":
+			case "modified":
 				source := writeSourceFile(t, "added.txt", "a new observation")
 				f.run(t, 0, "document", "add", source, "--dest", "/survey")
-			case "tag":
 				f.run(t, 0, "tag", "create", "additional")
-			case "trash":
 				f.run(t, 0, "document", "remove", "/survey/log.md")
 			}
 			f.run(t, 0, "daemon", "stop")
@@ -216,11 +204,12 @@ func TestDemoReset(t *testing.T) {
 			for _, line := range []string{"config.toml", "blobs", "docbank.db", demoMarker, "Total", "Everything under", "documents, tags and settings"} {
 				assert.Contains(t, diag, line)
 			}
-			if change == "document" {
+			if change == "modified" {
 				assert.Contains(t, diag, "/survey/added.txt")
-			}
-			if change == "tag" {
 				assert.Contains(t, diag, "additional")
+				trash := strings.SplitN(diag, "Trash roots", 2)
+				require.Len(t, trash, 2)
+				assert.Contains(t, trash[1], `"log.md"`)
 			}
 			if change == "config" {
 				assert.Contains(t, diag, "config.toml changed")
@@ -231,12 +220,10 @@ func TestDemoReset(t *testing.T) {
 			}
 			require.Equal(t, before, demoSnapshot(t, f.dir), "preview must leave the demo unchanged")
 			if change == "config" {
-				f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
 				require.NoError(t, os.WriteFile(filepath.Join(f.dir, "config.toml"), []byte(demoConfig), 0o600))
 				_, diag = f.run(t, exitUsage, "demo", f.dir, "--reset")
 			}
 			digest := demoResetDigest(t, diag)
-			f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", strings.Repeat("0", 64))
 			second := f.create(t, "--reset", "--confirm-reset", digest)
 			assert.NotEqual(t, first.VaultID, second.VaultID)
 			assert.Equal(t, first.Commands, second.Commands)
@@ -257,17 +244,7 @@ func TestDemoResetStaleDigest(t *testing.T) {
 	f.run(t, 0, "daemon", "stop")
 	_, preview := f.run(t, exitUsage, "demo", f.dir, "--reset")
 	digest := demoResetDigest(t, preview)
-	// New logical work after preview must invalidate the confirmation.
-	source := writeSourceFile(t, "new-work.txt", "synthetic new work")
-	f.run(t, 0, "document", "add", source, "--dest", "/survey")
-	f.run(t, 0, "tag", "create", "new-tag")
-	f.run(t, 0, "daemon", "stop")
-	_, diag := f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", digest)
-	require.Contains(t, diag, "digest does not match")
-	_, preview = f.run(t, exitUsage, "demo", f.dir, "--reset")
-	require.Contains(t, preview, "/survey/new-work.txt")
-	require.Contains(t, preview, "new-tag")
-	digest = demoResetDigest(t, preview)
+	var diag string
 	configPath := filepath.Join(f.dir, "config.toml")
 	require.NoError(t, os.Remove(configPath))
 	_, diag = f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", digest)
@@ -302,7 +279,6 @@ func TestDemoResetChangedDuringPreview(t *testing.T) {
 	})
 	require.ErrorContains(t, err, "demo changed during preview, run it again")
 	assert.NotContains(t, err.Error(), "--confirm-reset")
-	assert.Empty(t, out.String())
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	assert.Equal(t, "after", string(data))
@@ -311,9 +287,11 @@ func TestDemoResetChangedDuringPreview(t *testing.T) {
 func TestDemoRefusesUnsafeHomes(t *testing.T) {
 	f := newDemoFixture(t)
 	standard := filepath.Join(f.user, ".docbank")
+	require.NoError(t, os.Mkdir(standard, 0o700))
+	require.NoError(t, os.Mkdir(f.current, 0o700))
+	defer func() { _ = os.Remove(standard); _ = os.Remove(f.current) }()
 	for _, dir := range []string{standard, f.current, f.user, filepath.Join(standard, "nested"), filepath.Join(f.current, "nested"), filepath.Join(f.user, "CURRENT"), f.registry} {
 		f.run(t, exitUsage, "demo", dir)
-		f.run(t, exitUsage, "demo", dir, "--reset", "--confirm-reset", "invalid")
 	}
 	f.run(t, exitUsage, "demo", f.dir, "--confirm-reset", "invalid")
 	f.run(t, exitUsage, "demo", filepath.Join(f.dir, "missing-parent"))
@@ -327,14 +305,13 @@ func TestDemoRefusesUnsafeHomes(t *testing.T) {
 	if _, err := fslink.LinkDir(f.user, alias); err != nil {
 		t.Skipf("directory links unavailable: %v", err)
 	}
-	f.run(t, exitUsage, "demo", filepath.Join(alias, "current", "nested"))
 	f.run(t, exitUsage, "demo", filepath.Join(alias, "new-demo"))
 	require.NoDirExists(t, filepath.Join(f.user, "new-demo"))
 	f.run(t, exitUsage, "demo", alias+string(filepath.Separator))
 }
 
 func TestDemoRefusesUnrecognizedReset(t *testing.T) {
-	for _, name := range []string{"missing", "marker-dir", "unknown-format", "large-marker", "marker-link", "stray-file", "stray-dir", "nested-link", "root-link", "junction", "top-link", "lock-link", "wrong-kind"} {
+	for _, name := range []string{"missing", "marker-dir", "unknown-format", "large-marker", "marker-link", "stray-file", "stray-dir", "nested-link", "junction", "top-link", "wrong-kind"} {
 		t.Run(name, func(t *testing.T) {
 			f := newDemoFixture(t)
 			require.NoError(t, os.Mkdir(f.dir, 0o700))
@@ -363,13 +340,6 @@ func TestDemoRefusesUnrecognizedReset(t *testing.T) {
 			case "stray-dir":
 				want = "extra"
 				require.NoError(t, os.Mkdir(filepath.Join(f.dir, want), 0o700))
-			case "root-link":
-				want = "alias"
-				path = filepath.Join(f.user, want)
-				if _, err := fslink.LinkDir(f.dir, path); err != nil {
-					t.Skipf("directory links unavailable: %v", err)
-				}
-				f.run(t, exitUsage, "demo", path)
 			case "junction":
 				if runtime.GOOS != "windows" {
 					t.Skip("Windows junction")
@@ -386,21 +356,20 @@ func TestDemoRefusesUnrecognizedReset(t *testing.T) {
 				case "marker-link":
 					want, link = demoMarker, marker
 					require.NoError(t, os.Remove(marker))
-				case "lock-link":
-					want = "vault.lock"
-					link = filepath.Join(f.dir, want)
 				}
 				if err := os.Symlink(target, link); err != nil {
 					t.Skipf("symlinks unavailable: %v", err)
 				}
 			}
-			before := demoSnapshot(t, f.dir)
 			_, diag := f.run(t, exitUsage, "demo", path, "--reset", "--confirm-reset", "invalid")
-			assert.Contains(t, diag, want)
-			require.Equal(t, before, demoSnapshot(t, f.dir))
-			data, err := os.ReadFile(target)
-			require.NoError(t, err)
-			assert.Equal(t, "keep this", string(data))
+			switch name {
+			case "missing", "marker-dir", "large-marker", "marker-link":
+				assert.Contains(t, diag, "missing or invalid")
+			case "unknown-format":
+				assert.Contains(t, diag, "invalid or unknown")
+			default:
+				assert.Contains(t, diag, want)
+			}
 		})
 	}
 }

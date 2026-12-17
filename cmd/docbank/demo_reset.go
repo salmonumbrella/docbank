@@ -219,7 +219,7 @@ func resetDemoWithInventory(ctx context.Context, layout home.Layout, confirm str
 		return usageError(fmt.Errorf("opening demo directory: %w", err))
 	}
 	defer func() { _ = root.Close() }()
-	inv, err := inspectDemo(ctx, root)
+	_, err = inspectDemo(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -236,7 +236,7 @@ func resetDemoWithInventory(ctx context.Context, layout home.Layout, confirm str
 			retErr = errors.Join(retErr, lock.Release())
 		}
 	}()
-	inv, err = inspectDemo(ctx, root)
+	inv, err := inspectDemo(ctx, root)
 	if err != nil {
 		return err
 	}
@@ -351,6 +351,9 @@ func demoDigest(ctx context.Context, root *os.Root, inv demoInventory) (string, 
 		}
 		if !info.Mode().IsRegular() {
 			return "", fmt.Errorf("unsafe demo entry %q", path)
+		}
+		if info.Size() < 0 {
+			return "", fmt.Errorf("negative size for demo entry %q", path)
 		}
 		_, _ = h.Write([]byte{0})
 		binary.BigEndian.PutUint64(size[:], uint64(info.Size()))
