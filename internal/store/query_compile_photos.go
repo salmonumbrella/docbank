@@ -367,10 +367,6 @@ func (c queryCompiler) compilePhotoLocation(value string) (compiledQueryFragment
 		}
 		return c.compilePhotoTextMetadataPredicate(value, predicate, value)
 	}
-	// A retired or unknown ID is never reinterpreted as a place name.
-	if strings.HasPrefix(value, "city-") || strings.HasPrefix(value, "region-") || strings.HasPrefix(value, "country-") {
-		return c.compilePhotoTextMetadataPredicate(value, "1=0")
-	}
 	// A name can occur at several levels or in many different countries.
 	ids := places.placesNamed(value)
 	var predicates []string
