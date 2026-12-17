@@ -995,3 +995,76 @@ it("counts UTF-8 declaration bytes for folder files at the 8 MiB boundary", () =
     utf8ToBytes(JSON.stringify(mixedActual)).byteLength,
   );
 });
+
+describe("verified PDF replacement", () => {
+  it.each([
+    [412, "stale_revision"],
+    [409, "signature_fields"],
+  ] as const)(
+    "returns %i before sending PDF bytes and keeps the channel open",
+    async (status, code) => {
+      const { socket, channel } = await photoChannel();
+      socket.ready = false;
+      socket.onbegin = () =>
+        socket.emit({ type: "error", request_id: socket.requestID, status, code });
+      const file = new File(["%PDF-1.7\n"], "form.pdf", { type: "application/pdf" });
+      const signal = new AbortController().signal;
+      const hash = await hashFile(file, signal, () => {});
+      await expect(
+        channel.uploadFile(2, file, hash, signal, () => {}, false, undefined, {
+          nodeID: 22,
+          ifRevision: 8,
+        }),
+      ).rejects.toMatchObject({ status, code });
+      expect(socket.frames).toHaveLength(2);
+      expect(socket.closed).toBe(false);
+    },
+  );
+
+  it.each([
+    ["correct", {}],
+    ["wrong node", { id: 23 }],
+    ["wrong revision", { revision: 8 }],
+    ["different name", { name: "form (2).pdf" }],
+  ] as const)("checks the replacement target and receipt (%s)", async (kind, override) => {
+    const { socket, channel } = await photoChannel();
+    const file = new File(["%PDF-1.7\n"], "form.pdf", { type: "application/pdf" });
+    const signal = new AbortController().signal;
+    const hash = await hashFile(file, signal, () => {});
+    socket.onend = () =>
+      socket.emit({
+        type: "receipt",
+        request_id: socket.requestID,
+        receipt: {
+          status: "added",
+          computed_hash: hash,
+          computed_size: file.size,
+          node: {
+            id: 22,
+            revision: 9,
+            parent_id: 2,
+            name: file.name,
+            blob_hash: hash,
+            size: file.size,
+            ...override,
+          },
+        },
+      });
+    const result = channel.uploadFile(2, file, hash, signal, () => {}, false, undefined, {
+      nodeID: 22,
+      ifRevision: 8,
+    });
+    if (kind === "correct")
+      await expect(result).resolves.toMatchObject({ node: { id: 22, revision: 9 } });
+    else await expect(result).rejects.toThrow(UploadChannelError);
+    const begin = JSON.parse(socket.frames[1] as string);
+    expect(begin).toMatchObject({
+      type: "begin",
+      replace_node_id: 22,
+      if_revision: 8,
+      expected_hash: hash,
+      expected_size: file.size,
+    });
+    expect(begin).not.toHaveProperty("parent_id");
+  });
+});

@@ -56,9 +56,16 @@ with their independent contracts in `document/bridge/` and
 It confines shortcuts to the viewer, destroys engines initialized after unmount,
 and installs the readable page hooks in `embedpdf-page-hooks.mjs`. The hooks
 expose actual image decoding and an inert overlay mount for shared PDF review.
-They neither modify the PDF nor apply redactions. The Vite build checks that the
-pinned bundle and exact payload are patched, including installs using
-`--ignore-scripts`; run `npm --prefix frontend run postinstall` to apply them.
+They neither modify the PDF nor apply redactions.
+
+The worker patch selects PDFium's incremental writer only for a reader edit.
+`PDFReviewBridge.saveIncremental()` commits annotations and passes
+`docbankIncremental: true` on a copy of the engine request. Keep that flag off
+the shared document. An incremental save preserves all the original bytes,
+so ordinary exports and redaction must keep the default writer. The Vite build
+verifies both pinned bundles and the exact page hook payload. After installing
+with `--ignore-scripts`, run `npm --prefix frontend run postinstall` to apply
+the patches.
 
 Remove each correction when upstream supplies its equivalent, and rerun the
 combined reader/redaction browser qualification before changing the pin. Both

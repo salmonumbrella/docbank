@@ -1,5 +1,7 @@
 import type {
   PluginRegistry,
+  AnnotationPlugin,
+  FormPlugin,
   DocumentManagerPlugin,
   RedactionPlugin,
   ScrollPlugin,
@@ -11,6 +13,7 @@ import type {
   SelectionPlugin,
   ZoomLevel,
 } from "@embedpdf/svelte-pdf-viewer";
+import type { PdfDocumentObject } from "@embedpdf/models";
 import { ZoomMode } from "@embedpdf/svelte-pdf-viewer";
 import type {
   RedactionPreparation,
@@ -230,8 +233,56 @@ export class PDFReviewBridge {
       }
     })();
   }
+  private editChanged?: () => void;
+  onchange(callback: () => void) {
+    this.editChanged = callback;
+    return () => {
+      if (this.editChanged === callback) this.editChanged = undefined;
+    };
+  }
+  async saveIncremental(): Promise<ArrayBuffer> {
+    const registry = this.registry,
+      doc = this.document();
+    const annotations =
+      doc && registry?.getPlugin<AnnotationPlugin>("annotation")?.provides().forDocument(doc.id);
+    if (!registry || !doc || !annotations || this.disposed || this.review)
+      throw new Error("PDF editing is unavailable.");
+    if (
+      !(await annotations.commit().toPromise()) ||
+      this.disposed ||
+      this.review ||
+      this.document()?.id !== doc.id ||
+      annotations.getState().hasPendingChanges
+    )
+      throw new Error("The PDF edits could not be committed.");
+    // Never flag the shared document used by ordinary exports or redaction.
+    const request: PdfDocumentObject & { docbankIncremental: true } = {
+      ...doc,
+      docbankIncremental: true,
+    };
+    return registry.getEngine().saveAsCopy(request).toPromise();
+  }
   ready(registry: PluginRegistry) {
     this.registry = registry;
+    const annotation = registry.getPlugin<AnnotationPlugin>("annotation")?.provides();
+    const form = registry.getPlugin<FormPlugin>("form")?.provides();
+    if (annotation)
+      this.subscriptions.push(
+        annotation.onAnnotationEvent((event) => {
+          if (
+            event.type !== "loaded" &&
+            !event.committed &&
+            event.documentId === this.document()?.id
+          )
+            this.editChanged?.();
+        }),
+      );
+    if (form)
+      this.subscriptions.push(
+        form.onFieldValueChange(({ documentId }) => {
+          if (documentId === this.document()?.id) this.editChanged?.();
+        }),
+      );
     const selection = registry.getPlugin<SelectionPlugin>("selection")!.provides();
     this.subscriptions.push(
       selection.onSelectionChange(({ documentId, selection: range }) => {

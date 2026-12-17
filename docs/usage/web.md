@@ -352,6 +352,22 @@ browser session does not keep the drawer's job handle.
 
 ![A verified bundle ready to download from the reviewed frozen selection](https://docbank.ai/assets/generated/web-export-ready.png)
 
+## Fill in or mark up a PDF
+
+Open a live PDF in your local vault and choose **Fill or mark up**. Fill in
+form fields, highlight text, add a text note, or draw with ink. Choose **Save
+version** to keep your changes on the same file. You can still retrieve or
+restore the [earlier version](../architecture/editing-and-versions.md#pdf-edits-in-the-reader).
+
+Choose **Save as new file** to keep a separate copy in the same folder. This
+is the only save option if the file changed while you were editing, if it
+contains a signature field (even a blank one), or if Docbank cannot check for
+signature fields. An existing signature does not cover your additions.
+
+Editing supports originals up to 56 MiB and results up to 64 MiB. Both save
+options keep all the original bytes. **Never use markup to hide sensitive
+information.** Use **Redact PDF** to remove it from a separate export.
+
 ## Review and redact a PDF
 
 To redact a live PDF, open it and choose **Redact PDF** in the reader, or use
@@ -809,7 +825,8 @@ choose **Close** to return to the selected row. This also works in search
 results and preserves the version selected by a frozen snapshot.
 
 PDFs open in EmbedPDF with search, zoom, page navigation, thumbnails, text
-selection, and printing. **Download** saves the selected original, and
+selection, and printing. **Download** saves the selected original.
+[Fill or mark up](#fill-in-or-mark-up-a-pdf) saves edits to a local PDF.
 **Redact PDF** switches live PDFs to review in the same workspace while frozen
 search results stay read-only. It appears only when the
 [page helper](../architecture/page-images.md) is configured and passes its

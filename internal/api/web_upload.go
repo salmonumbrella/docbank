@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"path"
@@ -24,6 +25,8 @@ import (
 	"github.com/coder/websocket/wsjson"
 	"go.kenn.io/kit/packstore"
 
+	"go.kenn.io/docbank/document"
+	"go.kenn.io/docbank/document/media"
 	"go.kenn.io/docbank/internal/blob"
 	"go.kenn.io/docbank/internal/ingest"
 	"go.kenn.io/docbank/internal/store"
@@ -105,6 +108,8 @@ type webUploadMessage struct {
 	Provider       string              `json:"provider,omitzero"`
 	VaultID        string              `json:"vault_id,omitzero"`
 	ConfigRevision string              `json:"config_revision,omitzero"`
+	ReplaceNodeID  *int64              `json:"replace_node_id,omitzero"`
+	IfRevision     *int64              `json:"if_revision,omitzero"`
 	ParentID       int64               `json:"parent_id,omitzero"`
 	ParentPath     string              `json:"parent_path,omitzero"`
 	Name           string              `json:"name,omitzero"`
@@ -126,6 +131,8 @@ type webUploadRequest struct {
 	requestID     string
 	containerID   string
 	parentID      int64
+	replaceNodeID int64
+	ifRevision    int64
 	name          string
 	mimeType      string
 	expectedHash  string
@@ -299,7 +306,7 @@ func handleWebUploadConnection(
 			}
 			continue
 		}
-		if isHostedWebUploadBegin(begin) {
+		if isHostedWebUploadBegin(begin) && begin.ReplaceNodeID == nil && begin.IfRevision == nil {
 			if !handleHostedWebUpload(ctx, conn, d, request, isLoginSession, begin) {
 				return
 			}
@@ -357,7 +364,14 @@ func handleWebUploadConnection(
 		}
 		if uploadErr == nil {
 			uploadErr = g.mutate(ctx, func() error {
-				if problem := validateWebUploadDestination(ctx, d, request.parentID); problem != nil {
+				var body io.Reader = reader
+				if request.replaceNodeID != 0 {
+					source, err := webPDFUpdateSource(ctx, d, request)
+					if err != nil {
+						return err
+					}
+					body = &pdfUpdateReader{body: reader, prefix: source}
+				} else if problem := validateWebUploadDestination(ctx, d, request.parentID); problem != nil {
 					return problem
 				}
 				if found {
@@ -378,7 +392,7 @@ func handleWebUploadConnection(
 				}
 				ready = true
 				var err error
-				result, err = executeWebUpload(ctx, d, request, reader)
+				result, err = executeWebUpload(ctx, d, request, body)
 				return err
 			})
 		}
@@ -499,6 +513,17 @@ func validateWebUploadBegin(begin webUploadMessage) (webUploadRequest, *Error) {
 	if !isCanonicalHash(begin.ExpectedHash) {
 		return webUploadRequest{}, NewError(http.StatusUnprocessableEntity, "validation",
 			"expected_hash must be canonical lowercase SHA-256")
+	}
+	if begin.ReplaceNodeID != nil || begin.IfRevision != nil {
+		if begin.ReplaceNodeID == nil || *begin.ReplaceNodeID <= 0 || begin.IfRevision == nil || *begin.IfRevision <= 0 ||
+			begin.ParentID != 0 || begin.ContainerID != "" || begin.CheckExisting || isHostedWebUploadBegin(begin) ||
+			begin.MIMEType != "application/pdf" {
+			return webUploadRequest{}, NewError(http.StatusUnprocessableEntity, "validation", "invalid PDF update declaration")
+		}
+		return webUploadRequest{
+			requestID: begin.RequestID, replaceNodeID: *begin.ReplaceNodeID, ifRevision: *begin.IfRevision,
+			name: begin.Name, mimeType: begin.MIMEType, expectedHash: begin.ExpectedHash, expectedSize: begin.ExpectedSize,
+		}, nil
 	}
 	if begin.ContainerID != "" {
 		if len(begin.ContainerID) > 128 || begin.ExpectedSize < 1 || begin.ExpectedSize > store.MailboxContainerBytes || begin.ParentID != 0 || begin.Name != "" || begin.MIMEType != "" || begin.CheckExisting {
@@ -622,15 +647,92 @@ func validateWebUploadDestination(ctx context.Context, d Deps, parentID int64) *
 	return nil
 }
 
+// Inspect the verified head before inviting the browser to send bytes. ReplaceContent
+// checks the same revision again inside the transaction that installs the new head.
+func webPDFUpdateSource(ctx context.Context, d Deps, request webUploadRequest) ([]byte, error) {
+	node, err := d.Store.NodeByID(ctx, request.replaceNodeID)
+	if err != nil {
+		return nil, err
+	}
+	if node.Revision != request.ifRevision {
+		return nil, store.ErrStaleRevision
+	}
+	if node.TrashedAt != nil {
+		return nil, store.ErrNotFound
+	}
+	mediaType, _, err := mime.ParseMediaType(node.MimeType)
+	if node.IsDir() || node.Name != request.name || err != nil || mediaType != "application/pdf" || node.Size < 1 {
+		return nil, NewError(http.StatusUnprocessableEntity, "validation", "expected a live PDF file")
+	}
+	if request.expectedSize > document.MaxPageSourceBytes {
+		return nil, NewError(http.StatusUnprocessableEntity, "too_large", "edited PDFs are limited to 64 MiB")
+	}
+	if request.expectedSize <= node.Size {
+		return nil, notIncrementalPDF()
+	}
+	stream, size, err := d.Blobs.OpenStreamContext(ctx, node.BlobHash)
+	if err != nil {
+		return nil, err
+	}
+	source, err := io.ReadAll(io.LimitReader(stream, node.Size+1))
+	err = errors.Join(err, stream.Close())
+	if err != nil || size != node.Size || int64(len(source)) != node.Size || !stream.Verified() {
+		return nil, NewError(http.StatusConflict, "content_unavailable", "could not verify the original PDF")
+	}
+	metadata, err := media.ReadPDFMetadata(ctx, source)
+	count := metadata.Facts.SignatureFieldCount
+	if err != nil || count == nil || *count != 0 || slices.ContainsFunc(metadata.Issues, func(issue media.PDFMetadataIssue) bool {
+		return issue.SourceField == "SignatureFields"
+	}) {
+		return nil, NewError(http.StatusConflict, "signature_fields", "signature fields could not be ruled out. Save as a new file.")
+	}
+	return source, nil
+}
+
+func notIncrementalPDF() *Error {
+	return NewError(http.StatusUnprocessableEntity, "not_incremental", "an edited PDF must append to the exact original bytes")
+}
+
+// Check the prefix as ingest reads the upload, without buffering a second PDF.
+type pdfUpdateReader struct {
+	body   io.Reader
+	prefix []byte
+	grew   bool
+}
+
+func (r *pdfUpdateReader) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	match := min(n, len(r.prefix))
+	if !bytes.Equal(p[:match], r.prefix[:match]) {
+		return 0, notIncrementalPDF()
+	}
+	r.prefix = r.prefix[match:]
+	r.grew = r.grew || n > match
+	if errors.Is(err, io.EOF) && !r.grew {
+		return 0, notIncrementalPDF()
+	}
+	return n, err
+}
+
 func executeWebUpload(
 	ctx context.Context,
 	d Deps,
 	request webUploadRequest,
-	reader *webUploadReader,
+	reader io.Reader,
 ) (result ingest.UploadResult, retErr error) {
 	retErr = d.Blobs.WithMutation(ctx, func() error {
 		limited := &io.LimitedReader{R: reader, N: request.expectedSize + 1}
 		ing := &ingest.Ingester{Store: d.Store, Blobs: d.Blobs}
+		if request.replaceNodeID != 0 {
+			updated, err := ing.ReplaceContent(ctx, request.replaceNodeID, request.ifRevision, request.mimeType,
+				limited, request.expectedHash, request.expectedSize)
+			if err != nil {
+				return err
+			}
+			result = ingest.UploadResult{Node: updated.Node, Added: true,
+				ComputedHash: updated.ComputedHash, ComputedSize: updated.ComputedSize}
+			return nil
+		}
 		prepared, err := ing.PrepareUpload(
 			ctx, request.parentID, request.name, request.mimeType, limited,
 			request.expectedHash, request.expectedSize,

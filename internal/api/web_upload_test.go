@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -8,6 +9,7 @@ import (
 	"fmt"
 	"image/color"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -1350,4 +1352,102 @@ func TestBrowserPhotoPlanRejectsZeroSource(t *testing.T) {
 	require.Equal(t, "error", reply.Type)
 	require.Equal(t, http.StatusUnprocessableEntity, reply.Status)
 	require.Equal(t, "validation", reply.Code)
+}
+
+func TestBrowserPDFUpdate(t *testing.T) {
+	t.Parallel()
+	pdf := batesTestPDF(t, 1)
+	blank := mediatest.PDFSignatureFields("[5 0 R]", "<< /Subtype /Widget /Rect [0 0 1 1] /FT /Sig /T (Blank) >>")
+	for _, tc := range []struct {
+		name     string
+		source   []byte
+		override map[string]any
+		send     bool
+		status   int
+		code     string
+	}{
+		{"append", pdf, nil, true, 0, ""},
+		{"changed prefix", pdf, nil, true, 422, "not_incremental"},
+		{"short body", pdf, nil, true, 422, "not_incremental"},
+		{"hash mismatch", pdf, map[string]any{"expected_hash": uploadIdentity(pdf)}, true, 422, "digest_mismatch"},
+		{"changed after ready", pdf, nil, true, 412, "stale_revision"},
+		{"stale", pdf, map[string]any{"if_revision": 99}, false, 412, "stale_revision"},
+		{"same size", pdf, map[string]any{"expected_size": len(pdf)}, false, 422, "not_incremental"},
+		{"too large", pdf, map[string]any{"expected_size": 64<<20 + 1}, false, 422, "too_large"},
+		{"blank signature", blank, nil, false, 409, "signature_fields"},
+		{"unknown signatures", []byte("%PDF-1.7\nbroken"), nil, false, 409, "signature_fields"},
+		{"hosted", pdf, map[string]any{"provider": "hosted"}, false, 422, "validation"},
+		{"wrong name", pdf, map[string]any{"name": "other.pdf"}, false, 422, "validation"},
+		{"parent", pdf, map[string]any{"parent_id": 1}, false, 422, "validation"},
+		{"container", pdf, map[string]any{"container_id": "package"}, false, 422, "validation"},
+		{"deduplication", pdf, map[string]any{"check_existing": true}, false, 422, "validation"},
+		{"missing revision", pdf, map[string]any{"if_revision": nil}, false, 422, "validation"},
+		{"unconditional", pdf, map[string]any{"if_revision": store.UnconditionalRev}, false, 422, "validation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			ts, s := newTestServer(t, nil)
+			hash, size, err := s.Blobs.WriteContext(ctx, bytes.NewReader(tc.source))
+			require.NoError(t, err)
+			node, err := s.CreateFile(ctx, s.RootID(), "form.pdf", hash, size, "application/pdf")
+			require.NoError(t, err)
+			body := append(bytes.Clone(tc.source), "\n% update\n%%EOF\n"...)
+			if tc.name == "changed prefix" {
+				body[len(tc.source)-1] ^= 1
+			}
+			begin := map[string]any{
+				"type": "begin", "request_id": "edit", "replace_node_id": node.ID, "if_revision": node.Revision,
+				"name": node.Name, "mime_type": node.MimeType, "expected_hash": uploadIdentity(body), "expected_size": len(body),
+			}
+			maps.Copy(begin, tc.override)
+			conn := browserUploadSocket(t, ts)
+			require.NoError(t, wsjson.Write(ctx, conn, begin))
+			var msg struct {
+				Type    string            `json:"type"`
+				Status  int               `json:"status"`
+				Code    string            `json:"code"`
+				Receipt api.UploadReceipt `json:"receipt"`
+			}
+			require.NoError(t, wsjson.Read(ctx, conn, &msg))
+			if tc.send {
+				require.Equal(t, "ready", msg.Type, "%+v", msg)
+				if tc.name == "changed after ready" {
+					_, _, err := s.Move(ctx, node.ID, s.RootID(), "renamed.pdf", node.Revision)
+					require.NoError(t, err)
+				}
+				if tc.name == "short body" {
+					body = body[:len(tc.source)]
+				}
+				require.NoError(t, conn.Write(ctx, websocket.MessageBinary, body[:5]))
+				require.NoError(t, conn.Write(ctx, websocket.MessageBinary, body[5:]))
+				require.NoError(t, wsjson.Write(ctx, conn, map[string]string{"type": "end", "request_id": "edit"}))
+				require.NoError(t, wsjson.Read(ctx, conn, &msg))
+			}
+			versions, total, err := s.ContentVersions(ctx, node.ID, 10, 0)
+			require.NoError(t, err)
+			if tc.code != "" {
+				require.Equal(t, "error", msg.Type)
+				require.Equal(t, tc.code, msg.Code)
+				require.Equal(t, tc.status, msg.Status)
+				require.Equal(t, 1, total)
+				require.Equal(t, node.CurrentVersionID, versions[0].ID)
+				return
+			}
+			require.Equal(t, "receipt", msg.Type, "%+v", msg)
+			require.Equal(t, "added", msg.Receipt.Status)
+			require.Equal(t, node.ID, msg.Receipt.Node.ID)
+			require.Equal(t, node.Revision+1, msg.Receipt.Node.Revision)
+			require.Equal(t, uploadIdentity(body), msg.Receipt.ComputedHash)
+			require.Equal(t, int64(len(body)), msg.Receipt.ComputedSize)
+			require.Equal(t, 2, total)
+			require.Equal(t, "content_replace", versions[0].TransitionKind)
+			require.Equal(t, node.CurrentVersionID, versions[1].ID)
+			restored, _, _, err := s.RevertContent(ctx, node.ID, msg.Receipt.Node.Revision, node.CurrentVersionID)
+			require.NoError(t, err)
+			require.Equal(t, uploadIdentity(tc.source), restored.BlobHash)
+			response, content := get(t, ts, fmt.Sprintf("/api/v1/nodes/%d/content", node.ID), nil)
+			require.Equal(t, http.StatusOK, response.StatusCode)
+			require.Equal(t, tc.source, []byte(content))
+		})
+	}
 }
