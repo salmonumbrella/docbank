@@ -3,6 +3,7 @@ package store
 import (
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/internal/query"
 )
@@ -230,4 +231,64 @@ func TestCompiledQuerySQLiteRequiresPopulationRelations(t *testing.T) {
 	}
 	require.NoError(t, rows.Err())
 	require.ElementsMatch(t, []int64{first.ID, second.ID}, got)
+}
+
+func TestSQLiteUnspacedContentSearch(t *testing.T) {
+	const text = "去年在北京拍的照片"
+	for _, source := range []string{"legacy", "rendition"} {
+		t.Run(source, func(t *testing.T) {
+			s := newTestStore(t)
+			ctx := t.Context()
+			var node Node
+			if source == "legacy" {
+				var err error
+				node, err = s.CreateFile(ctx, s.RootID(), "photo.txt", fakeHash("a1"), 10, "text/plain")
+				require.NoError(t, err)
+				require.NoError(t, s.RecordExtraction(ctx, ExtractionResult{
+					BlobHash: node.BlobHash, Extractor: "plain-text", ExtractorVersion: 1, Status: ExtractionOK, Text: text,
+				}))
+			} else {
+				versions := seedRenditionCatalogVersions(t, s)
+				var err error
+				node, err = s.NodeByPath(ctx, "/synthetic-source-a.pdf")
+				require.NoError(t, err)
+				profile := catalogProcessingProfile(t, false)
+				build := lexicalSearchBuild(s, profile, catalogBuildID, text)
+				require.NoError(t, s.StageRenditionBuild(ctx, build))
+				attachment := RenditionAttachmentRecord{ID: catalogAttachmentFirst, VaultID: s.VaultID(),
+					ContentVersionID: versions[0], BuildID: build.ID, Profile: profile, AttachedAt: embeddingCatalogTime}
+				require.NoError(t, publishAttachmentForTest(t, s, attachment))
+			}
+			t.Run("search", func(t *testing.T) {
+				control, _, err := s.SearchPageWithOptions(ctx, text, 10, SearchOptions{})
+				require.NoError(t, err)
+				require.Len(t, control, 1, "fixture must be searchable by its full text")
+				hits, _, err := s.SearchPageWithOptions(ctx, "北京", 10, SearchOptions{})
+				require.NoError(t, err)
+				if assert.Len(t, hits, 1, "a word inside unspaced content should match") {
+					assert.Equal(t, node.ID, hits[0].Node.ID)
+				}
+			})
+			t.Run("simple_query", func(t *testing.T) {
+				check := func(q metadataQuerier, generation string) {
+					for _, term := range []string{text, "北京"} {
+						value, err := query.Parse([]byte(`{"syntax":"simple"}`))
+						require.NoError(t, err)
+						value.Text = term
+						compiled, err := compileQuery(ctx, value, queryResolver{q: s.db})
+						require.NoError(t, err)
+						assert.Equal(t, []int64{node.ID}, compiledFixtureIDs(t, q, compiled, generation), "query %q", term)
+					}
+				}
+				if source == "legacy" {
+					check(s.db, "")
+				} else {
+					require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
+						check(q, generation.ID)
+						return nil
+					}))
+				}
+			})
+		})
+	}
 }
