@@ -14742,6 +14742,10 @@ components:
           items:
             $ref: "#/components/schemas/PhotoBrowseRow"
           type: array
+        map_compact_items:
+          items:
+            $ref: "#/components/schemas/PhotoMapCompactRow"
+          type: array
         map_items:
           items:
             $ref: "#/components/schemas/PhotoMapRow"
@@ -14815,7 +14819,7 @@ components:
           type: string
         page_size:
           default: 50
-          description: "Maximum 1000 only with projection: \"map\"; 250 otherwise."
+          description: Maximum 1000 with map or map_compact, 250 otherwise.
           format: int64
           maximum: 1000
           minimum: 1
@@ -14823,6 +14827,7 @@ components:
         projection:
           enum:
             - map
+            - map_compact
           type: string
         query:
           $ref: "#/components/schemas/SavedQueryV1Schema"
@@ -16019,6 +16024,79 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/store
         name: store
+    PhotoMapCompactRow:
+      additionalProperties: false
+      properties:
+        asset_id:
+          format: uuid
+          type: string
+        capture_time:
+          type: string
+        display_file_id:
+          format: uuid
+          type: string
+        file_modified_time:
+          format: date-time
+          type: string
+        grid_generation_id:
+          description: Present only for a ready grid preview.
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        grid_height:
+          format: int64
+          minimum: 1
+          type: integer
+        grid_state:
+          enum:
+            - missing
+            - unsupported
+            - failed
+          type: string
+        grid_width:
+          format: int64
+          minimum: 1
+          type: integer
+        height_px:
+          format: int64
+          type: integer
+        latitude:
+          format: double
+          type:
+            - number
+            - "null"
+        longitude:
+          format: double
+          type:
+            - number
+            - "null"
+        name:
+          type: string
+        revision:
+          format: int64
+          minimum: 1
+          type: integer
+        rotation:
+          enum:
+            - 90
+            - 180
+            - 270
+          format: int64
+          type: integer
+        width_px:
+          format: int64
+          type: integer
+      required:
+        - asset_id
+        - display_file_id
+        - revision
+        - name
+        - latitude
+        - longitude
+      type: object
+      x-go-type: api.PhotoMapCompactRow
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/api
+        name: api
     PhotoMapRow:
       additionalProperties: false
       properties:

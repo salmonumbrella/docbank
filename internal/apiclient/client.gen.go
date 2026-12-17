@@ -34124,6 +34124,8 @@ type PhotoKeywordEdit = store.PhotoKeywordEdit
 
 type PhotoKeywordNode = store.PhotoKeywordNode
 
+type PhotoMapCompactRow = api.PhotoMapCompactRow
+
 type PhotoMapRow = api.PhotoMapRow
 
 type PhotoMapRowPreviewsStruct struct {

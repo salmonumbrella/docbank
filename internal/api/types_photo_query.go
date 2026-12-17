@@ -15,11 +15,11 @@ type PhotoBrowseRequest struct {
 	JumpMonth  string                 `json:"jump_month,omitempty" pattern:"^[0-9]{4}-(0[1-9]|1[0-2])$" doc:"Start a Captured, newest first list at this month."`
 	SnapshotID string                 `json:"snapshot_id,omitempty"`
 	Stacks     bool                   `json:"stacks,omitempty" doc:"Group capture-time pages into whole bursts, extending page_size by up to 499 frames. Relevance groups only returned matches, placing each burst at its best-ranked member. Other sorts keep individual rows."`
-	Projection string                 `json:"projection,omitempty" enum:"map"`
+	Projection string                 `json:"projection,omitempty" enum:"map,map_compact"`
 	Hidden     bool                   `json:"hidden,omitempty"`
 	Query      QueryPayload           `json:"query"`
 	Coverage   WorkspaceQueryCoverage `json:"coverage,omitzero"`
-	PageSize   int                    `json:"page_size,omitempty,omitzero" minimum:"1" default:"50" doc:"Maximum 1000 only with projection: \"map\"; 250 otherwise."`
+	PageSize   int                    `json:"page_size,omitempty,omitzero" minimum:"1" default:"50" doc:"Maximum 1000 with map or map_compact, 250 otherwise."`
 	Facets     []string               `json:"facets,omitempty" maxItems:"8" uniqueItems:"true" enum:"camera,lens,year,location,set,rating,flag,label"`
 	Cursor     string                 `json:"cursor,omitempty" maxLength:"32768"`
 }
@@ -104,6 +104,25 @@ type PhotoMapRow struct {
 	} `json:"previews"`
 }
 
+// PhotoMapCompactRow carries just the grid preview facts used by the bundled map.
+type PhotoMapCompactRow struct {
+	AssetID          string   `json:"asset_id" format:"uuid"`
+	DisplayFileID    string   `json:"display_file_id" format:"uuid"`
+	Revision         int64    `json:"revision" minimum:"1"`
+	Name             string   `json:"name"`
+	Latitude         *float64 `json:"latitude" nullable:"true"`
+	Longitude        *float64 `json:"longitude" nullable:"true"`
+	CaptureTime      *string  `json:"capture_time,omitempty"`
+	FileModifiedTime *string  `json:"file_modified_time,omitempty" format:"date-time"`
+	WidthPX          *int64   `json:"width_px,omitempty"`
+	HeightPX         *int64   `json:"height_px,omitempty"`
+	Rotation         int      `json:"rotation,omitempty,omitzero" enum:"90,180,270"`
+	GridGenerationID string   `json:"grid_generation_id,omitempty" pattern:"^[0-9a-f]{64}$" doc:"Present only for a ready grid preview."`
+	GridState        string   `json:"grid_state,omitempty" enum:"missing,unsupported,failed"`
+	GridWidth        int      `json:"grid_width,omitempty,omitzero" minimum:"1"`
+	GridHeight       int      `json:"grid_height,omitempty,omitzero" minimum:"1"`
+}
+
 // PhotoStack is one burst among a page's items.
 type PhotoStack struct {
 	Proposals        []document.PhotoBestShotProposal `json:"proposals,omitempty"`
@@ -131,17 +150,18 @@ func fromStorePhotoSearchStatus(ranking *store.PhotoRanking) PhotoSearchStatus {
 type PhotoBrowsePage struct {
 	PhotoSearchStatus
 
-	MemberHash         string           `json:"member_hash,omitempty"`
-	SnapshotID         string           `json:"snapshot_id,omitempty"`
-	GroupingIncomplete bool             `json:"grouping_incomplete,omitempty" doc:"Photos with stale source metadata group as photos with no serial until it updates, so their stacks can change."`
-	BurstGapSeconds    int              `json:"burst_gap_seconds,omitempty" minimum:"1" maximum:"30"`
-	Stacks             []PhotoStack     `json:"stacks,omitempty" doc:"Bursts among items when stacks were requested; other items are single photos."`
-	MapItems           []PhotoMapRow    `json:"map_items,omitempty"`
-	Items              []PhotoBrowseRow `json:"items"`
-	Total              int64            `json:"total" minimum:"0"`
-	Facets             []WorkspaceFacet `json:"facets"`
-	NextCursor         string           `json:"next_cursor,omitempty"`
-	RelevanceAvailable bool             `json:"relevance_available"`
+	MemberHash         string               `json:"member_hash,omitempty"`
+	SnapshotID         string               `json:"snapshot_id,omitempty"`
+	GroupingIncomplete bool                 `json:"grouping_incomplete,omitempty" doc:"Photos with stale source metadata group as photos with no serial until it updates, so their stacks can change."`
+	BurstGapSeconds    int                  `json:"burst_gap_seconds,omitempty" minimum:"1" maximum:"30"`
+	Stacks             []PhotoStack         `json:"stacks,omitempty" doc:"Bursts among items when stacks were requested; other items are single photos."`
+	MapCompactItems    []PhotoMapCompactRow `json:"map_compact_items,omitempty"`
+	MapItems           []PhotoMapRow        `json:"map_items,omitempty"`
+	Items              []PhotoBrowseRow     `json:"items"`
+	Total              int64                `json:"total" minimum:"0"`
+	Facets             []WorkspaceFacet     `json:"facets"`
+	NextCursor         string               `json:"next_cursor,omitempty"`
+	RelevanceAvailable bool                 `json:"relevance_available"`
 }
 
 // Schema makes missing measurements nullable while sharing the signals definition.

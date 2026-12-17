@@ -1,4 +1,5 @@
 import type {
+  PhotoBrowsePage,
   PhotoBrowseRow as WirePhotoBrowseRow,
   PhotoMapRow,
   PhotoStack,
@@ -11,6 +12,33 @@ const confirmedFlag = 2;
 
 export type { PhotoStack };
 export type PhotoBrowseRow = WirePhotoBrowseRow & { stack?: PhotoStack };
+
+/** Restore map row defaults and the grid slot used by the preview cache. */
+export function photoMapRows(page: Pick<PhotoBrowsePage, "map_compact_items">): PhotoMapRow[] {
+  return (page.map_compact_items ?? []).map((row) => ({
+    asset_id: row.asset_id,
+    display_file_id: row.display_file_id,
+    revision: row.revision,
+    name: row.name,
+    latitude: row.latitude,
+    longitude: row.longitude,
+    capture_time: row.capture_time ?? null,
+    file_modified_time: row.file_modified_time ?? null,
+    width_px: row.width_px ?? null,
+    height_px: row.height_px ?? null,
+    rotation: row.rotation ?? 0,
+    previews: {
+      grid: row.grid_generation_id
+        ? {
+            state: "ready",
+            generation_id: row.grid_generation_id,
+            width: row.grid_width,
+            height: row.grid_height,
+          }
+        : { state: row.grid_state ?? "missing" },
+    },
+  }));
+}
 
 /** Attach each server-described burst to its member rows; other rows stay single. */
 export function photoRows(page: {
