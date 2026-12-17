@@ -1388,6 +1388,14 @@ Chunk bindings also pin their tokenizer and chunk policy in `.chunk`. Use the
 fingerprints from the provisioned profile and deployment; arbitrary fingerprints
 or an endpoint's model alias do not establish compatibility.
 
+To embed the parts of a sentence that fall outside a passage, set
+`formatter = "rendition-chunk-sentence-context/v1"` and `overlap_tokens = 0`
+in `[embedding_profiles.<name>.chunk]` for a text `rendition_chunk` binding.
+Set `max_tokens` to at least 16. Review the changed processing plan, grant
+consent and rebuild to use the new inputs. Existing vectors stay unchanged.
+The built-in Nomic profile keeps `chunk/v1` with 128 tokens of overlap.
+See [how sentence context fits](document-understanding.md#prepare-text-for-semantic-retrieval).
+
 #### Text-service configuration
 
 For OpenAI-compatible text services, prefer Kit's

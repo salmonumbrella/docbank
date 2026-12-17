@@ -1,0 +1,110 @@
+{
+  "id": "synthetic-chunk-boundaries",
+  "version": "1",
+  "documents": [
+    {
+      "id": "orchard",
+      "text": "The orchard supplies fresh pears to the village market on Saturdays. Each week the team gathers in the small office to check the log and plan the next round of inspections. One person reads the list while another marks each task on the map. Work begins at the main gate and continues clockwise around the site. The team carries a radio, a spare battery and a printed copy of the route. At each stop the leader notes the time and checks the condition of the equipment. Any changes since the last visit go on a separate sheet. A second person signs that sheet before the team moves on. At the end of the walk the group meets again to compare notes. Staff file the completed forms in a blue binder and send a copy to the coordinator. The afternoon shift checks that all tools have been returned to their hooks. A copy stays at reception for the next shift. During a frost warning the gardener covers pear blossoms with wool. Volunteers keep a thermometer and a folded blanket beside the gate. The orchard pump stops whenever the irrigation tank falls below half full. Record any problems in the daily log."
+    },
+    {
+      "id": "depot",
+      "text": "The depot lends spare bicycles to commuters with a monthly pass. Each week the team gathers in the small office to check the log and plan the next round of inspections. One person reads the list while another marks each task on the map. Work begins at the main gate and continues clockwise around the site. The team carries a radio, a spare battery and a printed copy of the route. At each stop the leader notes the time and checks the condition of the equipment. Any changes since the last visit go on a separate sheet. A second person signs that sheet before the team moves on. At the end of the walk the group meets again to compare notes. Staff file the completed forms in a blue binder and send a copy to the coordinator. The afternoon shift checks that all tools have been returned to their hooks. A copy stays at reception for the next shift. Before a storm arrives the mechanic moves all bicycles indoors. Two assistants collect the helmets and lock the doors behind them. The depot alarm sounds if a charging battery gets hotter than forty degrees. Record any problems in the daily log."
+    },
+    {
+      "id": "theatre",
+      "text": "The theatre hosts a free puppet show for children every Sunday. Each week the team gathers in the small office to check the log and plan the next round of inspections. One person reads the list while another marks each task on the map. Work begins at the main gate and continues clockwise around the site. The team carries a radio, a spare battery and a printed copy of the route. At each stop the leader notes the time and checks the condition of the equipment. Any changes since the last visit go on a separate sheet. A second person signs that sheet before the team moves on. At the end of the walk the group meets again to compare notes. Staff file the completed forms in a blue binder and send a copy to the coordinator. The afternoon shift checks that all tools have been returned to their hooks. A copy stays at reception for the next shift. After the final show the stage crew rolls the curtains into tubes. The ushers stack folding chairs in the hall and check each aisle. The theatre lights dim when the conductor raises a silver baton. Record any problems in the daily log."
+    }
+  ],
+  "queries": [
+    {
+      "id": "cut-start-orchard",
+      "text": "How does the grower protect pear flowers from frost?",
+      "judgments": [
+        {
+          "document_id": "orchard",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "cut-end-orchard",
+      "text": "What water level shuts off the orchard irrigation pump?",
+      "judgments": [
+        {
+          "document_id": "orchard",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "whole-orchard",
+      "text": "Which fruit goes to the Saturday market?",
+      "judgments": [
+        {
+          "document_id": "orchard",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "cut-start-depot",
+      "text": "Where are bicycles taken ahead of storm weather?",
+      "judgments": [
+        {
+          "document_id": "depot",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "cut-end-depot",
+      "text": "At what temperature does the battery alarm go off?",
+      "judgments": [
+        {
+          "document_id": "depot",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "whole-depot",
+      "text": "Who can borrow a spare bike at the depot?",
+      "judgments": [
+        {
+          "document_id": "depot",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "cut-start-theatre",
+      "text": "How are stage curtains stored after the last performance?",
+      "judgments": [
+        {
+          "document_id": "theatre",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "cut-end-theatre",
+      "text": "What signal from the conductor lowers the theatre lights?",
+      "judgments": [
+        {
+          "document_id": "theatre",
+          "grade": 1
+        }
+      ]
+    },
+    {
+      "id": "whole-theatre",
+      "text": "When can children see puppets without buying tickets?",
+      "judgments": [
+        {
+          "document_id": "theatre",
+          "grade": 1
+        }
+      ]
+    }
+  ]
+}

@@ -298,21 +298,23 @@ func TestEmbeddingInputGenerationRejectsUnknownHeadingsFormatter(t *testing.T) {
 func TestEmbeddingInputGenerationReadsVersionOneFormatter(t *testing.T) {
 	evidence := testChunkEvidence(t, []sourceChunkUnit{{text: "AABB", heading: []string{"Section"}}})
 	policy := testInputPolicy(t, 2, 0)
-	current := build(t, evidence, policy)
-	// Version 1 treated the formatter as an opaque identity on main.
-	current.Chunk.Formatter = RenditionChunkHeadingsFormatter
-	var err error
-	current.PolicyFingerprint, err = inputPolicyFingerprint(current.policyIdentity())
-	require.NoError(t, err)
-	current.Checksum, err = generationChecksum(current)
-	require.NoError(t, err)
-	encoded, err := MarshalEmbeddingInputGeneration(current)
-	require.NoError(t, err)
-	decoded, err := DecodeEmbeddingInputGeneration(encoded, testGenerationDecodeBounds())
-	require.NoError(t, err)
-	inputs, err := decoded.ToEmbeddingInputs(policy.ModelInput)
-	require.NoError(t, err)
-	assert.Equal(t, "AABB", inputs[0].Text)
+	for _, formatter := range []string{RenditionChunkHeadingsFormatter, SentenceContextFormatter} {
+		current := build(t, evidence, policy)
+		// Version 1 treated the formatter as an opaque identity on main.
+		current.Chunk.Formatter = formatter
+		var err error
+		current.PolicyFingerprint, err = inputPolicyFingerprint(current.policyIdentity())
+		require.NoError(t, err)
+		current.Checksum, err = generationChecksum(current)
+		require.NoError(t, err)
+		encoded, err := MarshalEmbeddingInputGeneration(current)
+		require.NoError(t, err)
+		decoded, err := DecodeEmbeddingInputGeneration(encoded, testGenerationDecodeBounds())
+		require.NoError(t, err)
+		inputs, err := decoded.ToEmbeddingInputs(policy.ModelInput)
+		require.NoError(t, err)
+		assert.Equal(t, "AABB", inputs[0].Text)
+	}
 }
 
 func TestBuildEmbeddingInputsTruncatesOnlyAnIndivisibleTokenWhenDeclared(t *testing.T) {
@@ -974,4 +976,185 @@ func assertGenerationSpans(t *testing.T, evidence NormalizedEvidenceV1, generati
 		require.LessOrEqual(t, span.CharEnd, len(runes))
 		assert.Equal(t, input.Content, string(runes[span.CharStart:span.CharEnd]))
 	}
+}
+
+func TestSentenceContextPreservesPassages(t *testing.T) {
+	// A natural cut inside a short sentence falls at the same offset for
+	// both policies. A pair token straddles the start of the sentence.
+	left := strings.Repeat("x", 24) + "End. Caf"
+	right := "é! Next." + strings.Repeat("y", 26)
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{
+		text: left + right, heading: []string{"Section"},
+		regions: []SourceEvidenceRegionV1{{ProviderID: "first", Kind: EvidenceRegionParagraph, Order: 0, TextRange: EvidenceTextRangeV1{Start: 0, End: 32}}},
+	}})
+	policy := testInputPolicy(t, 32, 0)
+	policy.Chunk.Formatter = "chunk/v1"
+	plain := build(t, evidence, policy)
+	require.Equal(t, []string{left, right}, contents(plain))
+	for _, input := range plain.Inputs {
+		assert.NotContains(t, input.Rendered, "Café!")
+	}
+
+	policy.Chunk.Formatter = SentenceContextFormatter
+	generation := build(t, evidence, policy)
+	assert.Equal(t, EmbeddingInputGenerationSentenceContextVersion, generation.Version)
+	assert.NotEqual(t, plain.PolicyFingerprint, generation.PolicyFingerprint)
+	require.Equal(t, contents(plain), contents(generation))
+	assertGenerationSpans(t, evidence, generation)
+	assert.Equal(t, "é!", generation.Inputs[0].ContextAfter)
+	assert.Equal(t, "Caf", generation.Inputs[1].ContextBefore)
+	assert.Equal(t, "document: "+left+"é!", generation.Inputs[0].Rendered)
+	assert.Equal(t, "document: Caf"+right, generation.Inputs[1].Rendered)
+	assert.Equal(t, plain.TotalContentTokens, generation.TotalContentTokens)
+	assert.Equal(t, plain.TotalContentBytes, generation.TotalContentBytes)
+
+	data, err := MarshalEmbeddingInputGeneration(generation)
+	require.NoError(t, err)
+	decoded, err := DecodeEmbeddingInputGeneration(data, testGenerationDecodeBounds())
+	require.NoError(t, err)
+	require.Equal(t, generation, decoded)
+	require.NoError(t, decoded.ValidateEvidence(evidence))
+	inputs, err := decoded.ToEmbeddingInputs(policy.ModelInput)
+	require.NoError(t, err)
+	for i, input := range inputs {
+		assert.Equal(t, []ChunkSpan{plain.Inputs[i].SourceSpan}, input.SourceSpans)
+		assert.Equal(t, generation.Inputs[i].Rendered, policy.ModelInput.EncodeDocument(input.Text))
+	}
+
+	decoded.Inputs[1].ContextBefore = "Bad"
+	decoded.Checksum, err = generationChecksum(decoded)
+	require.NoError(t, err)
+	require.ErrorContains(t, decoded.ValidateEvidence(evidence), "sentence context does not match")
+	_, err = decoded.ToEmbeddingInputs(policy.ModelInput)
+	require.ErrorContains(t, err, "model-input contract")
+}
+
+func TestSentenceContextBoundaries(t *testing.T) {
+	policy := testInputPolicy(t, 64, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	useTokenizer(&policy, runeTokenizer("synthetic-runes", true))
+	for _, tc := range []struct{ name, split, after, before string }{
+		{"hard wrap", "éABC\n界.", "\n界.", "éABC"},
+		{"blank line", "éABC\n \n界.", "", ""},
+		{"backticks", "éABC\n```\n界.", "", ""},
+		{"tildes", "éABC\n  ~~~\n界.", "", ""},
+		{"sentence end", "éABC. Next.", ".", "éABC"},
+		{"between sentences", "ABC. Next.", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// The 56-rune passage cuts four runes into the test string.
+			evidence := testChunkEvidence(t, []sourceChunkUnit{
+				{text: "other"},
+				{text: strings.Repeat("x", 50) + ". " + tc.split},
+				{text: "another"},
+			})
+			generation := build(t, evidence, policy)
+			require.Len(t, generation.Inputs, 4)
+			assert.Equal(t, tc.after, generation.Inputs[1].ContextAfter)
+			assert.Equal(t, tc.before, generation.Inputs[2].ContextBefore)
+			assert.Empty(t, generation.Inputs[1].ContextBefore)
+			assert.Empty(t, generation.Inputs[2].ContextAfter)
+			assertGenerationSpans(t, evidence, generation)
+		})
+	}
+}
+
+func TestSentenceContextFitsNomicPrefix(t *testing.T) {
+	policy := testInputPolicy(t, 1024, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	policy.MaxInputTokens = 1024
+	useTokenizer(&policy, runeTokenizer("unicode-runes", true))
+	contract, err := NewModelInputContract(ModelInputContractConfig{Profile: ModelInputProfileNomic})
+	require.NoError(t, err)
+	policy.ModelInput = contract
+	text := strings.Repeat("界", 2000)
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{text: text}})
+	generation := build(t, evidence, policy)
+	require.Len(t, generation.Inputs, 3)
+	assert.Equal(t, text, strings.Join(contents(generation), ""))
+	middle := generation.Inputs[1]
+	assert.Equal(t, 879, middle.ContentTokens)
+	assert.Equal(t, strings.Repeat("界", 64), middle.ContextBefore)
+	assert.Equal(t, strings.Repeat("界", 64), middle.ContextAfter)
+	assert.Equal(t, "search_document: "+strings.Repeat("界", 1007), middle.Rendered)
+	assert.Equal(t, 1024, middle.RenderedTokens)
+	assertGenerationSpans(t, evidence, generation)
+}
+
+func TestSentenceContextFallsBackToPlainPassage(t *testing.T) {
+	policy := testInputPolicy(t, 16, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{text: "abcdefgh"}})
+	policy.MaxInputTokens = 6 // Only one pair fits after "document: ".
+	generation := build(t, evidence, policy)
+	assert.Equal(t, []string{"ab", "cd", "ef", "gh"}, contents(generation))
+	for _, input := range generation.Inputs {
+		assert.Equal(t, "document: "+input.Content, input.Rendered)
+	}
+
+	// A pre-token can split into many tokens when re-counted in context.
+	text := strings.Repeat("a", 14) + "bcdef"
+	evidence = testChunkEvidence(t, []sourceChunkUnit{{text: text}})
+	policy.MaxInputTokens = 64
+	tokens, err := runeBoundaries(text[:14], 14)
+	require.NoError(t, err)
+	useTokenizer(&policy, fixedBoundaries("non-monotonic", map[string][]TokenBoundary{
+		text: append(tokens, TokenBoundary{Start: 14, End: 18}, TokenBoundary{Start: 18, End: 19}),
+	}))
+	generation = build(t, evidence, policy)
+	require.Equal(t, []string{text[:14], "bcdef"}, contents(generation))
+	assert.Equal(t, "document: "+text[:14], generation.Inputs[0].Rendered)
+	assert.Equal(t, "document: abcdef", generation.Inputs[1].Rendered)
+}
+
+func TestSentenceContextRespectsByteLimitsAndTruncation(t *testing.T) {
+	policy := testInputPolicy(t, 16, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{text: "abcdef"}})
+	policy.MaxInputBytes = 14
+	generation := build(t, evidence, policy)
+	require.Equal(t, []string{"abcd", "ef"}, contents(generation))
+	assert.Equal(t, "document: abcd", generation.Inputs[0].Rendered)
+	assert.Equal(t, "document: cdef", generation.Inputs[1].Rendered)
+
+	policy.MaxInputBytes = 11
+	policy.Chunk.TruncationPolicy = TruncationPolicyTruncateIndivisible
+	generation = build(t, evidence, policy)
+	require.Equal(t, []string{"a", "c", "e"}, contents(generation))
+	for _, input := range generation.Inputs {
+		assert.True(t, input.Truncated)
+		assert.Equal(t, "document: "+input.Content, input.Rendered)
+	}
+	assertGenerationSpans(t, evidence, generation)
+}
+
+func TestSentenceContextPolicyAndGenerationValidation(t *testing.T) {
+	evidence := testChunkEvidence(t, []sourceChunkUnit{{text: "Four"}})
+	for _, formatter := range []string{"chunk/v1", RenditionChunkHeadingsFormatter} {
+		policy := testInputPolicy(t, 16, 0)
+		policy.Chunk.Formatter = formatter
+		generation := build(t, evidence, policy)
+		data, err := MarshalEmbeddingInputGeneration(generation)
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "context_before")
+		assert.NotContains(t, string(data), "context_after")
+		generation.Inputs[0].ContextAfter = "x"
+		_, err = MarshalEmbeddingInputGeneration(generation)
+		require.ErrorContains(t, err, "sentence context")
+	}
+	policy := testInputPolicy(t, 16, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	generation := build(t, evidence, policy)
+	generation.Inputs[0].ContentTokens = 15
+	_, err := MarshalEmbeddingInputGeneration(generation)
+	require.ErrorContains(t, err, "sealed limits")
+	generation.Chunk.Formatter = "chunk/v1"
+	_, err = MarshalEmbeddingInputGeneration(generation)
+	require.ErrorContains(t, err, "version or formatter")
+	policy.Chunk.OverlapTokens = 1
+	_, err = BuildEmbeddingInputs(evidence, policy, testGenerationLimits())
+	require.ErrorContains(t, err, "zero overlap")
+	policy.Chunk.OverlapTokens, policy.Chunk.MaxTokens = 0, 15
+	_, err = BuildEmbeddingInputs(evidence, policy, testGenerationLimits())
+	require.ErrorContains(t, err, "at least 16")
 }
