@@ -176,9 +176,11 @@ Each page scans up to eight issues with Docbank evidence. Copy `next_cursor`
 into `--cursor` for the same document until the field disappears, **even if
 `issues` is empty**. If Kata rejects the cursor after a change to the visible
 projects or filters, restart without `--cursor`.
+If an oversized Kata issue cannot be read in full, the whole page fails; retry
+after the issue is readable.
 
-The text view shows each issue reference, title and number of matching quotes.
-JSON also includes the issue UID and each matching entry's `id` and `reference`.
+The text view shows each issue reference, title, number of matching quotes, and
+matching entry IDs. JSON also includes the issue UID and each entry's `reference`.
 Titles longer than 512 characters end with an ellipsis at character 512.
 Use the returned `qualified_ref` with `docbank kata context` to check the
 passages against the current document.

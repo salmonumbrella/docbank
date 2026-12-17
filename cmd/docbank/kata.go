@@ -112,14 +112,14 @@ func newKataIssuesCommand() *cobra.Command {
 			if asJSON {
 				return writeCLIJSON(cmd.OutOrStdout(), page)
 			}
-			return writeKataIssues(cmd.OutOrStdout(), page)
+			return writeKataIssues(cmd.OutOrStdout(), page, cmd.Flags().Changed("cursor"))
 		}}
 	command.Flags().StringVar(&cursor, "cursor", "", "next_cursor from the preceding page")
 	command.Flags().BoolVar(&asJSON, "json", false, "print JSON with matching entry IDs and references")
 	return command
 }
 
-func writeKataIssues(out io.Writer, page kataevidence.Citing) error {
+func writeKataIssues(out io.Writer, page kataevidence.Citing, cursorGiven bool) error {
 	for _, issue := range page.Issues {
 		unit := "quotes"
 		if len(issue.Entries) == 1 {
@@ -128,12 +128,21 @@ func writeKataIssues(out io.Writer, page kataevidence.Citing) error {
 		if _, err := fmt.Fprintf(out, "%s %s (%d %s)\n", searchAgentText(issue.QualifiedRef), searchAgentText(issue.Title), len(issue.Entries), unit); err != nil {
 			return fmt.Errorf("writing Kata issue: %w", err)
 		}
+		for _, entry := range issue.Entries {
+			if _, err := fmt.Fprintf(out, "  %s\n", searchAgentText(entry.ID)); err != nil {
+				return fmt.Errorf("writing Kata entry ID: %w", err)
+			}
+		}
 	}
 	var err error
 	if page.NextCursor != "" {
 		_, err = fmt.Fprintf(out, "Continue with --cursor %s\n", searchAgentValue(page.NextCursor))
 	} else if len(page.Issues) == 0 {
-		_, err = fmt.Fprintln(out, "No Kata issues cite this document.")
+		if cursorGiven {
+			_, err = fmt.Fprintln(out, "No more Kata issues on this page; this was the last page.")
+		} else {
+			_, err = fmt.Fprintln(out, "No Kata issues cite this document.")
+		}
 	}
 	return err
 }

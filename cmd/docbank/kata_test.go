@@ -144,15 +144,29 @@ func TestKataIssuesPathAndID(t *testing.T) {
 	})
 	text, err := runCLI(t, "kata", "issues", "/notes.txt")
 	require.NoError(t, err)
-	require.Equal(t, "notes#abcd Follow up (1 quote)\nContinue with --cursor next\n", text)
+	require.Equal(t, "notes#abcd Follow up (1 quote)\n  "+kataevidence.ID(ref)+"\nContinue with --cursor next\n", text)
 	data, err := runCLI(t, "kata", "issues", "id:42", "--json")
 	require.NoError(t, err)
 	var got kataevidence.Citing
 	require.NoError(t, json.Unmarshal([]byte(data), &got))
 	require.Equal(t, page, got)
-	for cursor, want := range map[string]string{"next": "Continue with --cursor last\n", "last": "No Kata issues cite this document.\n"} {
+	for cursor, want := range map[string]string{"next": "Continue with --cursor last\n", "last": "No more Kata issues on this page; this was the last page.\n"} {
 		text, err = runCLI(t, "kata", "issues", "id:42", "--cursor", cursor)
 		require.NoError(t, err)
 		require.Equal(t, want, text)
 	}
+}
+
+func TestWriteKataIssues(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, writeKataIssues(&out, kataevidence.Citing{}, false))
+	require.Equal(t, "No Kata issues cite this document.\n", out.String())
+	out.Reset()
+	require.NoError(t, writeKataIssues(&out, kataevidence.Citing{}, true))
+	require.Equal(t, "No more Kata issues on this page; this was the last page.\n", out.String())
+	out.Reset()
+	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", Title: "Title",
+		Entries: []kataevidence.CitingEntry{{ID: "first\x1b[31m-red\x1b[0m\nnext"}, {ID: "second"}}}}}
+	require.NoError(t, writeKataIssues(&out, page, false))
+	require.Equal(t, "notes#abcd Title (2 quotes)\n  first-red next\n  second\n", out.String())
 }
