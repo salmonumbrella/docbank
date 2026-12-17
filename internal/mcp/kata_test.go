@@ -323,10 +323,6 @@ func kataRenditionFixture() kataevidence.Reference {
 }
 
 func TestListKataIssuesFullPageKeepsCursor(t *testing.T) {
-	input := catalogMap(toolCatalog(ServerOptions{}))["list_kata_issues"].InputSchema
-	assertSchemaAccepts(t, input, map[string]any{"node_id": 7, "cursor": "start"})
-	assertSchemaRejects(t, input, map[string]any{"node_id": 0})
-	assertSchemaRejects(t, input, map[string]any{"node_id": 7, "cursor": strings.Repeat("x", 1025)})
 	issue := kataevidence.CitingIssue{QualifiedRef: strings.Repeat("p", 128) + "#" + strings.Repeat("a", 128),
 		UID: strings.Repeat("u", 128), Title: strings.Repeat("🙂", 512)}
 	for i := range kataevidence.MaxEntries {

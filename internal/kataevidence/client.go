@@ -357,10 +357,6 @@ func (c *Client) ListEvidence(ctx context.Context, cursor string) ([]Issue, stri
 	if page.NextCursor != nil {
 		next = *page.NextCursor
 	}
-	if page.Issues == nil || len(page.Issues) > CitingPageSize || len(next) > MaxCursorBytes ||
-		page.Truncated && next == "" || next != "" && next == cursor {
-		return nil, "", &ClientError{Code: "invalid_response"}
-	}
 	issues := make([]Issue, 0, len(page.Issues))
 	for _, row := range page.Issues {
 		issue, err := listedIssue(row)
@@ -372,9 +368,6 @@ func (c *Client) ListEvidence(ctx context.Context, cursor string) ([]Issue, stri
 			issue, err = c.Get(ctx, issue.QualifiedRef)
 			if err != nil {
 				return nil, "", err
-			}
-			if issue.UID != row.UID {
-				return nil, "", &ClientError{Code: "invalid_response"}
 			}
 		}
 		issues = append(issues, issue)

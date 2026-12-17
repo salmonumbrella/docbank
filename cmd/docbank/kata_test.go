@@ -116,7 +116,7 @@ func TestKataIssuesPathAndID(t *testing.T) {
 		VaultUID: "11111111-1111-4111-8111-111111111111", NodeID: 42,
 		ContentVersionID: "22222222-2222-4222-8222-222222222222", ContentSHA256: strings.Repeat("a", 64), EndRune: 5,
 	}}
-	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", UID: "01TEST", Title: "\x1b[31mFollow\nup\x1b[0m",
+	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", UID: "01TEST", Title: "Follow up",
 		Entries: []kataevidence.CitingEntry{{ID: kataevidence.ID(ref), Reference: ref}}}}, NextCursor: "next"}
 	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -133,8 +133,6 @@ func TestKataIssuesPathAndID(t *testing.T) {
 				assert.NoError(t, json.MarshalWrite(w, page))
 			case "next":
 				_, _ = io.WriteString(w, `{"issues":[],"next_cursor":"last"}`)
-			case "last":
-				_, _ = io.WriteString(w, `{"issues":[]}`)
 			default:
 				t.Errorf("unexpected cursor %q", input.Cursor)
 			}
@@ -144,17 +142,14 @@ func TestKataIssuesPathAndID(t *testing.T) {
 	})
 	text, err := runCLI(t, "kata", "issues", "/notes.txt")
 	require.NoError(t, err)
-	require.Equal(t, "notes#abcd Follow up (1 quote)\n  "+kataevidence.ID(ref)+"\nContinue with --cursor next\n", text)
+	require.Equal(t, "notes#abcd Follow up\n  "+kataevidence.ID(ref)+"\nContinue with --cursor next\n", text)
 	data, err := runCLI(t, "kata", "issues", "id:42", "--json")
 	require.NoError(t, err)
 	var got kataevidence.Citing
 	require.NoError(t, json.Unmarshal([]byte(data), &got))
 	require.Equal(t, page, got)
-	for cursor, want := range map[string]string{"next": "Continue with --cursor last\n", "last": "No more Kata issues on this page; this was the last page.\n"} {
-		text, err = runCLI(t, "kata", "issues", "id:42", "--cursor", cursor)
-		require.NoError(t, err)
-		require.Equal(t, want, text)
-	}
+	_, err = runCLI(t, "kata", "issues", "id:42", "--cursor", "next")
+	require.NoError(t, err)
 }
 
 func TestWriteKataIssues(t *testing.T) {
@@ -165,8 +160,8 @@ func TestWriteKataIssues(t *testing.T) {
 	require.NoError(t, writeKataIssues(&out, kataevidence.Citing{}, true))
 	require.Equal(t, "No more Kata issues on this page; this was the last page.\n", out.String())
 	out.Reset()
-	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", Title: "Title",
+	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", Title: "\x1b[31mFollow\nup\x1b[0m",
 		Entries: []kataevidence.CitingEntry{{ID: "first\x1b[31m-red\x1b[0m\nnext"}, {ID: "second"}}}}}
 	require.NoError(t, writeKataIssues(&out, page, false))
-	require.Equal(t, "notes#abcd Title (2 quotes)\n  first-red next\n  second\n", out.String())
+	require.Equal(t, "notes#abcd Follow up\n  first-red next\n  second\n", out.String())
 }

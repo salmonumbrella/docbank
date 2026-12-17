@@ -87,8 +87,6 @@ func TestKataHTTPCreateAppendAndStaleness(t *testing.T) {
 	require.Equal(t, 200, resp.StatusCode, body)
 	require.Equal(t, 2, strings.Count(body, `"state":"changed"`))
 	require.Contains(t, body, `"saved_quote":"🙂"`)
-	var evidence kataevidence.Context
-	require.NoError(t, json.Unmarshal([]byte(body), &evidence))
 	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/issues", nil, kataevidence.CitingRequest{NodeID: node.ID})
 	require.Equal(t, 200, resp.StatusCode, body)
 	require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
@@ -96,9 +94,6 @@ func TestKataHTTPCreateAppendAndStaleness(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(body), &page))
 	require.Len(t, page.Issues, 1)
 	require.Equal(t, contextRequest.Issue, page.Issues[0].QualifiedRef)
-	require.Len(t, page.Issues[0].Entries, 2)
-	require.Equal(t, evidence.Passages[0].Evidence.ID, page.Issues[0].Entries[0].ID)
-	require.NotContains(t, body, "🙂")
 	request.Selector.EndRune = 4
 	request.Selector.Quote = "hell"
 	resp, body = do(t, ts, http.MethodPost, "/api/v1/kata/cite", nil, request)

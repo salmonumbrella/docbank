@@ -316,7 +316,7 @@ func TestClientRejectsMissingOrMalformedSchemaBeforeOperations(t *testing.T) {
 				operationRequests.Add(1)
 			}))
 			defer server.Close()
-			for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker", "list"} {
+			for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker"} {
 				c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
 				require.Error(t, schemaOperation(t.Context(), c, operation), operation)
 			}

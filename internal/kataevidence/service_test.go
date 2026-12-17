@@ -452,8 +452,11 @@ func TestCitingFiltersSavedReferencesAcrossProjects(t *testing.T) {
 	metadata := citingMetadata(t, Entry{ID: ID(original), Reference: original},
 		Entry{ID: ID(otherNode), Reference: otherNode}, Entry{ID: ID(otherVault), Reference: otherVault},
 		Entry{ID: "invalid", Reference: original}, Entry{ID: ID(rendition), Reference: rendition})
-	k := newTestKata(t, metadata, "")
-	_, err := k.api.CloseIssue(t.Context(), &generated.CloseIssueRequestOptions{
+	k := newTestKata(t, nil, "")
+	primary, err := k.Create(t.Context(), "primary", strings.Repeat("🙂", 513), "", metadata)
+	require.NoError(t, err)
+	k.ref = primary.QualifiedRef
+	_, err = k.api.CloseIssue(t.Context(), &generated.CloseIssueRequestOptions{
 		PathParams: &generated.CloseIssuePath{ProjectID: k.projectID, Ref: k.ref},
 		Body: &generated.CloseIssueBody{Actor: new("docbank"), Reason: new(generated.CloseActionRequestBodyReasonWontfix),
 			Message: new("The synthetic pricing decision was superseded by a later review.")}})
@@ -474,6 +477,7 @@ func TestCitingFiltersSavedReferencesAcrossProjects(t *testing.T) {
 	require.Empty(t, page.NextCursor)
 	require.Len(t, page.Issues, 2)
 	require.Equal(t, k.ref, page.Issues[0].QualifiedRef)
+	require.Equal(t, strings.Repeat("🙂", 511)+"…", page.Issues[0].Title)
 	require.Equal(t, "other#"+other.Issue.ShortID, page.Issues[1].QualifiedRef)
 	for _, issue := range page.Issues {
 		require.Equal(t, []CitingEntry{{ID: ID(original), Reference: original}, {ID: ID(rendition), Reference: rendition}}, issue.Entries)
@@ -500,8 +504,6 @@ func TestCitingContinuesPastEmptyPageAndReadsOversizedRows(t *testing.T) {
 	require.Greater(t, len(metadata[MetadataKey]), 64<<10)
 	_, err := k.Create(t.Context(), "large", "Large evidence", "", metadata)
 	require.NoError(t, err)
-	_, err = k.Create(t.Context(), "title", strings.Repeat("🙂", 25<<10), "", citingMetadata(t, entries[0]))
-	require.NoError(t, err)
 	s := Service{Kata: k, Archive: &memoryArchive{}}
 	first, err := s.Citing(t.Context(), CitingRequest{NodeID: 2})
 	require.NoError(t, err)
@@ -510,9 +512,8 @@ func TestCitingContinuesPastEmptyPageAndReadsOversizedRows(t *testing.T) {
 	last, err := s.Citing(t.Context(), CitingRequest{NodeID: 2, Cursor: first.NextCursor})
 	require.NoError(t, err)
 	require.Empty(t, last.NextCursor)
-	require.Len(t, last.Issues, 2)
+	require.Len(t, last.Issues, 1)
 	require.Len(t, last.Issues[0].Entries, len(entries))
-	require.Equal(t, strings.Repeat("🙂", 511)+"…", last.Issues[1].Title)
 }
 
 func TestCitingRejectsInvalidRequests(t *testing.T) {

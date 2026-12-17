@@ -121,11 +121,7 @@ func newKataIssuesCommand() *cobra.Command {
 
 func writeKataIssues(out io.Writer, page kataevidence.Citing, cursorGiven bool) error {
 	for _, issue := range page.Issues {
-		unit := "quotes"
-		if len(issue.Entries) == 1 {
-			unit = "quote"
-		}
-		if _, err := fmt.Fprintf(out, "%s %s (%d %s)\n", searchAgentText(issue.QualifiedRef), searchAgentText(issue.Title), len(issue.Entries), unit); err != nil {
+		if _, err := fmt.Fprintf(out, "%s %s\n", searchAgentText(issue.QualifiedRef), searchAgentText(issue.Title)); err != nil {
 			return fmt.Errorf("writing Kata issue: %w", err)
 		}
 		for _, entry := range issue.Entries {
