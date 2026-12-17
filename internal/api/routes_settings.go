@@ -46,10 +46,9 @@ type windowSettings struct {
 	MapRestartRequired bool   `json:"map_restart_required"`
 }
 
-// mapRestartRequired reports whether the saved map differs from the running
-// one. Ignore unused provider fields when both sides show the outline.
+// mapRestartRequired reports whether the saved map differs from the running one.
 func mapRestartRequired(saved, running config.MapTilesConfig) bool {
-	return saved != running && (saved.TileURL != "" || running.TileURL != "" || saved.PMTilesPath != "" || running.PMTilesPath != "")
+	return saved != running
 }
 
 // loadSavedForRestart reads config.toml and refuses any hand-edited setting
