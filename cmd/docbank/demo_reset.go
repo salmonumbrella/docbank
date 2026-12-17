@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -180,7 +183,7 @@ func inspectDemo(ctx context.Context, root *os.Root) (demoInventory, error) {
 	return inv, nil
 }
 
-func (inv *demoInventory) warning(dir, logical string) error {
+func (inv *demoInventory) warning(dir, logical, digest string) error {
 	var report strings.Builder
 	w := tabwriter.NewWriter(&report, 2, 4, 2, ' ', 0)
 	_, _ = fmt.Fprintln(w, "NAME\tKIND\tFILES\tBYTES")
@@ -197,11 +200,16 @@ func (inv *demoInventory) warning(dir, logical string) error {
 		_, _ = fmt.Fprintf(&report, "  %q\n", path)
 	}
 	report.WriteString(logical)
-	_, _ = fmt.Fprintf(&report, "Everything under %s will be deleted, including documents, tags and settings added since the demo was created. Docbank cannot tell which those are.\nTo delete and rebuild, run docbank demo %s --reset --confirm-reset", dir, quoteDemoPath(dir))
+	_, _ = fmt.Fprintf(&report, "Everything under %s will be deleted, including documents, tags and settings added since the demo was created. Docbank cannot tell which those are.\n", dir)
+	if digest != "" {
+		_, _ = fmt.Fprintf(&report, "Digest: %s\nTo delete and rebuild, run docbank demo %s --reset --confirm-reset %s", digest, quoteDemoPath(dir), digest)
+	} else {
+		report.WriteString("Restore the original demo config.toml and preview again, or remove the directory by hand.")
+	}
 	return usageError(errors.New(report.String()))
 }
 
-func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Writer) (retErr error) {
+func resetDemo(ctx context.Context, layout home.Layout, confirm string, out io.Writer) (retErr error) {
 	root, err := fslink.OpenRoot(layout.Root)
 	if err != nil {
 		return usageError(fmt.Errorf("opening demo directory: %w", err))
@@ -228,15 +236,18 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 	if err != nil {
 		return err
 	}
-	if !confirm {
-		// Never run a daemon using edited configuration, including a missing file.
-		config, readErr := readDemoConfig(root)
-		if readErr != nil || !bytes.Equal(config, []byte(demoConfig)) {
-			return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable (configuration was not run).\n")
-		}
+	config, readErr := readDemoConfig(root)
+	if readErr != nil || !bytes.Equal(config, []byte(demoConfig)) {
+		return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable (configuration was not run).\n", "")
+	}
+	if confirm == "" {
 		_, statErr := root.Lstat(filepath.Base(layout.DBPath()))
 		if errors.Is(statErr, os.ErrNotExist) {
-			return inv.warning(layout.Root, "No database exists; seed was interrupted.\n")
+			digest, err := demoDigest(ctx, root, inv)
+			if err != nil {
+				return err
+			}
+			return inv.warning(layout.Root, "No database exists; seed was interrupted.\n", digest)
 		}
 		if statErr != nil {
 			return statErr
@@ -261,9 +272,30 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 		if err != nil {
 			return err
 		}
-		return inv.warning(layout.Root, logical)
+		config, err := readDemoConfig(root)
+		if err != nil || !bytes.Equal(config, []byte(demoConfig)) {
+			return inv.warning(layout.Root, "config.toml changed or missing; logical contents unavailable.\n", "")
+		}
+		digest, err := demoDigest(ctx, root, inv)
+		if err != nil {
+			return err
+		}
+		return inv.warning(layout.Root, logical, digest)
 	}
-	if _, err := fmt.Fprintf(out, "Deleting %d files, %d bytes from %s\n", inv.files-1, inv.bytes, layout.Root); err != nil {
+	digest, err := demoDigest(ctx, root, inv)
+	if err != nil {
+		return err
+	}
+	if confirm != digest {
+		return usageError(errors.New("reset digest does not match current contents; preview again"))
+	}
+	files := inv.files
+	for _, entry := range inv.entries {
+		if entry.name == "vault.lock" {
+			files -= entry.files
+		}
+	}
+	if _, err := fmt.Fprintf(out, "Deleting %d files, %d bytes from %s\n", files, inv.bytes, layout.Root); err != nil {
 		return fmt.Errorf("reporting demo reset: %w", err)
 	}
 	// Remove children before their parents. A newly added entry makes
@@ -283,11 +315,53 @@ func resetDemo(ctx context.Context, layout home.Layout, confirm bool, out io.Wri
 	return nil
 }
 
+// demoDigest binds confirmation to the names, types and bytes of every
+// removable entry, including SQLite sidecars. The caller holds the vault lock.
+func demoDigest(ctx context.Context, root *os.Root, inv demoInventory) (string, error) {
+	paths := append([]string(nil), inv.remove...)
+	paths = append(paths, demoMarker)
+	slices.Sort(paths)
+	h := sha256.New()
+	for _, path := range paths {
+		if err := ctx.Err(); err != nil {
+			return "", err
+		}
+		info, err := root.Lstat(path)
+		if err != nil {
+			return "", fmt.Errorf("inspecting %q: %w", path, err)
+		}
+		var size [8]byte
+		binary.BigEndian.PutUint64(size[:], uint64(len(path)))
+		_, _ = h.Write(size[:])
+		_, _ = io.WriteString(h, filepath.ToSlash(path))
+		if info.IsDir() {
+			_, _ = h.Write([]byte{1})
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			return "", fmt.Errorf("unsafe demo entry %q", path)
+		}
+		_, _ = h.Write([]byte{0})
+		binary.BigEndian.PutUint64(size[:], uint64(info.Size()))
+		_, _ = h.Write(size[:])
+		f, err := fslink.OpenInRoot(root, path, os.O_RDONLY, 0)
+		if err != nil {
+			return "", fmt.Errorf("opening %q: %w", path, err)
+		}
+		_, err = io.Copy(h, f)
+		closeErr := f.Close()
+		if err != nil || closeErr != nil {
+			return "", fmt.Errorf("hashing %q: %w", path, errors.Join(err, closeErr))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
 // readDemoConfig opens only the validated regular file, without following links.
 func readDemoConfig(root *os.Root) ([]byte, error) {
 	f, err := fslink.OpenInRoot(root, "config.toml", os.O_RDONLY, 0)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("opening demo config: %w", err)
 	}
 	defer func() { _ = f.Close() }()
 	return io.ReadAll(io.LimitReader(f, int64(len(demoConfig)+1)))

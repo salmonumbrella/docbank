@@ -47,19 +47,20 @@ type demoTour struct {
 }
 
 func init() {
-	var reset, confirm, asJSON bool
+	var reset, asJSON bool
+	var confirm string
 	cmd := &cobra.Command{
 		Use: "demo <dir>", GroupID: groupOperations,
 		Short: "Create a synthetic vault and print a tour",
 		Long: `Create a separate, local demo in an empty directory. Docbank starts a
 loopback daemon without inherited credentials or processing settings.
 Use --reset to inspect what would be lost. Stop the demo daemon before
-adding --confirm-reset to delete all demo contents and start over.`,
+adding --confirm-reset <digest> from the preview to delete all contents.`,
 		Example: `  docbank demo ./sample
   docbank demo ./sample --reset`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if confirm && !reset {
+			if confirm != "" && !reset {
 				return usageError(errors.New("--confirm-reset requires --reset"))
 			}
 			layout, err := demoLayout(cmd.Context(), args[0])
@@ -78,7 +79,7 @@ adding --confirm-reset to delete all demo contents and start over.`,
 		},
 	}
 	cmd.Flags().BoolVar(&reset, "reset", false, "report what rebuilding an existing demo would delete")
-	cmd.Flags().BoolVar(&confirm, "confirm-reset", false, "delete the entire stopped demo and rebuild it (requires --reset)")
+	cmd.Flags().StringVar(&confirm, "confirm-reset", "", "delete and rebuild using the digest from --reset")
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON to stdout")
 	rootCmd.AddCommand(cmd)
 }
@@ -232,7 +233,7 @@ func prepareDemo(ctx context.Context, layout home.Layout) (retErr error) {
 // Allow only OS bootstrap variables and the ordinary ownership registry.
 // Provider bindings can name arbitrary variables, including non-DOCBANK keys.
 func demoDaemonEnv(base []string, layout home.Layout) []string {
-	env := []string{telemetry.EnabledEnv + "=0", "HOME=" + layout.Root, "USERPROFILE=" + layout.Root,
+	env := []string{"DOCBANK_DEMO_ISOLATED=1", telemetry.EnabledEnv + "=0", "HOME=" + layout.Root, "USERPROFILE=" + layout.Root,
 		"TMPDIR=" + layout.BlobTmpDir(), "TEMP=" + layout.BlobTmpDir(), "TMP=" + layout.BlobTmpDir()}
 	for _, entry := range base {
 		key, _, _ := strings.Cut(entry, "=")

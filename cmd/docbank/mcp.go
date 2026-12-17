@@ -68,8 +68,12 @@ func runMCP(cmd *cobra.Command) (retErr error) {
 	ctx, cancel := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 	defer cancel()
 
+	capabilities, err := capabilityDocumentJSON()
+	if err != nil {
+		return err
+	}
 	serverOptions := docmcp.ServerOptions{
-		CapabilitiesDocument: capabilityDocumentJSON(),
+		CapabilitiesDocument: capabilities,
 		AllowProcessing:      mcpAllowProcessing, AllowPackageWrites: mcpAllowPackageWrites,
 		AllowPhotoEdits: mcpAllowPhotoEdits, AllowExportWrites: mcpAllowExportWrites,
 		AllowReportWrites: mcpAllowReportWrites, AllowKataWrites: mcpAllowKataWrites, Logger: logger,

@@ -173,6 +173,8 @@ func TestCapabilitiesResourceWithSuppliedConnection(t *testing.T) {
 	require.Len(t, contents, 1)
 	content, ok := contents[0].(map[string]any)
 	require.True(t, ok)
-	assert.JSONEq(t, document, content["text"].(string))
+	resourceText, ok := content["text"].(string)
+	require.True(t, ok)
+	assert.JSONEq(t, document, resourceText)
 	assert.Equal(t, "application/json", content["mimeType"])
 }

@@ -84,16 +84,16 @@ func buildCapabilities(root *cobra.Command) (capabilityDocument, error) {
 
 // Each host composes one server at startup. Serve these exact CLI bytes from
 // memory, without consulting the command tree on a client request.
-func capabilityDocumentJSON() []byte {
+func capabilityDocumentJSON() ([]byte, error) {
 	doc, err := buildCapabilities(rootCmd)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("building capabilities: %w", err)
 	}
 	var buf bytes.Buffer
 	if err := writeCLIJSON(&buf, doc); err != nil {
-		return nil
+		return nil, fmt.Errorf("encoding capabilities: %w", err)
 	}
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
 
 func newCapabilitiesCommand() *cobra.Command {

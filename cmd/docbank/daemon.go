@@ -188,6 +188,12 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	}()
 	defer func() { _ = root.Close() }()
 	defer func() { _ = lock.Release() }()
+	if os.Getenv("DOCBANK_DEMO_ISOLATED") == "1" {
+		config, err := readDemoConfig(root)
+		if err != nil || !bytes.Equal(config, []byte(demoConfig)) {
+			return errors.New("demo config.toml changed or missing")
+		}
+	}
 	if err := docweb.RemoveBootstrap(layout.Root); err != nil {
 		return err
 	}
@@ -201,7 +207,13 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	if err := layout.Ensure(); err != nil {
 		return err
 	}
-	cfg, err := config.Load(layout.Root)
+	var cfg config.Config
+	if os.Getenv("DOCBANK_DEMO_ISOLATED") == "1" {
+		cfg = config.Default()
+		cfg.MCP.HTTP.Enabled = new(false)
+	} else {
+		cfg, err = config.Load(layout.Root)
+	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", daemonconn.ErrDaemonConfigInvalid, err)
 	}
@@ -360,8 +372,12 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 				mcpListenHost = host
 			}
 		}
+		capabilities, err := capabilityDocumentJSON()
+		if err != nil {
+			return err
+		}
 		mcpServer := docmcp.NewServerWithConnection(connection, docmcp.ServerOptions{
-			CapabilitiesDocument: capabilityDocumentJSON(),
+			CapabilitiesDocument: capabilities,
 			DisableHostedVaults:  !docmcp.LocalOnlyHTTP(mcpListenHost, cfg.MCP.HTTP.AllowedHosts, cfg.MCP.HTTP.PublicOrigin),
 			Logger:               logger,
 		})

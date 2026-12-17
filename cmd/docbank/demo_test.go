@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -110,7 +111,7 @@ func TestDemoTour(t *testing.T) {
 	assert.NoFileExists(t, filepath.Join(f.dir, posthog.InstallFileName))
 	_, diag := f.run(t, exitBusy, "demo", f.dir, "--reset")
 	require.Contains(t, diag, "daemon stop")
-	_, diag = f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset")
+	_, diag = f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
 	require.Contains(t, diag, "daemon stop")
 	again, _, found, err := daemonconn.Find(t.Context(), f.dir)
 	require.NoError(t, err)
@@ -163,7 +164,7 @@ func TestDemoDaemonEnv(t *testing.T) {
 	assert.Contains(t, env, "HOME="+layout.Root)
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
-		assert.Contains(t, []string{"DOCBANK_TELEMETRY_ENABLED", "DOCBANK_LOCK_DIR", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP"}, strings.ToUpper(key))
+		assert.Contains(t, []string{"DOCBANK_DEMO_ISOLATED", "DOCBANK_TELEMETRY_ENABLED", "DOCBANK_LOCK_DIR", "HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP"}, strings.ToUpper(key))
 	}
 }
 
@@ -183,6 +184,13 @@ func demoSnapshot(t *testing.T, dir string) map[string][sha256.Size]byte {
 		return err
 	}))
 	return files
+}
+
+func demoResetDigest(t *testing.T, diagnostic string) string {
+	t.Helper()
+	match := regexp.MustCompile(`Digest: ([0-9a-f]{64})`).FindStringSubmatch(diagnostic)
+	require.Len(t, match, 2, diagnostic)
+	return match[1]
 }
 
 func TestDemoReset(t *testing.T) {
@@ -205,7 +213,7 @@ func TestDemoReset(t *testing.T) {
 			}
 			before := demoSnapshot(t, f.dir)
 			_, diag := f.run(t, exitUsage, "demo", f.dir, "--reset")
-			for _, line := range []string{"config.toml", "blobs", "docbank.db", demoMarker, "Total", "Everything under", "documents, tags and settings", "--confirm-reset"} {
+			for _, line := range []string{"config.toml", "blobs", "docbank.db", demoMarker, "Total", "Everything under", "documents, tags and settings"} {
 				assert.Contains(t, diag, line)
 			}
 			if change == "document" {
@@ -224,7 +232,14 @@ func TestDemoReset(t *testing.T) {
 			if change == "config" {
 				require.Equal(t, before, demoSnapshot(t, f.dir))
 			}
-			second := f.create(t, "--reset", "--confirm-reset")
+			if change == "config" {
+				f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
+				require.NoError(t, os.WriteFile(filepath.Join(f.dir, "config.toml"), []byte(demoConfig), 0o600))
+				_, diag = f.run(t, exitUsage, "demo", f.dir, "--reset")
+			}
+			digest := demoResetDigest(t, diag)
+			f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", strings.Repeat("0", 64))
+			second := f.create(t, "--reset", "--confirm-reset", digest)
 			assert.NotEqual(t, first.VaultID, second.VaultID)
 			assert.Equal(t, first.Commands, second.Commands)
 			config, err := os.ReadFile(filepath.Join(f.dir, "config.toml"))
@@ -238,14 +253,50 @@ func TestDemoReset(t *testing.T) {
 	}
 }
 
+func TestDemoResetStaleDigest(t *testing.T) {
+	f := newDemoFixture(t)
+	f.create(t)
+	f.run(t, 0, "daemon", "stop")
+	_, preview := f.run(t, exitUsage, "demo", f.dir, "--reset")
+	digest := demoResetDigest(t, preview)
+	// New logical work after preview must invalidate the confirmation.
+	source := writeSourceFile(t, "new-work.txt", "synthetic new work")
+	f.run(t, 0, "document", "add", source, "--dest", "/survey")
+	f.run(t, 0, "tag", "create", "new-tag")
+	f.run(t, 0, "daemon", "stop")
+	_, diag := f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", digest)
+	require.Contains(t, diag, "digest does not match")
+	_, preview = f.run(t, exitUsage, "demo", f.dir, "--reset")
+	require.Contains(t, preview, "/survey/new-work.txt")
+	require.Contains(t, preview, "new-tag")
+	digest = demoResetDigest(t, preview)
+	configPath := filepath.Join(f.dir, "config.toml")
+	require.NoError(t, os.Remove(configPath))
+	_, diag = f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", digest)
+	require.Contains(t, diag, "config.toml changed or missing")
+	require.NoError(t, os.WriteFile(configPath, []byte(demoConfig), 0o600))
+	// A changed byte in an otherwise recognized file also invalidates it.
+	path := filepath.Join(f.dir, "logs", "tamper.txt")
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+	require.NoError(t, os.WriteFile(path, []byte("original"), 0o600))
+	_, preview = f.run(t, exitUsage, "demo", f.dir, "--reset")
+	digest = demoResetDigest(t, preview)
+	require.NoError(t, os.WriteFile(path, []byte("tampered"), 0o600))
+	_, diag = f.run(t, exitUsage, "demo", f.dir, "--reset", "--confirm-reset", digest)
+	require.Contains(t, diag, "digest does not match")
+	_, preview = f.run(t, exitUsage, "demo", f.dir, "--reset")
+	f.create(t, "--reset", "--confirm-reset", demoResetDigest(t, preview))
+	f.run(t, 0, "daemon", "stop")
+}
+
 func TestDemoRefusesUnsafeHomes(t *testing.T) {
 	f := newDemoFixture(t)
 	standard := filepath.Join(f.user, ".docbank")
 	for _, dir := range []string{standard, f.current, f.user, filepath.Join(standard, "nested"), filepath.Join(f.current, "nested"), filepath.Join(f.user, "CURRENT"), f.registry} {
 		f.run(t, exitUsage, "demo", dir)
-		f.run(t, exitUsage, "demo", dir, "--reset", "--confirm-reset")
+		f.run(t, exitUsage, "demo", dir, "--reset", "--confirm-reset", "invalid")
 	}
-	f.run(t, exitUsage, "demo", f.dir, "--confirm-reset")
+	f.run(t, exitUsage, "demo", f.dir, "--confirm-reset", "invalid")
 	f.run(t, exitUsage, "demo", filepath.Join(f.dir, "missing-parent"))
 	require.NoDirExists(t, f.dir)
 	file := writeSourceFile(t, "existing", "retained")
@@ -325,7 +376,7 @@ func TestDemoRefusesUnrecognizedReset(t *testing.T) {
 				}
 			}
 			before := demoSnapshot(t, f.dir)
-			_, diag := f.run(t, exitUsage, "demo", path, "--reset", "--confirm-reset")
+			_, diag := f.run(t, exitUsage, "demo", path, "--reset", "--confirm-reset", "invalid")
 			assert.Contains(t, diag, want)
 			require.Equal(t, before, demoSnapshot(t, f.dir))
 			data, err := os.ReadFile(target)
@@ -345,9 +396,11 @@ func TestDemoInterruptedAndLocked(t *testing.T) {
 	f.run(t, exitBusy, "demo", f.dir)
 	require.NoError(t, os.WriteFile(filepath.Join(f.dir, demoMarker), []byte(`{"format":1}`), 0o600))
 	f.run(t, exitBusy, "demo", f.dir, "--reset")
-	f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset")
+	f.run(t, exitBusy, "demo", f.dir, "--reset", "--confirm-reset", "invalid")
 	require.NoError(t, lock.Release())
-	f.create(t, "--reset", "--confirm-reset")
+	require.NoError(t, os.WriteFile(filepath.Join(f.dir, "config.toml"), []byte(demoConfig), 0o600))
+	_, diag := f.run(t, exitUsage, "demo", f.dir, "--reset")
+	f.create(t, "--reset", "--confirm-reset", demoResetDigest(t, diag))
 	f.run(t, 0, "daemon", "stop")
 }
 

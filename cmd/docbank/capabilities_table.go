@@ -60,7 +60,8 @@ func irreversible(targets ...string) commandEffect {
 }
 
 // Effects cover every flag combination. Requirements describe the ordinary
-// invocation. Incidental daemon auto-start is implicit in capDaemon.
+// invocation. Incidental daemon auto-start is implicit in capDaemon. Review
+// the effect whenever a command or one of its flags changes behavior.
 var (
 	metadataOnly    = commandEffect{operation: "introspect"}
 	localRead       = commandEffect{operation: "read"}
