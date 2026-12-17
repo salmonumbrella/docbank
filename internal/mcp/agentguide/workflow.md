@@ -23,7 +23,9 @@ Data tools use the selected daemon and keep their ordinary authorization.
 5. For derived text, select an `attachment_id` from the document's active
    renditions and call `read_rendition_text` with `vault_id`, `node_id`,
    `content_version_id`, and `attachment_id`. Follow returned `next_offset` to
-   `eof`; these are Unicode offsets. Check citations against the actual text.
+   `eof`; these are Unicode offsets. If you already know the words, use
+   `locate_text_quote` to find their citation. Check the stored text and
+   choose the intended occurrence when the result is ambiguous.
 6. For original bytes, first call `list_document_versions` for the selected
    version's `size` and `blob_hash`. Call `read_document_content` with those
    fields plus `vault_id`, `node_id`, and `content_version_id`. Sources are

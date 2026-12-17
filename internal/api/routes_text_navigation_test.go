@@ -3,7 +3,6 @@ package api_test
 import (
 	"encoding/json/jsontext"
 	"encoding/json/v2"
-	"go.kenn.io/docbank/internal/config"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -13,8 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/api"
+	"go.kenn.io/docbank/internal/apiclient"
+	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/docbank/internal/processing"
+	"go.kenn.io/docbank/internal/store"
 )
 
 const outlinePath = "/api/v1/text-citations/outline"
@@ -182,5 +184,114 @@ func TestTextNavigationHTTPSectionShape(t *testing.T) {
 				require.Contains(t, body, "invalid_text_navigation")
 			}
 		})
+	}
+}
+
+const locatePath = "/api/v1/text-citations/locate"
+
+func locateRequest(c document.TextCitation) document.TextQuoteRequest {
+	return document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
+		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID,
+		BuildID: c.BuildID, RenditionSHA256: c.RenditionSHA256, Quote: "Verified alpha"}
+}
+
+func TestLocateTextQuoteHTTP(t *testing.T) {
+	t.Parallel()
+	f := newCitationHTTPFixture(t, api.NewOperationGate())
+	request := locateRequest(f.citation)
+	resp, body := do(t, f.server, http.MethodPost, locatePath, nil, request)
+	require.Equal(t, 200, resp.StatusCode, body)
+	require.Equal(t, "no-store", resp.Header.Get("Cache-Control"))
+	var result document.TextQuoteResult
+	require.NoError(t, json.Unmarshal([]byte(body), &result))
+	require.Equal(t, "unique", result.Status)
+	require.Len(t, result.Matches, 1)
+	require.Equal(t, f.citation, result.Matches[0].Citation)
+	require.Equal(t, request.Quote, result.Matches[0].Text)
+
+	for _, tc := range []struct {
+		headers map[string]string
+		status  int
+	}{
+		{map[string]string{"X-Api-Key": ""}, 401},
+		{map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, f.server)}, 403},
+	} {
+		resp, body = do(t, f.server, http.MethodPost, locatePath, tc.headers, request)
+		require.Equal(t, tc.status, resp.StatusCode, body)
+		require.NotContains(t, body, request.Quote)
+	}
+	absent, _ := newTestServer(t, func(d *api.Deps) { d.Processing = nil })
+	resp, body = do(t, absent, http.MethodPost, locatePath, nil, request)
+	require.Equal(t, 503, resp.StatusCode, body)
+	require.Contains(t, body, "processing_unavailable")
+
+	// An old version remains addressable only with its own source hash.
+	hash, size, err := f.store.Blobs.WriteContext(t.Context(), strings.NewReader("replacement"))
+	require.NoError(t, err)
+	_, _, err = f.store.ReplaceContent(t.Context(), request.NodeID, store.UnconditionalRev, hash, size, "application/pdf")
+	require.NoError(t, err)
+	client := daemonconn.New(f.server.URL, testAPIKey)
+	defer func() { require.NoError(t, client.Close()) }()
+	version, err := client.API().GetContentVersion(t.Context(), &apiclient.GetContentVersionRequestOptions{
+		PathParams: &apiclient.GetContentVersionPath{VersionID: request.ContentVersionID.String()}})
+	require.NoError(t, err)
+	require.Equal(t, request.ContentSHA256, version.BlobHash)
+	located, err := client.LocateTextQuote(t.Context(), request)
+	require.NoError(t, err)
+	require.Equal(t, result, located)
+	resolved, err := client.ResolveTextCitation(t.Context(), located.Matches[0].Citation)
+	require.NoError(t, err)
+	require.Equal(t, located.Matches[0].Text, resolved.Text)
+	request.ContentSHA256 = hash
+	_, err = client.LocateTextQuote(t.Context(), request)
+	code, _ := daemonconn.ProblemCode(err)
+	require.Equal(t, "citation_unavailable", code)
+}
+
+func TestLocateTextQuoteHTTPShape(t *testing.T) {
+	t.Parallel()
+	f := newCitationHTTPFixture(t, api.NewOperationGate())
+	request := locateRequest(f.citation)
+	encoded, err := json.Marshal(request)
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		field string
+		value any
+		code  string
+	}{
+		{"node_id", 0, "invalid_text_citation"}, {"build_id", "bad", "invalid_text_citation"},
+		{"quote", "", "invalid_text_quote"}, {"quote", "\t", "invalid_text_quote"},
+		{"quote", strings.Repeat("界", 2001), "invalid_text_quote"},
+		{"match", "fuzzy", "invalid_text_quote"}, {"match", nil, "invalid_text_quote"},
+		{"within", nil, "invalid_text_quote"}, {"extra", true, "invalid_text_quote"},
+		{"within", map[string]int{"start": 0, "end": 1, "extra": 2}, "invalid_text_quote"},
+		{"within", map[string]int{"end": 1}, "invalid_text_quote"},
+		{"within", map[string]int{"start": 2, "end": 1}, "invalid_text_quote"},
+		{"within", map[string]int{"start": 0, "end": 16}, "invalid_text_quote"},
+	} {
+		var fields map[string]any
+		require.NoError(t, json.Unmarshal(encoded, &fields))
+		fields[tc.field] = tc.value
+		resp, body := do(t, f.server, http.MethodPost, locatePath, nil, fields)
+		require.Equalf(t, 422, resp.StatusCode, "%s: %s", tc.field, body)
+		require.Contains(t, body, tc.code)
+		require.NotContains(t, body, request.Quote)
+	}
+	input := strings.Replace(string(encoded), request.Quote, strings.Repeat("🙂", 2000), 1)
+	for _, tc := range []struct {
+		raw    string
+		status int
+	}{
+		{input + strings.Repeat(" ", (16<<10)-len(input)), 200},
+		{input + strings.Repeat(" ", (16<<10)+1-len(input)), 413},
+		{strings.ReplaceAll(input, "🙂", `\ud83d\ude42`), 413},
+	} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, f.server.URL+locatePath, strings.NewReader(tc.raw))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := f.server.Client().Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		require.Equal(t, tc.status, resp.StatusCode)
 	}
 }

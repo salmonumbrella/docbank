@@ -190,3 +190,62 @@ func TestMCPTextNavigationDomainFailures(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPTextQuote(t *testing.T) {
+	server, c := newCitationMCPFixture(t)
+	request := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
+		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
+		RenditionSHA256: c.RenditionSHA256, Quote: "é界🙂", Within: &document.TextSectionRange{Start: c.Start, End: c.End}}
+	want, err := daemonRead(t.Context(), server.daemon, func(ctx context.Context, client *daemonconn.Connection) (document.TextQuoteResult, error) {
+		return client.LocateTextQuote(ctx, request)
+	})
+	require.NoError(t, err)
+	require.Len(t, want.Matches, 1)
+	require.Equal(t, c, want.Matches[0].Citation)
+	for _, transport := range []string{"stdio", "http"} {
+		t.Run(transport, func(t *testing.T) {
+			listed := listedToolsByName(t, decodeResult(t, exportExchange(t, server, transport, "tools/list", nil)))
+			tool := listed["locate_text_quote"]
+			require.NotNil(t, tool)
+			hints := objectField(t, tool, "annotations")
+			require.Equal(t, true, hints["readOnlyHint"])
+			require.Equal(t, true, hints["idempotentHint"])
+			require.Equal(t, false, hints["destructiveHint"])
+			raw := exportExchange(t, server, transport, "tools/call", map[string]any{
+				"name": "locate_text_quote", "arguments": request})
+			require.Less(t, len(raw), maxToolResponseBytes)
+			output := objectField(t, decodeResult(t, raw), "structuredContent")
+			require.Equal(t, "private", output["cacheScope"])
+			require.EqualValues(t, 0, output["ttlMs"])
+			delete(output, "ttlMs")
+			delete(output, "cacheScope")
+			encoded, err := json.Marshal(output)
+			require.NoError(t, err)
+			expected, err := json.Marshal(want)
+			require.NoError(t, err)
+			require.JSONEq(t, string(expected), string(encoded))
+		})
+	}
+	request.Within.End = 1000000
+	output := exportCall(t, server, "locate_text_quote", request)
+	require.Equal(t, "invalid_text_quote", output["code"])
+}
+
+func TestMCPTextQuoteInvalidArguments(t *testing.T) {
+	server := skillsTestServer(t, ServerOptions{})
+	valid := citationMCPArguments()
+	for _, field := range []string{"version", "start", "end"} {
+		delete(valid, field)
+	}
+	valid["quote"] = "word"
+	for _, change := range []map[string]any{
+		{"quote": "\u2003"}, {"quote": strings.Repeat("x", 2001)}, {"match": "fuzzy"}, {"start": 0},
+		{"within": map[string]int{"end": 5}}, {"within": map[string]int{"start": 2, "end": 1}},
+		{"within": map[string]int{"start": 0, "end": 1, "other": 1}}, {"content_sha256": nil},
+	} {
+		args := maps.Clone(valid)
+		maps.Copy(args, change)
+		raw := exchangeRaw(t, server, requestFor("tools/call", map[string]any{"name": "locate_text_quote", "arguments": args}))
+		require.EqualValues(t, jsonrpc.CodeInvalidParams, decodeWireError(t, raw).Code)
+	}
+}

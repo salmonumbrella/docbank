@@ -80,7 +80,7 @@ var readToolDefinitions = []toolDefinition{
 	answerCardsTool,
 	originalContentTool,
 	originalDownloadTool,
-	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool,
+	textCitationTool, checkAnswerTool, textOutlineTool, textSectionTool, textQuoteTool,
 	kataContextTool,
 	exportPlanTool, exportProblemsTool,
 	reportSummaryTool, reportDatesTool,
@@ -677,7 +677,7 @@ func stableDomainError(err error) (string, int) {
 		return facts.Code, 0
 	case "reranking_unavailable", "reranking_failed", "vector_backend_unavailable":
 		return facts.Code, 0
-	case "invalid_text_navigation", "text_navigation_limit",
+	case "invalid_text_quote", "invalid_text_navigation", "text_navigation_limit",
 		"invalid_text_citation", "citation_unavailable", "citation_limit", "invalid_citation_range",
 		"citation_timeout", "citation_canceled", "citation_integrity", "citation_failed":
 		return facts.Code, 0
@@ -795,10 +795,12 @@ func domainErrorMessage(code string) string {
 		return "The Kata write may have succeeded without a usable reply. Do not retry automatically; inspect the issue and deliberately retry the same create key or exact append selection."
 	case "card_limit":
 		return "Answer card discovery or response exceeds its limit; narrow the card root."
+	case "invalid_text_quote":
+		return "Check the quote, match mode and code-point bounds against this rendition."
 	case "invalid_text_navigation":
 		return "Fetch the outline for this rendition and correct the section bounds or offset."
 	case "text_navigation_limit":
-		return "The rendition exceeds navigation limits; use short citations within their limits. " +
+		return "The rendition or result exceeds navigation limits. Narrow the search or use short citations. " +
 			"Whole-rendition download requires an attachment still active for its version."
 	case "invalid_text_citation":
 		return "Correct the saved citation's identities and Unicode range."

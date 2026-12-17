@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 func registerTextNavigationRoutes(api huma.API, d Deps) {
 	registerTextOutlineRoute(api, d)
 	registerTextSectionRoute(api, d)
+	registerTextQuoteRoute(api, d)
 }
 
 func registerTextOutlineRoute(api huma.API, d Deps) {
@@ -87,10 +89,59 @@ func registerTextSectionRoute(api huma.API, d Deps) {
 	})
 }
 
+func registerTextQuoteRoute(api huma.API, d Deps) {
+	type output struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         document.TextQuoteResult
+	}
+	huma.Register(api, huma.Operation{
+		OperationID: "locateTextQuote", Method: http.MethodPost, Path: "/api/v1/text-citations/locate",
+		Summary: "Locate a quote in an exact retained rendition", MaxBodyBytes: 16 << 10,
+		Errors: []int{400, 401, 404, 408, 413, 422, 500, 503, 504},
+	}, func(ctx context.Context, input *struct {
+		Body    document.TextQuoteRequest
+		RawBody []byte
+	}) (*output, error) {
+		var request document.TextQuoteRequest
+		if err := json.Unmarshal(input.RawBody, &request, json.RejectUnknownMembers(true)); err != nil {
+			return nil, NewError(400, "invalid_text_quote", "text quote is invalid")
+		}
+		// Huma accepts null for optional fields. Only omission selects the defaults.
+		var optional struct {
+			Match  jsontext.Value `json:"match"`
+			Within jsontext.Value `json:"within"`
+		}
+		if err := json.Unmarshal(input.RawBody, &optional); err != nil || optional.Match.Kind() == 'n' || optional.Within.Kind() == 'n' {
+			return nil, textNavigationProblem(document.ErrInvalidTextQuote)
+		}
+		if err := document.ValidateTextQuoteRequest(request); err != nil {
+			return nil, textNavigationProblem(err)
+		}
+		if d.Processing == nil {
+			return nil, processingUnavailable()
+		}
+		result, err := d.Processing.LocateTextQuote(ctx, request)
+		if errors.Is(err, document.ErrTextNavigationLimit) {
+			return nil, NewError(422, "text_navigation_limit", "rendition exceeds 4 MiB, a match spans more than 16000 code points, or the result is too large")
+		}
+		if err != nil {
+			problem := textNavigationProblem(err)
+			if problem.Status == 500 {
+				d.Logger.ErrorContext(ctx, "locating retained text quote",
+					"error_code", problem.Code)
+			}
+			return nil, problem
+		}
+		return &output{CacheControl: "no-store", Body: result}, nil
+	})
+}
+
 func textNavigationProblem(err error) *Error {
 	switch {
 	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 		return textCitationProblem(err)
+	case errors.Is(err, document.ErrInvalidTextQuote):
+		return NewError(422, "invalid_text_quote", "quote, match mode or search range is invalid")
 	case errors.Is(err, document.ErrInvalidTextNavigation):
 		return NewError(422, "invalid_text_navigation", "section bounds or navigation offset are invalid")
 	case errors.Is(err, document.ErrTextNavigationLimit):

@@ -646,8 +646,8 @@ inspecting state before retrying a write whose outcome is uncertain.
 |------|---------|----------------|
 | `0` | Success, including an empty result or a dry run that found nothing | Continue |
 | `1` | General operational failure, such as local I/O, transport, daemon, or an otherwise unclassified conflict | Report or inspect stderr |
-| `2` | Invalid command usage, arguments, flag combinations, values, request validation, or a backup repository that belongs to another vault | Correct the invocation or select this vault's repository |
-| `3` | The daemon returned `not_found` for the requested vault object | Refresh names or identities |
+| `2` | Invalid command usage, arguments, flag combinations, values, request validation, a backup repository that belongs to another vault, or an ambiguous quote | Correct the invocation, select this vault's repository or inspect the quote candidates |
+| `3` | The requested vault object or quote was not found | Check the identity or quote |
 | `4` | Stale optimistic state: a revision, audit enrollment preview, or backup claim preview no longer matches | Re-read, reconsider, and retry deliberately |
 | `5` | Vault maintenance is active, or a vault, backup repository, or physical pack resource is busy or locked | Wait and retry, or release the known owner; do not blindly force-unlock |
 | `6` | A completed verification reported integrity findings, or a content stream failed terminal size/hash/digest proof | Do not trust or publish the affected bytes |
@@ -1749,6 +1749,27 @@ by fingerprint. `window` prints a pinned continuation command and does not
 verify the complete artifact. See
 [Read and continue a text window](usage/document-processing.md#read-and-continue-a-text-window)
 for offsets, limits, JSON fields, and discovery costs.
+
+Not in the latest release yet
+
+```sh
+docbank rendition locate /invoice.pdf --quote "Payment due"
+docbank rendition locate id:12 --quote INV-5 --match normalized --profile archive
+```
+
+`locate` searches a verified rendition up to 4 MiB. It uses the same current
+profile and attachment selection as `window`. For a historical `--version`,
+supply `--attachment` with an attachment still active for that version. The
+command checks the version's own source hash and never switches versions.
+If an attachment has been superseded, use the
+[HTTP operation](architecture/http-api.md#locate-a-retained-quote) or
+[MCP tool](usage/mcp.md#find-a-quote) with its saved identities.
+
+Supply 1–2,000 code points with `--quote`. Matching defaults to `exact`.
+Use `--match normalized` to allow whitespace runs and Markdown punctuation
+escapes. The command prints JSON with the stored text and citation for each
+candidate. It exits `0` for `unique`, `2` for `ambiguous`, or `3` for
+`not_found` after writing the result. Check the status before using a range.
 
 ## docbank tui
 

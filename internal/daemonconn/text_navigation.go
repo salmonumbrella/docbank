@@ -1,16 +1,19 @@
 package daemonconn
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"net/http"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/doordash-oss/oapi-codegen-dd/v3/pkg/runtime"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/apiclient"
+	"go.kenn.io/docbank/internal/processing"
 )
 
 // GetTextOutline checks bounds and pagination of an exact retained-text outline.
@@ -128,6 +131,81 @@ func validateTextSectionPage(
 		utf8.RuneCountInString(page.Text) != end-start || page.TextBytes != len(page.Text) ||
 		page.TextSHA256 != hex.EncodeToString(digest[:]) {
 		return errors.New("text section response does not match its request or quotation")
+	}
+	return nil
+}
+
+// LocateTextQuote checks every candidate against the selected rendition and scope.
+func (c *Connection) LocateTextQuote(ctx context.Context, r document.TextQuoteRequest) (document.TextQuoteResult, error) {
+	if err := document.ValidateTextQuoteRequest(r); err != nil {
+		return document.TextQuoteResult{}, err
+	}
+	var response *http.Response
+	_, err := c.apiWithResponse(&response).LocateTextQuote(runtime.WithStreamingResponse(ctx),
+		&apiclient.LocateTextQuoteRequestOptions{Body: &r})
+	if err != nil {
+		return document.TextQuoteResult{}, err
+	}
+	defer func() { _ = response.Body.Close() }()
+	var transport struct {
+		document.TextQuoteResult
+		Schema string `json:"$schema,omitzero"`
+	}
+	if err := decodeCitationResponse(response, &transport, 1<<20); err != nil {
+		return document.TextQuoteResult{}, err
+	}
+	if err := validateTextQuoteResult(ctx, r, transport.TextQuoteResult); err != nil {
+		return document.TextQuoteResult{}, err
+	}
+	return transport.TextQuoteResult, nil
+}
+
+func validateTextQuoteResult(ctx context.Context, r document.TextQuoteRequest, result document.TextQuoteResult) error {
+	invalid := errors.New("text quote response does not match the requested rendition or range")
+	scope := document.TextSectionRange{End: document.MaxTextNavigationBytes}
+	if r.Within != nil {
+		scope = *r.Within
+	}
+	if result.Match != cmp.Or(r.Match, document.TextQuoteExact) || result.TotalMatches < 0 ||
+		scope.End > document.MaxTextNavigationBytes || result.TotalMatches > scope.End-scope.Start ||
+		result.Status != document.TextQuoteStatus(result.TotalMatches) ||
+		result.Matches == nil || len(result.Matches) != min(result.TotalMatches, document.MaxTextQuoteMatches) ||
+		result.Truncated != (result.TotalMatches > document.MaxTextQuoteMatches) {
+		return invalid
+	}
+	needle := r.Quote
+	if result.Match == document.TextQuoteNormalized {
+		var err error
+		needle, err = processing.NormalizeTextQuote(ctx, needle)
+		if err != nil {
+			return err
+		}
+	}
+	previous := scope.Start - 1
+	for _, m := range result.Matches {
+		c := m.Citation
+		expected := r.Anchor()
+		expected.Start, expected.End = c.Start, c.End
+		if c != expected || document.ValidateTextCitation(c) != nil ||
+			c.Start <= previous || c.End > scope.End || utf8.RuneCountInString(m.Text) != c.End-c.Start ||
+			utf8.RuneCountInString(m.Before) > document.TextQuoteContextChars ||
+			utf8.RuneCountInString(m.After) > document.TextQuoteContextChars ||
+			m.LineStart < 1 || m.LineStart > c.Start+1 ||
+			m.LineEnd != m.LineStart+strings.Count(strings.TrimSuffix(m.Text, "\n"), "\n") {
+			return invalid
+		}
+		text := m.Text
+		if result.Match == document.TextQuoteNormalized {
+			var err error
+			text, err = processing.NormalizeTextQuote(ctx, text)
+			if err != nil {
+				return err
+			}
+		}
+		if text != needle {
+			return invalid
+		}
+		previous = c.Start
 	}
 	return nil
 }

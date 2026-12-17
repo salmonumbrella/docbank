@@ -41,7 +41,11 @@ may be missing.
 Search results include exact node/version identities. Call `get_document` with
 that pair, select an active rendition, and use `read_rendition_text` to verify text.
 For outlines or focused sections use `get_text_outline` and `read_text_section`.
-Use `resolve_text_citation` to resolve a retained text reference. Consult each
+To find a passage, send `locate_text_quote` the seven rendition identities
+and the words as `quote`. Use the version's `blob_hash` as `content_sha256`
+and the window's `checksum` as `rendition_sha256`. Compare contexts for
+`ambiguous` results or narrow `within` to a section's start and end.
+Use `resolve_text_citation` to reopen the selected citation. Consult each
 tool's schema for its exact selectors; a search excerpt alone is not full evidence.
 
 ## MCP differences
@@ -50,6 +54,7 @@ tool's schema for its exact selectors; a search excerpt alone is not full eviden
 | --- | --- | --- |
 | `docbank search` | `search_documents` | Uses the processing search API with an optional profile and explicit scope. |
 | `docbank document stat` | `get_document` | Requires the hit's node and version identities. |
+| `docbank rendition locate` | `locate_text_quote` | Requires exact identities and can restrict the search to a range. |
 | `docbank rendition window` | `read_rendition_text` | Requires vault/node/version/attachment identities; follows Unicode offsets. |
 
 CLI `--agent` and `--json` are output flags, not MCP arguments. MCP does not

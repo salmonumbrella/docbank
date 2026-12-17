@@ -309,6 +309,13 @@ to the first item that did not fit. It does not shorten quotes to fit a page.
 See the [MCP report guide](../usage/mcp.md#frozen-search-reports) for continuation
 and client limits.
 
+Quote location shares the navigation slots and capture gate. A short
+normalized quote can span a long whitespace run, so the input bound alone
+cannot bound the output. The service checks each stored span against the
+citation limit and budgets both JSON copies plus envelope space before any
+transport returns a result. A limit error preserves the distinction between
+an unrepresentable result and a verified miss.
+
 ### Photo browsing and preview reads
 
 `POST /api/v1/photos/assets/query` accepts a strict QueryV1 `query`, coverage selection, a page size, optional `jump_month`, `cursor`, `snapshot_id`, `stacks`, `projection`, and `hidden` flag. Ordinary pages allow up to 250 rows. `projection: "map"` allows up to 1,000 rows per page. Hidden queries require a current unlock and bind that visibility in the cursor. The shared query resolver and compiler evaluate ordinary predicates against each current live member and photo metadata predicates against the selected display file. Store projects those matches to included assets with a live display member. The first live page counts the entire population in the same lexical-generation read snapshot; signed cursors retain that total for later live pages. Sorting starts from indexed capture, import, name, modification, size or media-type keys, then checks only each candidate asset's members. Capture sort keys and local capture dates are projected once from validated source metadata. Optional content duplicate collapse runs after photo scoping and before asset projection. See [photo asset browsing](../usage/photos.md#browse-photo-assets-over-http) for `jump_month` requirements and continuation.

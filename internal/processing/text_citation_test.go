@@ -270,6 +270,11 @@ func TestResolveTextCitationLifecycle(t *testing.T) {
 			got, err := f.Service.ResolveTextCitation(t.Context(), f.Citation)
 			require.NoError(t, err)
 			require.Equal(t, old, got)
+			request := quoteRequest(f.Citation, old.Text)
+			result, err := f.Service.LocateTextQuote(t.Context(), request)
+			require.NoError(t, err)
+			require.Len(t, result.Matches, 1)
+			require.Equal(t, f.Citation, result.Matches[0].Citation)
 			switch removal {
 			case "trash":
 				_, _, err = f.Catalog.Trash(t.Context(), f.Citation.NodeID, store.UnconditionalRev)
@@ -284,6 +289,8 @@ func TestResolveTextCitationLifecycle(t *testing.T) {
 			_, err = f.Service.ResolveTextCitation(t.Context(), f.Citation)
 			require.ErrorIs(t, err, document.ErrCitationUnavailable)
 			_, err = f.Service.GetTextOutline(t.Context(), document.TextOutlineRequest{Citation: f.Citation})
+			require.ErrorIs(t, err, document.ErrCitationUnavailable)
+			_, err = f.Service.LocateTextQuote(t.Context(), request)
 			require.ErrorIs(t, err, document.ErrCitationUnavailable)
 			if removal == "trash" {
 				_, _, err = f.Catalog.Restore(t.Context(), f.Citation.NodeID, store.UnconditionalRev)

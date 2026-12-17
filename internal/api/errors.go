@@ -61,10 +61,24 @@ func NewError(status int, code, detail string) *Error {
 }
 
 // transformHumaError gives framework errors the same envelope as handler errors.
-func transformHumaError(_ huma.Context, _ string, value any) (any, error) {
+func transformHumaError(ctx huma.Context, _ string, value any) (any, error) {
 	model, ok := value.(*huma.ErrorModel)
 	if !ok {
 		return value, nil
+	}
+	// Framework validation details can contain the submitted quotation.
+	if ctx != nil && ctx.Operation() != nil && ctx.Operation().OperationID == "locateTextQuote" && model.Status == 422 {
+		for _, detail := range model.Errors {
+			if detail == nil {
+				continue
+			}
+			switch detail.Location {
+			case "body.vault_uid", "body.node_id", "body.content_version_id", "body.content_sha256",
+				"body.rendition_attachment_id", "body.build_id", "body.rendition_sha256":
+				return NewError(422, "invalid_text_citation", "text citation is invalid"), nil
+			}
+		}
+		return NewError(422, "invalid_text_quote", "text quote is invalid"), nil
 	}
 	code := "validation"
 	if model.Status >= http.StatusInternalServerError {

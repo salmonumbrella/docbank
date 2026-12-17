@@ -65,6 +65,8 @@ func executeReadTool(
 		output, err = readDocumentContent(ctx, lease, raw)
 	case textOutlineTool.name:
 		output, err = getTextOutline(ctx, lease, raw)
+	case textQuoteTool.name:
+		output, err = locateTextQuote(ctx, lease, raw)
 	case textSectionTool.name:
 		output, err = readTextSection(ctx, lease, raw)
 	case textCitationTool.name:

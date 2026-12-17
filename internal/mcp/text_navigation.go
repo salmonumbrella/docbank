@@ -37,6 +37,19 @@ type textSectionOutput struct {
 	document.TextSectionPage
 }
 
+var textQuoteTool = toolDefinition{
+	name: "locate_text_quote", title: "Locate a retained text quote",
+	description: "Find all overlapping occurrences in one verified Markdown body (4 MiB). " +
+		"Supply the seven citation identities and quote. Match exactly by default or use normalized for " +
+		"whitespace and Markdown punctuation escapes. Narrow with within. Choose among ambiguous matches before citing.",
+	schemas: textQuoteSchemas, idempotent: true,
+}
+
+type textQuoteOutput struct {
+	privateCache
+	document.TextQuoteResult
+}
+
 func getTextOutline(
 	ctx context.Context, lease *daemonLease, raw []byte,
 ) (textOutlineOutput, error) {
@@ -77,4 +90,25 @@ func readTextSection(
 		return textSectionOutput{}, err
 	}
 	return textSectionOutput{privateCache: newPrivateCache(), TextSectionPage: result}, nil
+}
+
+func locateTextQuote(
+	ctx context.Context, lease *daemonLease, raw []byte,
+) (textQuoteOutput, error) {
+	var request document.TextQuoteRequest
+	if err := decodeReadArguments(raw, &request); err != nil {
+		return textQuoteOutput{}, err
+	}
+	if err := document.ValidateTextQuoteRequest(request); err != nil {
+		return textQuoteOutput{}, invalidToolArgumentsError()
+	}
+	result, err := daemonRead(ctx, lease, func(ctx context.Context, c *daemonconn.Connection) (
+		document.TextQuoteResult, error,
+	) {
+		return c.LocateTextQuote(ctx, request)
+	})
+	if err != nil {
+		return textQuoteOutput{}, err
+	}
+	return textQuoteOutput{privateCache: newPrivateCache(), TextQuoteResult: result}, nil
 }

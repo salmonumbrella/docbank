@@ -164,3 +164,72 @@ func TestTextNavigationClientTransport(t *testing.T) {
 		})
 	}
 }
+
+func TestTextQuoteClient(t *testing.T) {
+	t.Parallel()
+	quote := clientCitation(t)
+	c := quote.Citation
+	r := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
+		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
+		RenditionSHA256: c.RenditionSHA256, Quote: quote.Text, Within: &document.TextSectionRange{Start: 1, End: 4}}
+	valid := document.TextQuoteResult{Status: "unique", Match: "exact", TotalMatches: 1,
+		Matches: []document.TextQuoteMatch{{Citation: c, Text: quote.Text, LineStart: 1, LineEnd: 1}}}
+	for name, change := range map[string]func(*document.TextQuoteResult){
+		"valid":         nil,
+		"wrong version": func(p *document.TextQuoteResult) { p.Matches[0].Citation.ContentVersionID = c.VaultUID },
+		"wrong quote":   func(p *document.TextQuoteResult) { p.Matches[0].Text = "abc" },
+		"wrong span":    func(p *document.TextQuoteResult) { p.Matches[0].Citation.End-- },
+		"outside":       func(p *document.TextQuoteResult) { p.Matches[0].Citation.Start++; p.Matches[0].Citation.End++ },
+		"context":       func(p *document.TextQuoteResult) { p.Matches[0].After = strings.Repeat("🙂", 81) },
+		"line":          func(p *document.TextQuoteResult) { p.Matches[0].LineEnd++ },
+		"wrong mode":    func(p *document.TextQuoteResult) { p.Match = "normalized" },
+		"status":        func(p *document.TextQuoteResult) { p.Status = "not_found" },
+		"truncated":     func(p *document.TextQuoteResult) { p.Truncated = true },
+		"count":         func(p *document.TextQuoteResult) { p.TotalMatches++; p.Status = "ambiguous" },
+		"duplicate": func(p *document.TextQuoteResult) {
+			p.TotalMatches++
+			p.Status = "ambiguous"
+			p.Matches = append(p.Matches, p.Matches[0])
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := valid
+			result.Matches = slices.Clone(valid.Matches)
+			if change != nil {
+				change(&result)
+			}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, "/api/v1/text-citations/locate", req.URL.Path)
+				var sent document.TextQuoteRequest
+				assert.NoError(t, json.UnmarshalRead(req.Body, &sent))
+				assert.Equal(t, r, sent)
+				w.Header().Set("Content-Type", "application/json")
+				assert.NoError(t, json.MarshalWrite(w, result))
+			}))
+			defer server.Close()
+			client := New(server.URL, "synthetic-key")
+			defer func() { require.NoError(t, client.Close()) }()
+			got, err := client.LocateTextQuote(t.Context(), r)
+			if change == nil {
+				require.NoError(t, err)
+				require.Equal(t, valid, got)
+			} else {
+				require.Error(t, err)
+			}
+		})
+	}
+}
+
+func TestTextQuoteClientNormalized(t *testing.T) {
+	t.Parallel()
+	c := clientCitation(t).Citation
+	r := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
+		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
+		RenditionSHA256: c.RenditionSHA256, Quote: "a-b c", Match: "normalized"}
+	c.Start, c.End = 0, 7
+	result := document.TextQuoteResult{Status: "unique", Match: r.Match, TotalMatches: 1,
+		Matches: []document.TextQuoteMatch{{Citation: c, Text: "a\\-b\n c", LineStart: 1, LineEnd: 2}}}
+	require.NoError(t, validateTextQuoteResult(t.Context(), r, result))
+	result.Matches[0].Text = "a\\-b\n d"
+	require.Error(t, validateTextQuoteResult(t.Context(), r, result))
+}

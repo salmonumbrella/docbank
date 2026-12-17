@@ -16751,6 +16751,53 @@ func (c *Client) ListTagNodes(ctx context.Context, options *ListTagNodesRequestO
 	return responseParser(ctx, resp)
 }
 
+// LocateTextQuote Locate a quote in an exact retained rendition
+func (c *Client) LocateTextQuote(ctx context.Context, options *LocateTextQuoteRequestOptions, reqEditors ...runtime.RequestEditorFn) (*LocateTextQuoteResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/text-citations/locate",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*LocateTextQuoteResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(LocateTextQuoteResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "LocateTextQuoteResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[LocateTextQuoteErrorResponse](resp, "LocateTextQuoteErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/text-citations/locate")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // GetTextOutline Read the outline of an exact retained rendition
 func (c *Client) GetTextOutline(ctx context.Context, options *GetTextOutlineRequestOptions, reqEditors ...runtime.RequestEditorFn) (*GetTextOutlineResponse, error) {
 	var err error
@@ -28593,6 +28640,34 @@ func (o *ListTagNodesRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
+// LocateTextQuoteRequestOptions is the options needed to make a request to LocateTextQuote.
+type LocateTextQuoteRequestOptions struct {
+	Body *LocateTextQuoteBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *LocateTextQuoteRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *LocateTextQuoteRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *LocateTextQuoteRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *LocateTextQuoteRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // GetTextOutlineRequestOptions is the options needed to make a request to GetTextOutline.
 type GetTextOutlineRequestOptions struct {
 	Body *GetTextOutlineBody
@@ -30798,6 +30873,8 @@ type CreateTagBody = CreateTagRequest
 
 type RenameTagBody = RenameTagRequest
 
+type LocateTextQuoteBody = TextQuoteRequest
+
 type GetTextOutlineBody = TextOutlineRequest
 
 type ResolveTextCitationBody = TextCitation
@@ -32874,6 +32951,26 @@ type ListTagNodesResponse = api.TaggedNodePage
 
 type ListTagNodesErrorResponse = Error
 
+type LocateTextQuoteResponse = document.TextQuoteResult
+
+type LocateTextQuoteErrorResponse api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON404 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON408 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON413 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON422 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON500 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON503 api.Error
+
+type LocateTextQuoteErrorResponseApplicationProblemPlusJSON504 api.Error
+
 type GetTextOutlineResponse = document.TextOutlinePage
 
 type GetTextOutlineErrorResponse api.Error
@@ -34810,6 +34907,12 @@ type TextOutlineEntry = document.TextOutlineEntry
 type TextOutlinePage = document.TextOutlinePage
 
 type TextOutlineRequest = document.TextOutlineRequest
+
+type TextQuoteMatch = document.TextQuoteMatch
+
+type TextQuoteRequest = document.TextQuoteRequest
+
+type TextQuoteResult = document.TextQuoteResult
 
 type TextSectionPage = document.TextSectionPage
 

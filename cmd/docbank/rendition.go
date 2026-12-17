@@ -15,7 +15,7 @@ var renditionCmd = &cobra.Command{
 	Long: `A rendition is Markdown text derived from one document version by a processing
 profile (see docbank processing). window reads a bounded slice and prints the
 next-page command; get prints a whole verified rendition by attachment ID
-(from window --json).
+(from window --json). locate finds citation ranges for a quote.
 PDF text is indexed locally by the built-in docbank-pdf-text profile.
 Office text and OCR need a configured processing profile.
 List available profiles with "docbank processing profiles".`,
@@ -66,7 +66,7 @@ func runRenditionGet(cmd *cobra.Command, c *daemonconn.Connection, attachmentID 
 }
 
 func init() {
-	renditionCmd.AddCommand(newRenditionWindowCommand())
+	renditionCmd.AddCommand(newRenditionWindowCommand(), newRenditionLocateCommand())
 	renditionGetCmd.Flags().Int64Var(&renditionMaxBytes, "max-bytes", 64<<20,
 		"maximum complete rendition bytes to accept (1-67108864)")
 	renditionCmd.AddCommand(renditionGetCmd)

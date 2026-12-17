@@ -4,7 +4,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/yuin/goldmark/v2/util"
+	"go.kenn.io/docbank/document"
 )
 
 func digit(r rune) bool     { return r >= '0' && r <= '9' }
@@ -37,7 +37,7 @@ func unescapePunctuation(text string) string {
 	var unescaped strings.Builder
 	unescaped.Grow(len(text))
 	for i := 0; i < len(text); i++ {
-		if text[i] == '\\' && i+1 < len(text) && util.IsPunct(text[i+1]) {
+		if document.MarkdownPunctuationEscape(text[i:]) {
 			i++
 		}
 		unescaped.WriteByte(text[i])

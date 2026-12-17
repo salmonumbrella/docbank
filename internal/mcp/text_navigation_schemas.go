@@ -50,3 +50,25 @@ func textSectionSchemas() (schema, schema) {
 		}), cacheRequired("citation", "section", schemaOffsetField, "actual_start", "actual_end",
 			"next_offset", "complete", "text", "text_sha256", "text_bytes")...)
 }
+
+func textQuoteSchemas() (schema, schema) {
+	props, required := textIdentityProperties()
+	quote := stringSchema(document.MaxTextQuoteChars)
+	quote["minLength"] = 1
+	props["quote"] = quote
+	props["match"] = enumSchema(document.TextQuoteExact, document.TextQuoteNormalized)
+	props["within"] = textSectionRangeSchema()
+	stored := stringSchema(document.MaxTextCitationChars)
+	stored["minLength"] = 1
+	candidate := objectSchema(schema{
+		"citation": textCitationObjectSchema(), "text": stored,
+		"before": stringSchema(document.TextQuoteContextChars), "after": stringSchema(document.TextQuoteContextChars),
+		"line_start": integerSchema(1, document.MaxTextNavigationBytes), "line_end": integerSchema(1, document.MaxTextNavigationBytes),
+	}, "citation", "text", "before", "after", "line_start", "line_end")
+	return rootObjectSchema(props, append(required, "quote")...), rootObjectSchema(withPrivateCache(schema{
+		"status":        enumSchema(document.TextQuoteUnique, document.TextQuoteAmbiguous, document.TextQuoteNotFound),
+		"match":         enumSchema(document.TextQuoteExact, document.TextQuoteNormalized),
+		"total_matches": integerSchema(0, document.MaxTextNavigationBytes),
+		"truncated":     booleanSchema(), "matches": arraySchema(candidate, document.MaxTextQuoteMatches),
+	}), cacheRequired("status", "match", "total_matches", "truncated", "matches")...)
+}

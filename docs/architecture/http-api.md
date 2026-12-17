@@ -737,6 +737,55 @@ For retention and concurrency rules, see
 The returned quote is verified retained text, not an offline proof or a claim
 about the original document's bytes.
 
+#### Locate a retained quote
+
+`POST /api/v1/text-citations/locate` (`locateTextQuote`) finds the words for a
+[saved citation](#retained-text-citations) when you do not know the offsets.
+Send the seven identity fields from that table, omitting `version`, `start`
+and `end`. Add these fields to the same object.
+
+| Field | Meaning |
+| --- | --- |
+| `quote` | Required, 1–2,000 Unicode code points including at least one non-whitespace character |
+| `match` | Optional, `exact` by default or `normalized` |
+| `within` | Optional object with `start` inclusive and `end` exclusive, in code points from the beginning of the stored artifact |
+
+Only the Markdown body is searchable. A rendition without an envelope is all
+body. The daemon intersects `within` with the body before matching. Citation
+offsets still count the envelope, so you can pass a returned `citation`
+unchanged to `resolveTextCitation`.
+
+Exact matching preserves every character. Normalized matching collapses each
+run of Unicode whitespace to one space and removes Markdown backslash escapes
+of ASCII punctuation on both sides. It preserves case, Unicode composition
+and punctuation. An exact miss never triggers a normalized search.
+
+A successful response gives the effective `match`, `status` (`not_found`,
+`unique` or `ambiguous`), and `total_matches` including overlaps. The `matches`
+array contains the first 20 occurrences in document order or fewer if there
+are fewer hits. It is empty on a miss. `truncated` is true only when the count
+exceeds 20. Each entry contains the following fields.
+
+| Fields | Meaning |
+| --- | --- |
+| `citation`, `text` | Exact stored range and its original text, including escapes and whitespace |
+| `before`, `after` | Up to 80 code points on each side, clipped to the body |
+| `line_start`, `line_end` | First and last lines containing the match, counting from 1 in the body |
+
+The API key, browser-session restriction, 60-second deadline, `no-store`
+response and verification errors follow citation resolution. The request
+limit is 16 KiB **including JSON encoding**. Send UTF-8 directly because
+Unicode escapes can put even a valid quote over the limit (413). Unknown
+members and explicit nulls are rejected. Malformed identities return 422
+`invalid_text_citation`. An invalid quote, mode or range, including an end
+past the artifact, returns 422 `invalid_text_quote`.
+
+The daemon verifies the complete artifact under the shared 4 MiB navigation
+limit. A malformed envelope fails verification. If a normalized span exceeds
+16,000 stored code points or the full candidate list exceeds the MCP response
+budget, the daemon returns 422 `text_navigation_limit` without partial results.
+Try a narrower range or exact matching.
+
 #### Retained text sections
 
 `POST /api/v1/text-citations/outline` (`getTextOutline`) and
