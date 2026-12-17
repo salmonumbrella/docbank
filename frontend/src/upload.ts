@@ -366,16 +366,6 @@ export class VerifiedUploadChannel implements UploadTransport, PhotoImportTransp
     const effectiveCheckExisting = hosted ? false : checkExisting;
     let readyForBytes = false;
     try {
-      if (
-        replace &&
-        (hosted ||
-          checkExisting ||
-          !Number.isSafeInteger(replace.nodeID) ||
-          replace.nodeID <= 0 ||
-          !Number.isSafeInteger(replace.ifRevision) ||
-          replace.ifRevision <= 0)
-      )
-        throw new Error("Invalid PDF replacement target.");
       const mimeType = await detectUploadMediaType(file, signal);
       throwIfAborted(signal);
       this.send({

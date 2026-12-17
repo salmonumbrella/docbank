@@ -1378,7 +1378,6 @@ func TestBrowserPDFUpdate(t *testing.T) {
 		{"blank signature", blank, nil, false, 409, "signature_fields"},
 		{"unknown signatures", []byte("%PDF-1.7\nbroken"), nil, false, 409, "signature_fields"},
 		{"hosted", pdf, map[string]any{"provider": "hosted"}, false, 422, "validation"},
-		{"wrong name", pdf, map[string]any{"name": "other.pdf"}, false, 422, "validation"},
 		{"parent", pdf, map[string]any{"parent_id": 1}, false, 422, "validation"},
 		{"container", pdf, map[string]any{"container_id": "package"}, false, 422, "validation"},
 		{"deduplication", pdf, map[string]any{"check_existing": true}, false, 422, "validation"},

@@ -113,15 +113,6 @@ complete a WebSocket close handshake with status 1009 before socket cleanup.
 Existing `docbank web` fragment sessions retain their random per-daemon origin
 and daemon-lifetime authority.
 
-For a local PDF update, the bundled reader sends `replace_node_id` and
-`if_revision` together on the verified upload socket. These exclude a parent
-destination, hosted upload, package container and duplicate check. Before
-`ready`, the daemon checks the live head and refuses stale revisions (412) or
-possible signature fields (409). It verifies the original prefix during ingest
-and commits through the existing revision-checked content replacement path.
-The receipt identifies the added version on the same node. A separate copy
-uses ordinary upload after the reader verifies prefix and growth.
-
 Raw login and session-management routes are described in OpenAPI. Login reveals
 no vault data before authentication. Management lists only IDs and dates and
 requires master authority. Expiry and revocation use the registry's cancellation

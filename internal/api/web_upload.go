@@ -661,7 +661,7 @@ func webPDFUpdateSource(ctx context.Context, d Deps, request webUploadRequest) (
 		return nil, store.ErrStaleRevision
 	}
 	mediaType, _, err := mime.ParseMediaType(node.MimeType)
-	if node.Name != request.name || err != nil || mediaType != "application/pdf" || node.Size < 1 {
+	if err != nil || mediaType != "application/pdf" || node.Size < 1 {
 		return nil, NewError(http.StatusUnprocessableEntity, "validation", "expected a live PDF file")
 	}
 	if request.expectedSize > document.MaxPageSourceBytes {
