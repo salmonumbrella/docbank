@@ -2,7 +2,7 @@ package query
 
 import (
 	"crypto/sha256"
-	"fmt"
+	"encoding/hex"
 	"testing"
 	"unicode/utf8"
 
@@ -32,5 +32,5 @@ func TestUnspacedRuneMembership(t *testing.T) {
 		}
 		_, _ = h.Write([]byte{b})
 	}
-	require.Equal(t, "6b96b5c25ec9eb133329a963a58b40029e66a4f3c6e18223f4cc4ce3ad42e47a", fmt.Sprintf("%x", h.Sum(nil)))
+	require.Equal(t, "6b96b5c25ec9eb133329a963a58b40029e66a4f3c6e18223f4cc4ce3ad42e47a", hex.EncodeToString(h.Sum(nil)))
 }

@@ -129,7 +129,8 @@ func (s *Store) searchExplainedLexicalCandidates(ctx context.Context, query stri
 		}
 		return hits, page.Total > int64(limit), nil
 	}
-	fq, terms, _, _ := prepareSearch(query)
+	prepared := prepareSearch(query)
+	fq, terms := prepared.full, prepared.content
 	if fq == "" {
 		return nil, false, nil
 	}
@@ -3110,9 +3111,7 @@ func ftsQuery(input string) string {
 
 // SearchRequiredTerms returns the terms required by ordinary lexical search.
 func SearchRequiredTerms(query string) []string {
-	var terms []string
-	_, _, terms, _ = prepareSearch(query)
-	return terms
+	return prepareSearch(query).terms
 }
 
 func analyzeSearch(query string) (lexical.Natural, string, error) {
@@ -3151,11 +3150,18 @@ func analyzeSearch(query string) (lexical.Natural, string, error) {
 	return natural, quotes, nil
 }
 
-func prepareSearch(query string) (string, contentTerms, []string, bool) {
+type preparedSearch struct {
+	full    string
+	content contentTerms
+	terms   []string
+	phrase  bool
+}
+
+func prepareSearch(query string) preparedSearch {
 	natural, quotes, err := analyzeSearch(query)
 	if err != nil {
 		fq := ftsQuery(query)
-		return fq, contentTerms{match: fq}, strings.Fields(query), false
+		return preparedSearch{full: fq, content: contentTerms{match: fq}, terms: strings.Fields(query)}
 	}
 	analyzer := lexical.Literal()
 	wordless := func(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsSpace(r) }
@@ -3185,7 +3191,7 @@ func prepareSearch(query string) (string, contentTerms, []string, bool) {
 	if len(words) > 0 {
 		content.match = strings.Join(ordinary, " AND ")
 	}
-	return full, content, terms, len(natural.Phrases) > 0
+	return preparedSearch{full: full, content: content, terms: terms, phrase: len(natural.Phrases) > 0}
 }
 
 // nameSearchCandidates leaves filtering and name-based ties to the outer
@@ -3236,7 +3242,8 @@ func (s *Store) SearchPageWithOptions(
 	if err != nil {
 		return nil, false, err
 	}
-	fq, content, _, _ := prepareSearch(query)
+	prepared := prepareSearch(query)
+	fq, content := prepared.full, prepared.content
 	if SearchNeedsQuery(query, opts) {
 		return nil, false, ErrSearchQueryRequired
 	}

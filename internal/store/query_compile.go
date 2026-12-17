@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.kenn.io/docbank/internal/query"
 )
@@ -769,7 +770,13 @@ func (c queryCompiler) compileSimpleLexicalPredicate(text string) compiledQueryF
 	if c.photoDisplayMetadata {
 		return c.compileLexicalPredicate(ftsQuery(text), true)
 	}
-	pairs, ordinary := splitUnspaced(words, words)
+	candidates := make([]string, len(words))
+	for i, word := range words {
+		candidates[i] = strings.TrimFunc(word, func(r rune) bool {
+			return !unicode.Is(unicode.Quotation_Mark, r) && (unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsSpace(r))
+		})
+	}
+	pairs, ordinary := splitUnspaced(candidates, words)
 	if c.postgres {
 		full := postgresSimpleQuery(words)
 		if len(pairs) == 0 {

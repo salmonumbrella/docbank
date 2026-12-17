@@ -239,7 +239,14 @@ func TestCompiledQuerySQLiteRequiresPopulationRelations(t *testing.T) {
 func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	const sentence = "去年在北京拍的照片"
-	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 30) + "abcde" + sentence + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス。明日。日光 湖水山水"
+	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 70) + "a" + sentence + "a" + strings.Repeat("日", 70) + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス。明日。日光 湖水山水"
+
+	// The SQLite excerpt window cuts through UTF-8 at both boundaries.
+	match := strings.Index(text, "北京")
+	window := text[match-120 : match+len("北京")+120]
+	require.False(t, utf8.ValidString(window))
+	require.False(t, utf8.RuneStart(window[0]))
+	require.False(t, utf8.ValidString(window[len(window)-3:]))
 
 	for _, source := range []string{"legacy", "rendition"} {
 		t.Run(source, func(t *testing.T) {
@@ -292,24 +299,11 @@ func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 			for _, term := range []string{sentence, "北京", "北京 photo", "photo 北京", "カー", "서울", "ไทย", "人人人", "らが", "北京 서울", "photo"} {
 				check(term, node.ID)
 			}
-			for _, term := range []string{"北", "北京2024", "北京 separate", "京都 photo", "明日光", "山水山", "人人人人", "カ\u3099ラ", "グラ", "北京，서울", "北京 absent"} {
+			for _, term := range []string{"北", "北京2024", "北京 separate", "京都 photo", "明日光", "山水山", "人人人人", "カ\u3099ラ", "グラ", "北京，서울", "北京 absent", `"北京"`} {
 				check(term)
 			}
-			// Ordinary analysis trims edge punctuation; QueryV1 simple fields keep
-			// attached punctuation on the ordinary token path.
 			for _, term := range []string{"北京,", "(北京)"} {
-				hits, _, err := s.SearchPage(ctx, term, 10)
-				require.NoError(t, err)
-				require.Len(t, hits, 1, term)
-				value, err := query.Parse([]byte(`{"syntax":"simple"}`))
-				require.NoError(t, err)
-				value.Text = term
-				compiled, err := compileQuery(ctx, value, queryResolver{q: s.db, postgres: s.postgresSchema != ""})
-				require.NoError(t, err)
-				require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
-					assert.Empty(t, compiledFixtureIDs(t, q, compiled, generation.ID), term)
-					return nil
-				}))
+				check(term, node.ID)
 			}
 			for _, term := range []string{"北京", "北京 photo"} {
 				hits, _, err := s.SearchExplainedLexicalCandidates(ctx, term, 10, SearchOptions{}, false)
