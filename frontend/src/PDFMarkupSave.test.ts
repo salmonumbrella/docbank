@@ -42,7 +42,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function open(upload: () => Promise<UploadReceipt>, bytes = grown()) {
+function open(
+  upload: () => Promise<UploadReceipt>,
+  bytes = grown(),
+  settled: () => Promise<void> = async () => {},
+) {
   const uploadFile = vi.fn(upload);
   const onsaved = vi.fn();
   const onexit = vi.fn();
@@ -61,6 +65,7 @@ function open(upload: () => Promise<UploadReceipt>, bytes = grown()) {
     onchange: (callback: () => void) => {
       reader.change = callback;
     },
+    settled: vi.fn(settled),
     saveIncremental: vi.fn(async () => reader.saved.slice().buffer),
   });
   reader.props!.onsource("blob:original");
@@ -198,4 +203,34 @@ it("asks before discarding unsaved edits", async () => {
   await click("Done");
   await click("Discard edits");
   expect(onexit).toHaveBeenCalledWith(false);
+});
+
+it("asks before discarding a stroke or field edit that lands while the editor closes", async () => {
+  let landed: () => void = () => {};
+  const { onexit } = open(
+    async () => receipt("x"),
+    grown(),
+    // The viewer reports the edit only once the close has already begun.
+    () => new Promise<void>((resolve) => (landed = resolve)),
+  );
+  await click("Done");
+  expect(onexit).not.toHaveBeenCalled();
+  expect(screen.queryByText("Discard edits?")).toBeNull();
+  reader.change();
+  landed();
+  expect(await screen.findByText("Discard edits?")).toBeTruthy();
+  expect(onexit).not.toHaveBeenCalled();
+});
+
+it("leaves once the editor has settled when nothing was edited", async () => {
+  let settle: () => void = () => {};
+  const { onexit } = open(
+    async () => receipt("x"),
+    grown(),
+    () => new Promise<void>((resolve) => (settle = resolve)),
+  );
+  await click("Done");
+  expect(onexit).not.toHaveBeenCalled();
+  settle();
+  await waitFor(() => expect(onexit).toHaveBeenCalledWith(false));
 });

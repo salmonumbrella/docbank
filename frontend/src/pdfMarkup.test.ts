@@ -37,7 +37,12 @@ it("names copies and rejects unusable names", () => {
   expect(markupNameError("Form (filled).pdf")).toBe("");
   expect(markupNameError("  ")).not.toBe("");
   expect(markupNameError("a/b.pdf")).not.toBe("");
-  expect(markupNameError("..")).not.toBe("");
+  expect(markupNameError("a/b.pdf")).toBe("A file name cannot contain slashes.");
+  expect(markupNameError("a\\b.pdf")).toBe("A file name cannot contain slashes.");
+  // Neither contains a slash, so the message must not claim one.
+  expect(markupNameError(".")).toBe("A file name cannot be . or ..");
+  expect(markupNameError(" .. ")).toBe("A file name cannot be . or ..");
+  expect(markupNameError("a\0b.pdf")).toBe("A file name cannot contain a null character.");
   expect(markupNameError("é".repeat(200))).not.toBe("");
 });
 

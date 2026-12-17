@@ -72,6 +72,12 @@ interface Layer {
   remove: () => void;
 }
 const svgNS = "http://www.w3.org/2000/svg";
+type EngineTask = { wait(done: () => void, failed: () => void): void };
+type FormEngine = {
+  setFormFieldState: (...args: never[]) => EngineTask;
+  getPageAnnoWidgets: (...args: never[]) => EngineTask;
+};
+
 export class PDFReviewBridge {
   private registry?: PluginRegistry;
   private images = new Map<object, ImageEvent>();
@@ -248,6 +254,46 @@ export class PDFReviewBridge {
       if (this.editChanged === callback) this.editChanged = undefined;
     };
   }
+  // Every edit the person has made must reach the document before it is saved
+  // or discarded: ink waits for the viewer to create the stroke, and a form
+  // change is a chain of engine calls that ends only once the value is read back.
+  async settled(): Promise<void> {
+    const ink = this.lastPointerUp + PDFReviewBridge.inkSettleMs - performance.now();
+    if (ink > 0) await new Promise((resolve) => setTimeout(resolve, ink));
+    // The chain's next call starts in a microtask, so look again after a turn.
+    while (this.formWork.size) {
+      await Promise.all(this.formWork);
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  }
+  // Editing only: the form plugin offers no way to see an update in flight, so
+  // follow the two engine calls every field change makes and restore them on dispose.
+  private trackFormWork(engine: FormEngine) {
+    const follow = (name: keyof FormEngine, edit: boolean) => {
+      const original = engine[name],
+        own = Object.hasOwn(engine, name);
+      engine[name] = ((...args: unknown[]) => {
+        const task = (original as (...args: unknown[]) => EngineTask).apply(engine, args);
+        if (edit && !this.disposed) this.editChanged?.();
+        const work = new Promise<void>((resolve) =>
+          task.wait(
+            () => resolve(),
+            () => resolve(),
+          ),
+        );
+        this.formWork.add(work);
+        void work.then(() => this.formWork.delete(work));
+        return task;
+      }) as never;
+      this.subscriptions.push(() => {
+        if (own) engine[name] = original;
+        else delete engine[name];
+      });
+    };
+    follow("setFormFieldState", true);
+    follow("getPageAnnoWidgets", false);
+  }
+  private formWork = new Set<Promise<void>>();
   async saveIncremental(): Promise<ArrayBuffer> {
     const registry = this.registry,
       doc = this.document();
@@ -255,10 +301,11 @@ export class PDFReviewBridge {
       doc && registry?.getPlugin<AnnotationPlugin>("annotation")?.provides().forDocument(doc.id);
     if (!registry || !doc || !annotations || this.disposed || this.review)
       throw new Error("PDF editing is unavailable.");
-    const settle = this.lastPointerUp + PDFReviewBridge.inkSettleMs - performance.now();
-    if (settle > 0) await new Promise((resolve) => setTimeout(resolve, settle));
+    await this.settled();
+    const committed = await annotations.commit().toPromise();
+    await this.settled();
     if (
-      !(await annotations.commit().toPromise()) ||
+      !committed ||
       this.disposed ||
       this.review ||
       this.document()?.id !== doc.id ||
@@ -287,6 +334,8 @@ export class PDFReviewBridge {
             this.editChanged?.();
         }),
       );
+    // Only the editor registers an observer; reading and redaction have no forms.
+    if (this.editChanged) this.trackFormWork(registry.getEngine() as unknown as FormEngine);
     if (form)
       this.subscriptions.push(
         form.onFieldValueChange(({ documentId }) => {

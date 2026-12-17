@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { Button, Modal, Spinner, TextInput } from "@kenn-io/kit-ui";
   import OriginalPreview from "./OriginalPreview.svelte";
   import { APIError } from "./api-transport.js";
@@ -72,8 +72,13 @@
 
   // The window's close button and Escape leave the whole reader.
   let leaving = false;
-  export function requestClose(workspace = true): void {
+  let gone = false;
+  onDestroy(() => (gone = true));
+  export async function requestClose(workspace = true): Promise<void> {
     leaving = workspace;
+    // A stroke or field change just made may not have reached the document yet.
+    if (!saving) await bridge?.settled();
+    if (gone) return;
     if (saving) dialog = "stop";
     else if (dirty) dialog = "discard";
     else onexit(workspace);

@@ -27,8 +27,9 @@ export function markupCopyName(name: string): string {
 export function markupNameError(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "Enter a file name.";
-  if (/[/\\\0]/.test(trimmed) || trimmed === "." || trimmed === "..")
-    return "A file name cannot contain slashes.";
+  if (trimmed === "." || trimmed === "..") return "A file name cannot be . or ..";
+  if (/[/\\]/.test(trimmed)) return "A file name cannot contain slashes.";
+  if (trimmed.includes("\0")) return "A file name cannot contain a null character.";
   if (new TextEncoder().encode(trimmed.normalize("NFC")).length > maxNameBytes)
     return "That file name is too long.";
   return "";
