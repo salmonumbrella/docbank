@@ -852,7 +852,8 @@ It is read-only on stdio and HTTP, with private cache scope and zero TTL.
 - For `ambiguous`, compare each match's `before`, `after` and body line numbers.
   Choose the intended occurrence or retry with `within` set to the `start` and
   `end` of a section from `get_text_outline`. Check `total_matches` because only
-  the first 20 appear.
+  at most the first 20 appear, and long normalized matches can reduce that
+  number.
 - For `not_found`, check whether the excerpt is contiguous. Exact matching does
   not trim leading or trailing whitespace from the quote. If a line break or
   Markdown escape could explain the miss, ask for `match: "normalized"`.

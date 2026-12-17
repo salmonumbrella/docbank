@@ -169,8 +169,10 @@ func validateTextQuoteResult(ctx context.Context, r document.TextQuoteRequest, r
 	if result.Match != cmp.Or(r.Match, document.TextQuoteExact) || result.TotalMatches < 0 ||
 		scope.End > document.MaxTextNavigationBytes || result.TotalMatches > scope.End-scope.Start ||
 		result.Status != document.TextQuoteStatus(result.TotalMatches) ||
-		result.Matches == nil || len(result.Matches) != min(result.TotalMatches, document.MaxTextQuoteMatches) ||
-		result.Truncated != (result.TotalMatches > document.MaxTextQuoteMatches) {
+		result.Matches == nil || len(result.Matches) > min(result.TotalMatches, document.MaxTextQuoteMatches) ||
+		(result.TotalMatches > 0 && len(result.Matches) == 0) ||
+		result.Truncated != (result.TotalMatches > len(result.Matches)) ||
+		(result.Match == document.TextQuoteExact && len(result.Matches) != min(result.TotalMatches, document.MaxTextQuoteMatches)) {
 		return invalid
 	}
 	needle := r.Quote

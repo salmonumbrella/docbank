@@ -131,10 +131,20 @@ func TestTextQuoteNormalized(t *testing.T) {
 	got, err := locateTextQuote(t.Context(), r, []byte(span))
 	require.NoError(t, err)
 	require.Equal(t, span, got.Matches[0].Text)
-	for _, body := range []string{"a " + span[1:], strings.Repeat("a"+strings.Repeat("\v", 15998)+"b", 20)} {
-		got, err = locateTextQuote(t.Context(), r, []byte(body))
-		require.ErrorIs(t, err, document.ErrTextNavigationLimit)
-		require.Empty(t, got)
+	got, err = locateTextQuote(t.Context(), r, []byte("a "+span[1:]))
+	require.ErrorIs(t, err, document.ErrTextNavigationLimit)
+	require.Empty(t, got)
+	got, err = locateTextQuote(t.Context(), r, []byte(strings.Repeat("a"+strings.Repeat("\v", 15998)+"b", 20)))
+	require.NoError(t, err)
+	require.Equal(t, "ambiguous", got.Status)
+	require.Equal(t, 20, got.TotalMatches)
+	require.True(t, got.Truncated)
+	require.NotEmpty(t, got.Matches)
+	require.Less(t, len(got.Matches), 20)
+	require.NoError(t, checkQuoteResultSize(got))
+	for i, m := range got.Matches {
+		require.Equal(t, i*16000, m.Citation.Start)
+		require.Equal(t, 16000, utf8.RuneCountInString(m.Text))
 	}
 }
 

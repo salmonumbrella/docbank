@@ -10,6 +10,7 @@ import (
 	"testing"
 	"uuid"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/api"
@@ -77,6 +78,21 @@ func TestRenditionLocateCLI(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, wire, result)
 	}
+
+	cmdWithFlag := newRenditionLocateCommand()
+	cmdWithFlag.SetArgs([]string{"id:42", "--quote", "é界🙂", "--json"})
+	cmdWithFlag.RunE = func(cmd *cobra.Command, _ []string) error {
+		explicit, err := cmd.Flags().GetBool("json")
+		require.NoError(t, err)
+		require.True(t, explicit)
+		return runRenditionLocate(cmd, client, options, "é界🙂", "exact")
+	}
+	var output strings.Builder
+	cmdWithFlag.SetOut(&output)
+	require.NoError(t, cmdWithFlag.Execute())
+	var flagged document.TextQuoteResult
+	require.NoError(t, json.Unmarshal([]byte(output.String()), &flagged))
+	require.Equal(t, document.TextQuoteUnique, flagged.Status)
 
 	hash, size, err := blobs.WriteContext(t.Context(), strings.NewReader("different bytes"))
 	require.NoError(t, err)

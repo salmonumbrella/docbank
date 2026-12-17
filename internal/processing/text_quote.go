@@ -108,6 +108,9 @@ func locateTextQuote(ctx context.Context, r document.TextQuoteRequest, data []by
 		result.Matches = append(result.Matches, quoteMatch(body, start, end, citation))
 	}
 	result.Status = document.TextQuoteStatus(result.TotalMatches)
+	for len(result.Matches) > 1 && checkQuoteResultSize(result) != nil {
+		result.Matches = result.Matches[:len(result.Matches)-1]
+	}
 	result.Truncated = result.TotalMatches > len(result.Matches)
 	if err := ctx.Err(); err != nil {
 		return document.TextQuoteResult{}, err
@@ -133,7 +136,7 @@ func quoteMatch(body []byte, start, end int, citation document.TextCitation) doc
 }
 
 // MCP sends both structured JSON and a quoted copy. Reserve 1 KiB for the
-// cache fields and protocol envelope. Never silently drop a long candidate.
+// cache fields and protocol envelope.
 func checkQuoteResultSize(result document.TextQuoteResult) error {
 	encoded, err := json.Marshal(result, jsontext.EscapeForHTML(true), jsontext.EscapeForJS(true))
 	if err != nil {

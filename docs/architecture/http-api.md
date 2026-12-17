@@ -764,9 +764,10 @@ and punctuation. An exact miss never triggers a normalized search.
 
 A successful response gives the effective `match`, `status` (`not_found`,
 `unique` or `ambiguous`), and `total_matches` including overlaps. The `matches`
-array contains the first 20 occurrences in document order or fewer if there
-are fewer hits. It is empty on a miss. `truncated` is true only when the count
-exceeds 20. Each entry contains the following fields.
+array contains up to the first 20 occurrences in document order. Long
+normalized matches can reduce that number to fit the response budget. It is
+empty on a miss. `truncated` is true when any matches are omitted. Each entry
+contains the following fields.
 
 | Fields | Meaning |
 | --- | --- |

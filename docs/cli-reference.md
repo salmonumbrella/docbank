@@ -1771,8 +1771,10 @@ If an attachment has been superseded, use the
 Supply 1–2,000 code points with `--quote`. Matching defaults to `exact`.
 Use `--match normalized` to allow whitespace runs and Markdown punctuation
 escapes. The command prints JSON with the stored text and citation for each
-candidate. It exits `0` for `unique`, or `8` for either `ambiguous` or
-`not_found` after writing the result. Check the status before using a range.
+candidate; `--json` is accepted explicitly. Long normalized matches can reduce
+the number of candidates returned, and `truncated` reports omissions. It exits
+`0` for `unique`, or `8` for either `ambiguous` or `not_found` after writing
+the result. Check the status before using a range.
 
 ## docbank tui
 

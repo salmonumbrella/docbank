@@ -233,3 +233,39 @@ func TestTextQuoteClientNormalized(t *testing.T) {
 	result.Matches[0].Text = "a\\-b\n d"
 	require.Error(t, validateTextQuoteResult(t.Context(), r, result))
 }
+
+func TestTextQuoteClientCandidateCounts(t *testing.T) {
+	t.Parallel()
+	c := clientCitation(t).Citation
+	r := document.TextQuoteRequest{VaultUID: c.VaultUID, NodeID: c.NodeID, ContentVersionID: c.ContentVersionID,
+		ContentSHA256: c.ContentSHA256, RenditionAttachmentID: c.RenditionAttachmentID, BuildID: c.BuildID,
+		RenditionSHA256: c.RenditionSHA256, Quote: "a b", Match: document.TextQuoteNormalized}
+	c.Start, c.End = 0, 3
+	m := document.TextQuoteMatch{Citation: c, Text: "a b", LineStart: 1, LineEnd: 1}
+	valid := document.TextQuoteResult{Status: document.TextQuoteAmbiguous, Match: r.Match, TotalMatches: 2,
+		Truncated: true, Matches: []document.TextQuoteMatch{m}}
+	require.NoError(t, validateTextQuoteResult(t.Context(), r, valid))
+	for name, change := range map[string]func(*document.TextQuoteResult){
+		"missing first":     func(p *document.TextQuoteResult) { p.Matches = []document.TextQuoteMatch{} },
+		"nil candidates":    func(p *document.TextQuoteResult) { p.Matches = nil },
+		"unmarked omission": func(p *document.TextQuoteResult) { p.Truncated = false },
+		"too many": func(p *document.TextQuoteResult) {
+			p.Matches = make([]document.TextQuoteMatch, 21)
+			p.TotalMatches = 21
+		},
+		"more than total": func(p *document.TextQuoteResult) {
+			p.TotalMatches = 0
+			p.Status = document.TextQuoteNotFound
+			p.Truncated = false
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			result := valid
+			change(&result)
+			require.Error(t, validateTextQuoteResult(t.Context(), r, result))
+		})
+	}
+	r.Match = document.TextQuoteExact
+	valid.Match = r.Match
+	require.Error(t, validateTextQuoteResult(t.Context(), r, valid))
+}

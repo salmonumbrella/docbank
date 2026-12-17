@@ -29,6 +29,7 @@ Exits 0 for a unique match and 8 for ambiguity or no match.`,
 	var options renditionWindowOptions
 	var version, quote, match string
 	options.bindRenditionFlags(cmd)
+	cmd.Flags().Bool("json", false, "print JSON to stdout (the default)")
 	cmd.Flags().StringVar(&version, "version", "", "content-version UUID (default: current version)")
 	cmd.Flags().StringVar(&quote, "quote", "", "passage to find (1–2000 Unicode characters)")
 	cmd.Flags().StringVar(&match, "match", document.TextQuoteExact, "matching mode (exact or normalized)")
