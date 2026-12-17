@@ -67,6 +67,7 @@ func checkPhotoTimelineCovers(t *testing.T, newStore func(*testing.T) *Store) {
 		return p
 	}
 	winners := func(t *testing.T, p SnapshotProjection) map[string]PhotoTimelineCover {
+		t.Helper()
 		got := service.PhotoTimelineCovers(ctx, p)
 		require.True(t, got.Available, got.Reason)
 		byPeriod := map[string]PhotoTimelineCover{}
