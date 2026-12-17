@@ -475,8 +475,9 @@ export class Photos {
   setView(value: string) {
     if (this.refusesChange() || !this.hasTimelineViews || !this.canJump) return;
     if (value !== "years" && value !== "months" && value !== "photos") return;
-    const needsCovers = this.view === "photos" && value !== "photos" && !this.covers;
+    const needsCovers = this.view === "photos" && value !== "photos";
     this.view = value;
+    if (value === "photos") this.covers = undefined;
     if (needsCovers) void this.loadTimeline();
   }
 
@@ -496,6 +497,7 @@ export class Photos {
       "",
     );
     this.view = "photos";
+    this.covers = undefined;
     this.from = month === newest ? "" : month;
     this.seek = month;
     return this.restart();

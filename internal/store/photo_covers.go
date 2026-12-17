@@ -31,11 +31,7 @@ const readyPhotoCoverJoin = `visual_preview_generations g ON g.content_version_i
 
 // Compare display files lexicographically. Camera metadata and the grid edge
 // are independent hints, never stronger than a user's flag or rating.
-const photoCoverOrder = `CASE f.flag WHEN 'pick' THEN 0 WHEN 'reject' THEN 2 ELSE 1 END,
- f.rating DESC,
- CASE WHEN length(p.camera_make)>0 OR length(p.camera_model)>0 THEN 0 ELSE 1 END,
- CASE WHEN g.output_width>=? OR g.output_height>=? THEN 0 ELSE 1 END,
- pl.sort_key DESC, a.asset_id ASC`
+const photoCoverOrder = `flag_rank, rating DESC, camera_rank, edge_rank, sort_key DESC, asset_id ASC`
 
 // PhotoTimelineCovers runs after CreateFacets has committed. A cancelled
 // statement must not abort the transaction that produced the counts.
@@ -78,14 +74,20 @@ func (s *Store) photoTimelineCovers(ctx context.Context, counts SnapshotProjecti
 		// A year's best ready preview must also win its own month.
 		edge := recipe.MaxEdgePixels
 		statement, args, err := bindQueryPopulationForBackend(compiledQueryFragment{
-			sql: `SELECT month_key, asset_id, generation_id, rotation, year_rank FROM (
+			sql: `SELECT month_key, asset_id, generation_id, rotation,
+ ROW_NUMBER() OVER (PARTITION BY substr(month_key,1,4) ORDER BY ` + photoCoverOrder + `) year_rank
+ FROM (
+ SELECT *, ROW_NUMBER() OVER (PARTITION BY month_key ORDER BY ` + photoCoverOrder + `) month_rank
+ FROM (
  SELECT substr(pl.day,1,7) month_key, a.asset_id, g.generation_id, f.rotation,
- ROW_NUMBER() OVER (PARTITION BY substr(pl.day,1,7) ORDER BY ` + photoCoverOrder + `) month_rank,
- ROW_NUMBER() OVER (PARTITION BY substr(pl.day,1,4) ORDER BY ` + photoCoverOrder + `) year_rank
+ CASE f.flag WHEN 'pick' THEN 0 WHEN 'reject' THEN 2 ELSE 1 END flag_rank,
+ f.rating, CASE WHEN length(p.camera_make)>0 OR length(p.camera_model)>0 THEN 0 ELSE 1 END camera_rank,
+ CASE WHEN g.output_width>=? OR g.output_height>=? THEN 0 ELSE 1 END edge_rank, pl.sort_key
  FROM ` + photoJoins(photoBrowseDisplayFrom+" CROSS JOIN "+readyPhotoCoverJoin, compiled.postgres) + `
  WHERE pl.day<>'' AND g.recipe_fingerprint=? AND ` + photoBrowseLiveDisplay + ` AND ` + photoVisibilityPredicate(false) + ` AND ` + match.sql + `
+ ) scored
  ) ranked WHERE month_rank=1 ORDER BY month_key DESC`,
-			args: append([]any{edge, edge, edge, edge, fingerprint}, match.args...), relations: match.relations,
+			args: append([]any{edge, edge, fingerprint}, match.args...), relations: match.relations,
 		}, counts.Coverage, generation.ID, compiled.postgres)
 		if err != nil {
 			return err

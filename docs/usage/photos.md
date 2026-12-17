@@ -146,7 +146,7 @@ Docbank picks a cover from the photos with a ready grid preview for that month o
 
 1. Picked photos come first, then unflagged photos, then rejected photos.
 2. A higher star rating wins.
-3. A recorded camera make or model wins over neither.
+3. A photo with a recorded camera make or model wins over one without either.
 4. A grid preview that reaches 512 pixels on either edge wins over a smaller preview.
 5. The newest local timeline placement wins.
 6. The first asset ID in ascending order breaks an exact tie.
