@@ -50,7 +50,6 @@ func main() {
 	bursts := flag.Bool("bursts", false, "Include synthetic burst stacks")
 	singleYear := flag.Bool("single-year", false, "Place every photo in one year")
 	mapGPS := flag.Bool("map", false, "Include synthetic GPS locations")
-	mapLarge := flag.Bool("map-large", false, "Locate every photo at one of 1,000 places, with an old trip beyond the newest 20,000")
 	unavailable := flag.Bool("unavailable", false, "Include an undecodable photo")
 	rejects := flag.Bool("rejects", false, "Include confirmed rejects")
 	rotateCover := flag.Bool("rotate-cover", false, "Rotate the album cover for comparison")
@@ -117,10 +116,6 @@ func main() {
 	defer func() { check(blobs.Close()) }()
 	recipe, err := processing.VisualPreviewRecipeForSize("grid")
 	check(err)
-	if *mapLarge {
-		seedMapLarge(ctx, s, blobs, recipe, count)
-		return
-	}
 	type sample struct {
 		source    []byte
 		hash      string
@@ -524,75 +519,4 @@ func seedVisionResult(ctx context.Context, s *store.Store, blobs *blob.Store, sp
 	if description, ok := value.(document.PhotoDescription); ok && (len(prepared.Suggestions) == 0 || !slices.ContainsFunc(prepared.Suggestions, func(s store.PhotoSuggestion) bool { return s.Value.Caption == description.Caption })) {
 		panic("photo description did not publish the suggestion")
 	}
-}
-
-// seedMapLarge locates every photo at one of 1,000 synthetic places, each with
-// its own small picture, so a Map over the newest 20,000 needs paging to reach
-// the last 12 photos: an old trip captured in 2009.
-func seedMapLarge(ctx context.Context, s *store.Store, blobs *blob.Store, recipe document.VisualPreviewRecipeV1, count int) {
-	const places, tripPhotos = 1000, 12
-	if count <= tripPhotos {
-		panic("-map-large needs more than 12 photos")
-	}
-	type place struct {
-		hash      string
-		size      int64
-		canonical []byte
-		physical  store.BlobPhysical
-		metadata  []byte
-		published bool
-	}
-	made := make([]place, places+3)
-	for index := range made {
-		trip := index >= places
-		frame := image.NewRGBA(image.Rect(0, 0, 320, 240))
-		for y := range 240 {
-			for x := range 320 {
-				stripe := uint8((x + y*(index%5+1) + index*13) / 24 % 2 * 50)
-				frame.SetRGBA(x, y, color.RGBA{uint8(index*37) + stripe, uint8(index*91) + uint8(y/3), uint8(index*53) + uint8(x/4), 255})
-			}
-		}
-		var encoded bytes.Buffer
-		check(jpeg.Encode(&encoded, frame, &jpeg.Options{Quality: 80}))
-		hash, size, err := blobs.WriteContext(ctx, bytes.NewReader(encoded.Bytes()))
-		check(err)
-		product, err := processing.ProduceVisualPreviewForRecipe(ctx, bytes.NewReader(encoded.Bytes()), processing.VisualPreviewTarget{SourceSHA256: hash, Size: size, MediaType: "image/jpeg"}, recipe)
-		check(err)
-		receipt, err := blobs.WriteDetailedContext(ctx, bytes.NewReader(product.Output))
-		check(err)
-		encoding, err := receipt.EncodingName()
-		check(err)
-		canonical, _, err := document.MarshalVisualPreviewV1(product.Preview)
-		check(err)
-		date := fmt.Sprintf("%04d-%02d-%02dT12:00:00", 2015+index%11, 1+index%12, 1+index%27)
-		latitude, longitude := fmt.Sprintf("%.4f", -55+float64(index*37%1100)/10), fmt.Sprintf("%.4f", -175+float64(index*131%3500)/10)
-		if trip {
-			date = fmt.Sprintf("2009-07-%02dT12:00:00", index-places+1)
-			latitude, longitude = fmt.Sprintf("%.4f", 64.1466+float64(index-places)/100), "-21.9426"
-		}
-		metadata, _, err := document.MarshalSourceMetadataV1(document.SourceMetadataV1{ContractVersion: document.SourceMetadataContractV1, Fields: []document.SourceMetadataFieldV1{
-			{Key: "created", Namespace: "image.exif", SourceField: "DateTimeOriginal", Value: document.SourceMetadataValueV1{Kind: document.SourceMetadataTimestamp, Timestamp: &document.SourceMetadataTimestampV1{Raw: date, Normalized: date, Precision: document.SourceMetadataPrecisionSecond, Timezone: document.SourceMetadataTimezoneOmitted}}},
-			{Key: "image.exif.gps_latitude", Namespace: "image.exif", SourceField: "GPSLatitude", Value: document.SourceMetadataValueV1{Kind: document.SourceMetadataString, String: &latitude}},
-			{Key: "image.exif.gps_longitude", Namespace: "image.exif", SourceField: "GPSLongitude", Value: document.SourceMetadataValueV1{Kind: document.SourceMetadataString, String: &longitude}},
-		}})
-		check(err)
-		made[index] = place{hash: hash, size: size, canonical: canonical, physical: store.BlobPhysical{Encoding: encoding, StoredBytes: receipt.StoredSize}, metadata: metadata}
-	}
-	for index := range count {
-		item, name := &made[index%places], fmt.Sprintf("Synthetic-photo-%05d.jpg", index+1)
-		if trip := index - (count - tripPhotos); trip >= 0 {
-			item, name = &made[places+trip%3], fmt.Sprintf("Synthetic-trip-%02d.jpg", trip+1)
-		}
-		node, err := s.CreateFile(ctx, s.RootID(), name, item.hash, item.size, "image/jpeg")
-		check(err)
-		if !item.published {
-			_, err = s.PublishSourceMetadata(ctx, item.hash, processing.SourceMetadataExtractorFingerprint, item.metadata)
-			check(err)
-			item.published = true
-		}
-		_, err = s.PublishVisualPreviewGeneration(ctx, node.CurrentVersionID, item.canonical, &item.physical)
-		check(err)
-	}
-	check(s.Checkpoint(ctx))
-	fmt.Printf("seeded %d synthetic located photos\n", count)
 }

@@ -16,21 +16,12 @@ const mocks = vi.hoisted(() => {
   const bounds = { latitude: 1.5 };
   const map = {
     fitBounds: vi.fn(),
-    project: vi.fn((position: { lat: number; lng: number } | number[]) => {
-      const [lat, lng] = Array.isArray(position) ? position : [position.lat, position.lng];
-      return {
-        x: lng,
-        y: lat,
-        distanceTo: (other: { x: number; y: number }) => Math.hypot(lng - other.x, lat - other.y),
-      };
-    }),
     getBounds: vi.fn(() => ({
       getSouth: () => -90,
       getNorth: () => bounds.latitude,
       getWest: () => -180,
       getEast: () => 180,
     })),
-    getContainer: vi.fn(() => ({ focus: vi.fn() })),
     getZoom: () => 0,
     getCenter: () => ({ lat: 10, lng: 20 }),
     getMaxZoom: () => 0,
@@ -838,66 +829,4 @@ it("returns the in-view rows in list order, counting polar photos at the map's e
   mocks.bounds.latitude = 80;
   mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1]();
   expect(props.onvisible).toHaveBeenLastCalledWith(rows.slice(1, 3));
-});
-
-function clusterOf(positions: number[][], count = positions.length) {
-  return {
-    getChildCount: () => count,
-    getAllChildMarkers: vi.fn(() =>
-      positions.map(([lat, lng]) => ({ getLatLng: () => ({ lat, lng }) })),
-    ),
-    spiderfy: vi.fn(),
-    zoomToBounds: vi.fn(),
-  };
-}
-const activate = () =>
-  mocks.cluster.on.mock.calls.find(([name]) => name === "clusterclick clusterkeypress")![1];
-
-it("spreads a small cluster at one spot and zooms in on any other", () => {
-  setup([]);
-  expect(mocks.cluster.options).toMatchObject({
-    spiderfyOnMaxZoom: false,
-    zoomToBoundsOnClick: false,
-  });
-  const spot = clusterOf([
-    [1, 1],
-    [1, 1],
-  ]);
-  activate()({ type: "clusterclick", layer: spot });
-  expect(spot.spiderfy).toHaveBeenCalledOnce();
-  expect(spot.zoomToBounds).not.toHaveBeenCalled();
-  const spread = clusterOf([
-    [1, 1],
-    [1, 120],
-  ]);
-  activate()({ type: "clusterclick", layer: spread });
-  expect(spread.zoomToBounds).toHaveBeenCalledOnce();
-  expect(spread.spiderfy).not.toHaveBeenCalled();
-  const crowd = clusterOf([[1, 1]], 101);
-  activate()({ type: "clusterclick", layer: crowd });
-  expect(crowd.getAllChildMarkers).not.toHaveBeenCalled();
-  expect(crowd.zoomToBounds).toHaveBeenCalledOnce();
-});
-
-it("activates a cluster from Enter, which also returns focus to the map, but ignores other keys", () => {
-  setup([]);
-  const container = { focus: vi.fn() };
-  mocks.map.getContainer.mockReturnValue(container);
-  const spot = clusterOf([[1, 1]]);
-  const press = (key: string, type = "clusterkeypress") =>
-    activate()({
-      type,
-      layer: spot,
-      originalEvent: new KeyboardEvent("keypress", { key }),
-    });
-  press("a");
-  press("Tab");
-  expect(spot.spiderfy).not.toHaveBeenCalled();
-  press("Enter");
-  expect(spot.spiderfy).toHaveBeenCalledOnce();
-  expect(container.focus).toHaveBeenCalledOnce();
-  // Space reaches the group as a click, so it activates without moving focus.
-  press(" ", "clusterclick");
-  expect(spot.spiderfy).toHaveBeenCalledTimes(2);
-  expect(container.focus).toHaveBeenCalledOnce();
 });

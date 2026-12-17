@@ -16,10 +16,6 @@
   import type { MapView, PhotoRow } from "./photos.svelte.js";
   import { previewObjectURL, type PhotoPreviewCache } from "./photoPreviewCache.js";
   type PhotoMarker = L.Marker & { options: L.MarkerOptions & PhotoMarkerOptions };
-  /** Spreading photos from one spot stops here, so a huge cluster cannot flood the page. */
-  const maxSpread = 100;
-  /** The pixel radius markercluster groups by, which also decides what counts as one spot. */
-  const clusterRadius = 80;
   let {
     items,
     appendedFrom,
@@ -163,24 +159,6 @@
       html: `<span class="photo-map-cover" data-cover-asset="${assetId}" data-cover-generation="${generation}" data-cover-rotation="${rotation}"></span><span class="photo-map-count">${count}</span>`,
       iconSize: [52, 52],
     });
-  }
-  /** True when a small cluster's photos all sit within one cluster radius at the deepest zoom. */
-  function atOneSpot(layer: L.MarkerCluster) {
-    if (!map || layer.getChildCount() > maxSpread) return false;
-    const zoom = map.getMaxZoom();
-    const points = layer.getAllChildMarkers().map((child) => map!.project(child.getLatLng(), zoom));
-    return points.every((point) => point.distanceTo(points[0]!) <= clusterRadius);
-  }
-  /** Photos from one spot spread out; anything else, or too many, zooms in. */
-  function activateCluster(
-    event: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: Event },
-  ) {
-    const key = event.originalEvent instanceof KeyboardEvent ? event.originalEvent.key : "";
-    if (event.type === "clusterkeypress" && key !== "Enter") return;
-    if (atOneSpot(event.layer)) event.layer.spiderfy();
-    else event.layer.zoomToBounds();
-    // Return focus to the map for keyboard users, as markercluster does.
-    if (key === "Enter") map?.getContainer().focus();
   }
   // Geoapify's terms ask for links to it and OpenStreetMap in the credit line.
   const creditLinks: Record<string, string> = {
@@ -429,12 +407,8 @@
       .addTo(map);
     cluster = L.markerClusterGroup({
       showCoverageOnHover: false,
-      // Clicks spread photos from one spot or zoom in, but never spread a crowd.
-      spiderfyOnMaxZoom: false,
-      zoomToBoundsOnClick: false,
       iconCreateFunction: (group) => clusterIcon(group),
     });
-    cluster.on("clusterclick clusterkeypress", activateCluster as L.LeafletEventHandlerFn);
     cluster.on("animationend", syncCoversSoon);
     cluster.on("clusterkeypress", (event) => {
       if (
