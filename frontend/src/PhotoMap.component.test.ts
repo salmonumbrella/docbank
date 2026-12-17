@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
+import { APIError } from "./api-transport.js";
 import { compactMapRows, mapPhoto } from "./photo-test-fixtures.js";
 const mocks = vi.hoisted(() => {
   const frames = new Map<number, () => void>();
@@ -906,25 +907,41 @@ it("adds the local basemap over the outline with both credits, and removes it wi
   expect(signal.aborted).toBe(true);
 });
 
-it("keeps the outline and markers when the basemap archive cannot load", async () => {
-  mocks.addBasemap.mockRejectedValue(new Error("bad archive"));
+it.each([
+  [
+    "the archive cannot load",
+    () => mocks.addBasemap.mockRejectedValue(new Error("bad archive")),
+    true,
+  ],
+  [
+    "the renderer fails after the basemap was added",
+    () =>
+      mocks.addBasemap.mockImplementation(async (...args: unknown[]) => {
+        (args[4] as () => void)();
+        return vi.fn();
+      }),
+    true,
+  ],
+  [
+    "the session is rejected while reading the archive",
+    () => mocks.addBasemap.mockRejectedValue(new APIError("signed out", 401, "unauthorized")),
+    false,
+  ],
+])("keeps the outline and markers when %s", async (_, configure, alerts) => {
+  configure();
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
   setup([{ ...mapPhoto(1), latitude: 1, longitude: 1 }], undefined, localTiles);
-  await waitFor(() =>
-    expect(screen.getByRole("alert").textContent).toBe(
-      "Map basemap couldn't load. Check pmtiles_path in config.toml, then restart Docbank.",
-    ),
-  );
+  await waitFor(() => expect(mocks.addBasemap).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mocks.outline.addData).toHaveBeenCalled());
+  if (alerts) {
+    await waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Map basemap couldn't load. Check pmtiles_path in config.toml, then restart Docbank.",
+      ),
+    );
+  } else {
+    await tick();
+    expect(screen.queryByRole("alert")).toBeNull();
+  }
   expect(mocks.cluster.addTo).toHaveBeenCalledOnce();
-  expect(mocks.outline.addData).toHaveBeenCalled();
-});
-
-it("reports a rendering error after the basemap was added", async () => {
-  mocks.addBasemap.mockImplementation(async (...args: unknown[]) => {
-    (args[4] as () => void)();
-    return vi.fn();
-  });
-  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({})));
-  setup([], undefined, localTiles);
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/pmtiles_path/));
 });
