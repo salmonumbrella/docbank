@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 
 	"go.kenn.io/docbank/internal/blob"
@@ -28,18 +27,13 @@ func mapOutline(w http.ResponseWriter, _ *http.Request) {
 func mapArchive(path string) http.HandlerFunc {
 	unavailable := NewError(http.StatusBadGateway, "map_tile_unavailable", "Check pmtiles_path and the local PMTiles vector archive.")
 	return func(w http.ResponseWriter, r *http.Request) {
-		info, err := os.Lstat(path)
-		if err != nil || !info.Mode().IsRegular() {
-			writeError(w, unavailable)
-			return
-		}
 		file, err := blob.OpenNoFollow(path)
 		if err != nil {
 			writeError(w, unavailable)
 			return
 		}
 		defer func() { _ = file.Close() }()
-		info, err = file.Stat()
+		info, err := file.Stat()
 		if err != nil || !info.Mode().IsRegular() {
 			writeError(w, unavailable)
 			return
