@@ -5,9 +5,9 @@ import (
 	"unicode"
 )
 
-// UnspacedRune includes the prolonged sound mark shared by both kana scripts.
+// UnspacedRune includes the shared kana sound mark and combining voice marks.
 func UnspacedRune(r rune) bool {
-	return r >= 0x0e01 && (r == 'ー' || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai))
+	return r >= 0x0e01 && (r == 'ー' || r == '\u3099' || r == '\u309a' || unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Thai))
 }
 
 // UnspacedPairs emits overlapping ASCII tokens, keeping repeated occurrences

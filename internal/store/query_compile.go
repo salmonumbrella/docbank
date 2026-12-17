@@ -776,7 +776,11 @@ func (c queryCompiler) compileSimpleLexicalPredicate(text string) compiledQueryF
 			return !unicode.Is(unicode.Quotation_Mark, r) && (unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsSpace(r))
 		})
 	}
-	pairs, ordinary := splitUnspaced(candidates, words)
+	var pairs []string
+	ordinary := words
+	if !strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Quotation_Mark, r) }) {
+		pairs, ordinary = splitUnspaced(candidates, words)
+	}
 	if c.postgres {
 		full := postgresSimpleQuery(words)
 		if len(pairs) == 0 {

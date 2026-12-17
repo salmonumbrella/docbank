@@ -239,7 +239,7 @@ func TestCompiledQuerySQLiteRequiresPopulationRelations(t *testing.T) {
 func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	const sentence = "去年在北京拍的照片"
-	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 70) + "a" + sentence + "a" + strings.Repeat("日", 70) + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス。明日。日光 湖水山水"
+	text := strings.Repeat("before ", 100) + "\x00" + strings.Repeat("日", 70) + "a" + sentence + "a" + strings.Repeat("日", 70) + " photographs 日本カーキ 오늘서울에서 ภาษาไทยดี 人人人 ひらがな 市内ガラス ク\u3099ラス 前カ\u3099ラス後 前ハ\u309aナ後 alpha 去年在北京 photo。明日。日光 湖水山水"
 
 	// The SQLite excerpt window cuts through UTF-8 at both boundaries.
 	match := strings.Index(text, "北京")
@@ -296,10 +296,10 @@ func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 					return nil
 				}))
 			}
-			for _, term := range []string{sentence, "北京", "北京 photo", "photo 北京", "カー", "서울", "ไทย", "人人人", "らが", "北京 서울", "photo"} {
+			for _, term := range []string{sentence, "北京", "北京 photo", "photo 北京", "カー", "서울", "ไทย", "人人人", "らが", "カ\u3099ラ", "ハ\u309aナ", "北京 서울", "photo"} {
 				check(term, node.ID)
 			}
-			for _, term := range []string{"北", "北京2024", "北京 separate", "京都 photo", "明日光", "山水山", "人人人人", "カ\u3099ラ", "グラ", "北京，서울", "北京 absent", `"北京"`} {
+			for _, term := range []string{"北", "北京2024", "北京 separate", "京都 photo", "明日光", "山水山", "人人人人", "グラ", "北京，서울", "北京 absent", `"北京"`} {
 				check(term)
 			}
 			for _, term := range []string{"北京,", "(北京)"} {
@@ -322,6 +322,16 @@ func checkUnspacedContentSearch(t *testing.T, open func(*testing.T) *Store) {
 					assert.Equal(t, "lexical_segment_"+fakeHash("41"), hits[0].SegmentID)
 				}
 			}
+			// Quotation marks anywhere in a simple query preserve the original
+			// token matching rules, including words inside a multiword phrase.
+			quotedQuery, err := query.Parse([]byte(`{"syntax":"simple","text":"\"alpha 北京 photo\""}`))
+			require.NoError(t, err)
+			compiled, err := compileQuery(ctx, quotedQuery, queryResolver{q: s.db, postgres: s.postgresSchema != ""})
+			require.NoError(t, err)
+			require.NoError(t, s.withLexicalGenerationRead(ctx, func(q metadataQuerier, generation LexicalGeneration) error {
+				require.Empty(t, compiledFixtureIDs(t, q, compiled, generation.ID))
+				return nil
+			}))
 			quoted, _, err := s.SearchPage(ctx, `"北京"`, 10)
 			require.NoError(t, err)
 			require.Empty(t, quoted)

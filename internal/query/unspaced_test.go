@@ -11,11 +11,12 @@ import (
 
 func TestUnspacedPairs(t *testing.T) {
 	for text, want := range map[string]string{
-		"abc北。京123": "",
-		"北京拍":       "0531704eac 04eac062cd",
-		"人人人":       "04eba04eba 04eba04eba",
-		"𠀀京\x00カー":  "2000004eac 030ab030fc",
-		"서울 ไทย":    "0c11c0c6b8 00e4400e17 00e1700e22",
+		"abc北。京123":         "",
+		"北京拍":               "0531704eac 04eac062cd",
+		"カ\u3099ラ ハ\u309aナ": "030ab03099 03099030e9 030cf0309a 0309a030ca",
+		"人人人":               "04eba04eba 04eba04eba",
+		"𠀀京\x00カー":          "2000004eac 030ab030fc",
+		"서울 ไทย":            "0c11c0c6b8 00e4400e17 00e1700e22",
 	} {
 		require.Equal(t, want, UnspacedPairs(text), text)
 	}
@@ -32,5 +33,5 @@ func TestUnspacedRuneMembership(t *testing.T) {
 		}
 		_, _ = h.Write([]byte{b})
 	}
-	require.Equal(t, "6b96b5c25ec9eb133329a963a58b40029e66a4f3c6e18223f4cc4ce3ad42e47a", hex.EncodeToString(h.Sum(nil)))
+	require.Equal(t, "f10488677d3413e8b91791f1fea432e15914a8f42573f82d25f30fcad9834e70", hex.EncodeToString(h.Sum(nil)))
 }
