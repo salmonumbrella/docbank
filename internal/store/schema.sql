@@ -572,6 +572,26 @@ CREATE INDEX IF NOT EXISTS photo_technical_metadata_iso
 CREATE INDEX IF NOT EXISTS photo_technical_metadata_location
     ON photo_technical_metadata(latitude, longitude);
 
+-- Explicit integer keys keep the R*Tree linked across VACUUM. Technical
+-- projections are replaced by delete/insert, including recipe refresh.
+CREATE TABLE IF NOT EXISTS photo_location_index (
+    id INTEGER PRIMARY KEY,
+    generation_id TEXT NOT NULL UNIQUE
+);
+CREATE VIRTUAL TABLE IF NOT EXISTS photo_location_rtree USING rtree(
+    id, min_latitude, max_latitude, min_longitude, max_longitude
+);
+CREATE TRIGGER IF NOT EXISTS photo_location_insert AFTER INSERT ON photo_technical_metadata
+WHEN new.latitude IS NOT NULL AND new.longitude IS NOT NULL BEGIN
+    INSERT INTO photo_location_index(generation_id) VALUES(new.generation_id);
+    INSERT INTO photo_location_rtree VALUES(last_insert_rowid(), new.latitude, new.latitude, new.longitude, new.longitude);
+END;
+CREATE TRIGGER IF NOT EXISTS photo_location_delete AFTER DELETE ON photo_technical_metadata
+WHEN old.latitude IS NOT NULL AND old.longitude IS NOT NULL BEGIN
+    DELETE FROM photo_location_rtree WHERE id=(SELECT id FROM photo_location_index WHERE generation_id=old.generation_id);
+    DELETE FROM photo_location_index WHERE generation_id=old.generation_id;
+END;
+
 -- Generation terms give delete triggers an indexed lookup.
 CREATE VIRTUAL TABLE IF NOT EXISTS photo_metadata_fts USING fts5(
     generation_id, text,
