@@ -243,7 +243,7 @@ test("photo map plots every located photo past 20,000, with covers and steady cl
     await page.emulateMedia({ colorScheme: "dark" });
 
     step("zoom steady");
-    // A cluster of several places zooms in on click, and one place's photos spread on Space.
+    // A cluster of several places zooms in on click, and one place's photos spread on click.
     // Some clusters sit under the page header, so use one that nothing covers.
     const uncovered = (minimum: number, maximum: number) =>
       page.evaluateHandle(
@@ -330,7 +330,6 @@ test("photo map plots every located photo past 20,000, with covers and steady cl
       animations: "disabled",
     });
 
-    step("click and Space");
     // Panning stays responsive with every photo loaded.
     await view(page, 30, 10, 5);
     await settled(page);

@@ -224,6 +224,8 @@
           markers.delete(id);
         }
     }
+    // Covers compare ranks only to each other, so only kept markers that swap order need new icons.
+    let previous = -1;
     for (let rank = append ? built.length : 0; rank < photos.length; rank++) {
       const row = photos[rank]!;
       const marker = markers.get(row.asset_id);
@@ -243,9 +245,11 @@
           markers.delete(row.asset_id);
         }
         pending.push({ row, rank });
-      } else if (marker.options.rank !== rank) {
+      } else {
+        const before = marker.options.rank;
+        if (before < previous) reranked = true;
+        previous = before;
         marker.options.rank = rank;
-        reranked = true;
       }
     }
     built = photos;

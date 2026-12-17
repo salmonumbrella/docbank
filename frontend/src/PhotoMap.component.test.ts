@@ -689,6 +689,19 @@ it("refreshes cluster covers once when a replacement reorders rows or changes a 
   );
 });
 
+it("keeps cluster icons when rows shift together and refreshes only when kept rows swap", async () => {
+  const [first, second, third] = [mapPhoto(1), mapPhoto(2), mapPhoto(3)];
+  const { view } = setup([first, second]);
+  frame();
+  // An import at the top, then a trash in the middle, move later rows without reordering them.
+  await view.rerender({ items: [third, first, second] });
+  frame();
+  await view.rerender({ items: [third, second] });
+  expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+  await view.rerender({ items: [second, third] });
+  expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+});
+
 it("gives 30,000 markers one icon and one set of handlers", () => {
   const rows = Array.from({ length: 30_000 }, (_, index) => ({
     ...mapPhoto(index + 1),
