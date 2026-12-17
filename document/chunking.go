@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/rivo/uniseg"
 	"go.kenn.io/docbank/internal/sentenceboundary"
 )
 
@@ -336,7 +336,7 @@ type inputFitter struct {
 	attachment  AttachmentContextSnapshot
 	monotonic   bool
 	work        fittingWorkBudget
-	sentences   sentenceCursor
+	sentences   []sentenceboundary.Span
 	unitStart   int
 }
 
@@ -803,43 +803,14 @@ func countRenderedTokens(tokenizer Tokenizer, rendered string, limit int) (int, 
 	return len(tokens), nil
 }
 
-// Non-overlapping passages visit cuts in order, so even a unit with many
-// short sentences only needs the current paragraph and sentence.
-type sentenceCursor struct {
-	text, paragraph     string
-	offset, next, state int
-	start, end          int
-}
-
-// sentenceBounds returns the byte range of the sentence cut at pos, or
-// an empty range at pos for a cut between sentences.
-func (cursor *sentenceCursor) sentenceBounds(pos int) (int, int) {
-	for cursor.end <= pos {
-		if cursor.paragraph == "" {
-			if cursor.next >= len(cursor.text) {
-				return pos, pos
-			}
-			cursor.offset, cursor.state = cursor.next, -1
-			end := len(cursor.text)
-			cursor.next = end
-			if boundary := sentenceboundary.NextBreak(cursor.text[cursor.offset:]); boundary != nil {
-				end = cursor.offset + boundary[0]
-				cursor.next = cursor.offset + boundary[1]
-			}
-			cursor.paragraph = sentenceboundary.Normalize(cursor.text[cursor.offset:end])
-			continue
-		}
-		var sentence string
-		sentence, cursor.paragraph, cursor.state = uniseg.FirstSentenceInString(cursor.paragraph, cursor.state)
-		trimmed := strings.TrimSpace(sentence)
-		cursor.start = cursor.offset + strings.Index(sentence, trimmed)
-		cursor.end = cursor.start + len(trimmed)
-		cursor.offset += len(sentence)
-	}
-	if cursor.start >= pos {
+// sentenceBounds returns the trimmed sentence containing a cut, or the cut
+// itself when it lies between sentences. Spans are sorted within one unit.
+func sentenceBounds(spans []sentenceboundary.Span, pos int) (int, int) {
+	i := sort.Search(len(spans), func(i int) bool { return spans[i].End > pos })
+	if i == len(spans) || spans[i].Start >= pos {
 		return pos, pos
 	}
-	return cursor.start, cursor.end
+	return spans[i].Start, spans[i].End
 }
 
 func (fitter *inputFitter) addSentenceContext(input *GeneratedEmbeddingInput, start, end, ordinal int) error {
@@ -850,15 +821,21 @@ func (fitter *inputFitter) addSentenceContext(input *GeneratedEmbeddingInput, st
 	}
 	if first.start == 0 {
 		fitter.unitStart = start
-		fitter.sentences = sentenceCursor{text: text}
+		fitter.sentences = sentenceboundary.Spans(text)
+		for i, span := range fitter.sentences {
+			sentence := text[span.Start:span.End]
+			trimmed := strings.TrimSpace(sentence)
+			fitter.sentences[i].Start += strings.Index(sentence, trimmed)
+			fitter.sentences[i].End = fitter.sentences[i].Start + len(trimmed)
+		}
 	}
 	if input.Truncated {
 		return nil
 	}
 	side := fitter.policy.Chunk.sentenceContextLimit()
 	// Clip at sentence boundaries even if a token straddles one.
-	left, _ := fitter.sentences.sentenceBounds(first.byteStart)
-	_, right := fitter.sentences.sentenceBounds(last.byteEnd)
+	left, _ := sentenceBounds(fitter.sentences, first.byteStart)
+	_, right := sentenceBounds(fitter.sentences, last.byteEnd)
 	left = max(left, fitter.tokens[max(fitter.unitStart, start-side)].byteStart)
 	right = min(right, fitter.tokens[min(last.unitEnd, end+side)-1].byteEnd)
 	if left == first.byteStart && right == last.byteEnd {

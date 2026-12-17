@@ -393,8 +393,7 @@ func validateGeneratedInput(generation EmbeddingInputGeneration, index int, inpu
 	}
 	if input.ContextBefore != "" || input.ContextAfter != "" {
 		if generation.Version != EmbeddingInputGenerationSentenceContextVersion || input.Truncated ||
-			!utf8.ValidString(input.ContextBefore) || !utf8.ValidString(input.ContextAfter) ||
-			len(input.ContextBefore)+len(input.Content)+len(input.ContextAfter) > len(input.Rendered) {
+			!utf8.ValidString(input.ContextBefore) || !utf8.ValidString(input.ContextAfter) {
 			return errors.New("generated embedding input sentence context is invalid")
 		}
 	}

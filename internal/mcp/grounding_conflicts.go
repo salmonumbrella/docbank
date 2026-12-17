@@ -7,7 +7,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/rivo/uniseg"
 	"go.kenn.io/docbank/internal/sentenceboundary"
 )
 
@@ -116,21 +115,11 @@ func sourceSentences(source Source) []string {
 	if source.Start < 0 || source.End <= source.Start || source.End > len(source.Text) {
 		return sentences
 	}
-	start := 0
-	breaks := sentenceboundary.Breaks(source.Text)
-	breaks = append(breaks, []int{len(source.Text), len(source.Text)})
-	for _, boundary := range breaks {
-		text := sentenceboundary.Normalize(source.Text[start:boundary[0]])
-		offset, state := start, -1
-		for text != "" {
-			var sentence string
-			sentence, text, state = uniseg.FirstSentenceInString(text, state)
-			if offset < source.End && offset+len(sentence) > source.Start {
-				sentences = append(sentences, sentence)
-			}
-			offset += len(sentence)
+	normalized := sentenceboundary.Normalize(source.Text)
+	for _, span := range sentenceboundary.Spans(source.Text) {
+		if span.Start < source.End && span.End > source.Start {
+			sentences = append(sentences, normalized[span.Start:span.End])
 		}
-		start = boundary[1]
 	}
 	return sentences
 }

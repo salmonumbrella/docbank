@@ -3,10 +3,13 @@ package rerankeval_test
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode"
@@ -50,6 +53,19 @@ func TestLiveChunkPolicyComparison(t *testing.T) {
 func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.Client) {
 	t.Helper()
 	corpus := loadComparisonCorpus(t, "chunk-corpus.json")
+	var fixture struct {
+		Queries []struct {
+			ID     string `json:"id"`
+			Target string `json:"target_sentence"`
+		} `json:"queries"`
+	}
+	data, err := os.ReadFile(filepath.Join("testdata", "chunk-corpus.json"))
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	targets := make(map[string]string)
+	for _, q := range fixture.Queries {
+		targets[q.ID] = q.Target
+	}
 	evidencePolicy, err := document.NewEvidencePolicy(4096)
 	require.NoError(t, err)
 	local := cfg.EmbeddingProfiles[config.LocalTextProfile]
@@ -57,7 +73,7 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 	require.Equal(t, 128, local.Chunk.OverlapTokens)
 	require.Equal(t, 1024, local.Chunk.MaxTokens)
 	require.Equal(t, 1024, local.MaxInputTokens)
-	runner := &chunkRunner{client: client, vectors: make(map[string]map[string][][]float32)}
+	runner := &chunkRunner{client: client, vectors: make(map[string]map[string][]float32)}
 	if client != nil {
 		d := client.Descriptor()
 		runner.authorization = document.EmbeddingAuthorization{
@@ -67,6 +83,8 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 	}
 
 	var systems []embeddingeval.System
+	corpora := make(map[string]embeddingeval.Corpus)
+	split := make(map[string]bool)
 	for _, formatter := range []string{local.Chunk.Formatter, document.SentenceContextFormatter} {
 		if formatter == document.SentenceContextFormatter {
 			local.Chunk.Formatter, local.Chunk.OverlapTokens = formatter, 0
@@ -81,7 +99,11 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 		require.NoError(t, err)
 		runner.contract = policy.ModelInput
 		systems = append(systems, embeddingeval.System{ID: formatter, RecipeFingerprint: fingerprints.EmbeddingInput[binding.Name]})
-		rows := make(map[string][][]float32)
+		rows := make(map[string][]float32)
+		passages := embeddingeval.Corpus{ID: corpus.ID, Version: corpus.Version}
+		for _, q := range corpus.Queries {
+			passages.Queries = append(passages.Queries, embeddingeval.Query{ID: q.ID, Text: q.Text})
+		}
 		runner.vectors[formatter] = rows
 		var renderedTokens int64
 		for _, doc := range corpus.Documents {
@@ -96,15 +118,30 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 			require.NoError(t, generation.ValidateEvidence(evidence))
 			inputs, err := generation.ToEmbeddingInputs(policy.ModelInput)
 			require.NoError(t, err)
-			require.Len(t, inputs, 2)
-			// Both policies start passage two at rune 879. The baseline
-			// also cuts a different sentence at the end of its overlap.
-			require.Equal(t, 879, generation.Inputs[1].SourceSpan.CharStart)
-			if formatter == document.SentenceContextFormatter {
-				require.NotEmpty(t, generation.Inputs[0].ContextAfter)
-				require.NotEmpty(t, generation.Inputs[1].ContextBefore)
-			} else {
-				require.Equal(t, 1007, generation.Inputs[0].SourceSpan.CharEnd)
+			for qi, q := range corpus.Queries {
+				if q.Judgments[0].DocumentID != doc.ID {
+					continue
+				}
+				target := targets[q.ID]
+				require.NotEmpty(t, target)
+				byteStart := strings.Index(doc.Text, target)
+				require.GreaterOrEqual(t, byteStart, 0)
+				require.Equal(t, byteStart, strings.LastIndex(doc.Text, target), "target must be unique")
+				start := utf8.RuneCountInString(doc.Text[:byteStart])
+				finish := start + utf8.RuneCountInString(target)
+				runes := []rune(doc.Text)
+				for i, generated := range generation.Inputs {
+					span := generated.SourceSpan
+					lo, hi := max(start, span.CharStart), min(finish, span.CharEnd)
+					if lo >= hi || strings.TrimSpace(string(runes[lo:hi])) == "" {
+						continue
+					}
+					id := fmt.Sprintf("%s#%d", doc.ID, i)
+					passages.Queries[qi].Judgments = append(passages.Queries[qi].Judgments, embeddingeval.Judgment{DocumentID: id, Grade: 1})
+					if lo > start || hi < finish {
+						split[q.ID] = true
+					}
+				}
 			}
 			for i, input := range inputs {
 				rendered := policy.ModelInput.EncodeDocument(input.Text)
@@ -113,28 +150,40 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 				require.LessOrEqual(t, generation.Inputs[i].RenderedTokens, policy.MaxInputTokens)
 				vector, err := runner.embed(t.Context(), input)
 				require.NoError(t, err)
-				rows[doc.ID] = append(rows[doc.ID], vector)
+				id := fmt.Sprintf("%s#%d", doc.ID, i)
+				rows[id] = vector
+				passages.Documents = append(passages.Documents, embeddingeval.Document{ID: id, Text: input.Text})
 			}
 			renderedTokens += generation.TotalRenderedTokens
 		}
+		corpora[formatter] = passages
 		t.Logf("%s indexing total = %d rendered unicode-runes including document prefixes", formatter, renderedTokens)
 	}
 	require.NotEqual(t, systems[0].RecipeFingerprint, systems[1].RecipeFingerprint)
-	for _, group := range []string{"cut-", "whole-"} {
-		subset := corpus
-		subset.Queries = nil
-		for _, query := range corpus.Queries {
-			if strings.HasPrefix(query.ID, group) {
-				subset.Queries = append(subset.Queries, query)
-			}
+	for _, q := range corpus.Queries {
+		if strings.HasPrefix(q.ID, "cut-") {
+			require.True(t, split[q.ID], "cut control must be split by a policy: %s", q.ID)
 		}
-		report, err := embeddingeval.Evaluate(t.Context(), subset, systems, 1, runner)
-		require.NoError(t, err)
-		require.Len(t, report.Systems, 2)
-		for _, system := range report.Systems {
-			require.Len(t, system.Trials[0].Queries, len(subset.Queries))
-			t.Logf("%s %s %s queries=%d document hit@1=%.3f MRR=%.3f", corpus.ID, system.System.ID,
-				strings.TrimSuffix(group, "-"), len(subset.Queries), system.Aggregate.HitAt1.Mean, system.Aggregate.MRR.Mean)
+		if strings.HasPrefix(q.ID, "whole-") {
+			require.False(t, split[q.ID], "whole control must stay whole: %s", q.ID)
+		}
+	}
+	for _, system := range systems {
+		for _, group := range []string{"cut-", "whole-"} {
+			subset := corpora[system.ID]
+			subset.Queries = nil
+			for _, query := range corpora[system.ID].Queries {
+				if strings.HasPrefix(query.ID, group) {
+					require.NotEmpty(t, query.Judgments, "target must overlap a passage: %s", query.ID)
+					subset.Queries = append(subset.Queries, query)
+				}
+			}
+			report, err := embeddingeval.Evaluate(t.Context(), subset, []embeddingeval.System{system}, 1, runner)
+			require.NoError(t, err)
+			result := report.Systems[0]
+			require.Len(t, result.Trials[0].Queries, len(subset.Queries))
+			t.Logf("%s %s %s queries=%d passage hit@1=%.3f MRR=%.3f", corpus.ID, system.ID,
+				strings.TrimSuffix(group, "-"), len(subset.Queries), result.Aggregate.HitAt1.Mean, result.Aggregate.MRR.Mean)
 		}
 	}
 }
@@ -143,7 +192,7 @@ type chunkRunner struct {
 	client        *openaicompat.Client
 	authorization document.EmbeddingAuthorization
 	contract      document.ModelInputContract
-	vectors       map[string]map[string][][]float32
+	vectors       map[string]map[string][]float32
 }
 
 func (r *chunkRunner) embed(ctx context.Context, input document.EmbeddingInput) ([]float32, error) {
@@ -172,12 +221,8 @@ func (r *chunkRunner) Search(ctx context.Context, system embeddingeval.System, _
 		return embeddingeval.SearchResult{}, err
 	}
 	var neighbors []vectorindex.Neighbor
-	for id, chunks := range r.vectors[system.ID] {
-		best := -1.0
-		for _, chunk := range chunks {
-			best = max(best, vectorindex.Cosine(vector, chunk))
-		}
-		neighbors = append(neighbors, vectorindex.Neighbor{InputKey: id, Score: best})
+	for id, chunk := range r.vectors[system.ID] {
+		neighbors = append(neighbors, vectorindex.Neighbor{InputKey: id, Score: vectorindex.Cosine(vector, chunk)})
 	}
 	vectorindex.SortNeighbors(document.VectorMetricCosine, neighbors)
 	var result embeddingeval.SearchResult

@@ -24,7 +24,8 @@
           "document_id": "orchard",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "During a frost warning the gardener covers pear blossoms with wool."
     },
     {
       "id": "cut-end-orchard",
@@ -34,7 +35,8 @@
           "document_id": "orchard",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The orchard pump stops whenever the irrigation tank falls below half full."
     },
     {
       "id": "whole-orchard",
@@ -44,7 +46,8 @@
           "document_id": "orchard",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The orchard supplies fresh pears to the village market on Saturdays."
     },
     {
       "id": "cut-start-depot",
@@ -54,7 +57,8 @@
           "document_id": "depot",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "Before a storm arrives the mechanic moves all bicycles indoors."
     },
     {
       "id": "cut-end-depot",
@@ -64,7 +68,8 @@
           "document_id": "depot",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The depot alarm sounds if a charging battery gets hotter than forty degrees."
     },
     {
       "id": "whole-depot",
@@ -74,7 +79,8 @@
           "document_id": "depot",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The depot lends spare bicycles to commuters with a monthly pass."
     },
     {
       "id": "cut-start-theatre",
@@ -84,7 +90,8 @@
           "document_id": "theatre",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "After the final show the stage crew rolls the curtains into tubes."
     },
     {
       "id": "cut-end-theatre",
@@ -94,7 +101,8 @@
           "document_id": "theatre",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The theatre lights dim when the conductor raises a silver baton."
     },
     {
       "id": "whole-theatre",
@@ -104,7 +112,8 @@
           "document_id": "theatre",
           "grade": 1
         }
-      ]
+      ],
+      "target_sentence": "The theatre hosts a free puppet show for children every Sunday."
     }
   ]
 }

@@ -521,7 +521,9 @@ does not add heading context to the embedding input.
 Docbank reserves one sixteenth of `MaxTokens` (rounded down) on each side
 in both the content and provider token budgets. With Nomic's 1,024-rune limit,
 the 17-rune document prefix leaves 879 runes for the passage and up to 64 on
-each side. Long sentences may still be incomplete. Docbank recounts the
+each side. This reservation also shortens passages when no context is needed;
+it bounds worst-case indexing cost instead of adapting the passage budget per cut.
+Long sentences may still be incomplete. Docbank recounts the
 expanded text and the full provider input. If either exceeds its limits, or
 the passage was truncated, Docbank embeds the plain passage.
 
@@ -567,9 +569,10 @@ the default until measured results justify a different recipe.
 
 To compare chunk policies offline, run `go test -tags fts5 ./scripts/rerank-eval
 -run '^TestSyntheticChunkPolicyComparison$' -count=1 -v`. The fixture ranks
-three synthetic documents by their best chunk's cosine similarity for six
-queries about sentences cut by either policy and three whole-sentence controls.
-It reports document hit@1, mean reciprocal rank and total rendered rune counts.
+individual passages by cosine similarity for six queries about sentences cut by
+either policy and three whole-sentence controls. A passage is relevant when its
+plain source span overlaps non-whitespace text in the target sentence. It
+reports passage-level hit@1, mean reciprocal rank and total rendered rune counts.
 Hashed words exercise the comparison only. Model quality remains unmeasured.
 
 For the same comparison with a local OpenAI-compatible Nomic service, set
