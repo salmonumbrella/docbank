@@ -377,7 +377,7 @@ func (fitter *inputFitter) fit(start, end int, limits chunkLimits, ordinal int) 
 		return fittedInput{}, err
 	}
 	if byteEnd == 0 {
-		// Truncation uses the full provider budget: it cannot carry context.
+		// Truncated passages cannot carry context, so use the full token budget.
 		limits.renderedTokens = fitter.policy.MaxInputTokens
 		return fitter.truncateOrReject(start, limits, ordinal)
 	}

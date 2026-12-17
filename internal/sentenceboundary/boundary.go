@@ -14,9 +14,6 @@ import (
 var paragraphBreak = regexp.MustCompile("(?m)\\n[ \\t\\r]*\\n|^[ \\t]*(?:`{3,}|~{3,})[ \\t\\r]*(?:\\n|$)")
 var hardWrap = strings.NewReplacer("\n", " ", "\r", " ")
 
-// Breaks returns paragraph separator byte ranges.
-func Breaks(text string) [][]int { return paragraphBreak.FindAllStringIndex(text, -1) }
-
 // Normalize replaces hard wraps without changing byte offsets.
 func Normalize(text string) string { return hardWrap.Replace(text) }
 
@@ -24,7 +21,7 @@ func Normalize(text string) string { return hardWrap.Replace(text) }
 // Normalization preserves byte offsets, so the ranges also address the source.
 func Spans(text string) []Span {
 	var spans []Span
-	breaks := Breaks(text)
+	breaks := paragraphBreak.FindAllStringIndex(text, -1)
 	breaks = append(breaks, []int{len(text), len(text)})
 	start := 0
 	for _, boundary := range breaks {

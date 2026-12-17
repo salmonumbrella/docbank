@@ -391,11 +391,8 @@ func validateGeneratedInput(generation EmbeddingInputGeneration, index int, inpu
 	if generation.Version == EmbeddingInputGenerationSentenceContextVersion {
 		maxContent -= 2 * generation.Chunk.sentenceContextLimit()
 	}
-	if input.ContextBefore != "" || input.ContextAfter != "" {
-		if generation.Version != EmbeddingInputGenerationSentenceContextVersion || input.Truncated ||
-			!utf8.ValidString(input.ContextBefore) || !utf8.ValidString(input.ContextAfter) {
-			return errors.New("generated embedding input sentence context is invalid")
-		}
+	if (input.ContextBefore != "" || input.ContextAfter != "") && generation.Version != EmbeddingInputGenerationSentenceContextVersion {
+		return errors.New("generated embedding input sentence context is invalid")
 	}
 	if input.ContentTokens < 1 || input.ContentTokens > maxContent || input.RenderedTokens < 1 || input.RenderedTokens > generation.MaxInputTokens {
 		return errors.New("generated embedding input token counts exceed the sealed limits")

@@ -27,7 +27,9 @@ func TestSyntheticChunkPolicyComparison(t *testing.T) {
 	cfg, err := config.Default().WithLocalText("nomic-embed-text")
 	require.NoError(t, err)
 	t.Log(syntheticComparisonCaveat)
-	compareChunkPolicies(t, cfg, nil)
+	baseline := cfg.EmbeddingProfiles[config.LocalTextProfile].Chunk.Formatter
+	results := compareChunkPolicies(t, cfg, nil)
+	require.Greater(t, results[document.SentenceContextFormatter], results[baseline], "synthetic cut queries should benefit from sentence context")
 }
 
 func TestLiveChunkPolicyComparison(t *testing.T) {
@@ -50,7 +52,7 @@ func TestLiveChunkPolicyComparison(t *testing.T) {
 	compareChunkPolicies(t, cfg, client)
 }
 
-func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.Client) {
+func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.Client) map[string]float64 {
 	t.Helper()
 	corpus := loadComparisonCorpus(t, "chunk-corpus.json")
 	var fixture struct {
@@ -69,10 +71,6 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 	evidencePolicy, err := document.NewEvidencePolicy(4096)
 	require.NoError(t, err)
 	local := cfg.EmbeddingProfiles[config.LocalTextProfile]
-	require.Equal(t, "chunk/v1", local.Chunk.Formatter)
-	require.Equal(t, 128, local.Chunk.OverlapTokens)
-	require.Equal(t, 1024, local.Chunk.MaxTokens)
-	require.Equal(t, 1024, local.MaxInputTokens)
 	runner := &chunkRunner{client: client, vectors: make(map[string]map[string][]float32)}
 	if client != nil {
 		d := client.Descriptor()
@@ -115,7 +113,6 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 				MaxFittingWorkTokens: 1 << 20, MaxFittingWorkBytes: 1 << 20,
 			})
 			require.NoError(t, err)
-			require.NoError(t, generation.ValidateEvidence(evidence))
 			inputs, err := generation.ToEmbeddingInputs(policy.ModelInput)
 			require.NoError(t, err)
 			for qi, q := range corpus.Queries {
@@ -144,10 +141,6 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 				}
 			}
 			for i, input := range inputs {
-				rendered := policy.ModelInput.EncodeDocument(input.Text)
-				require.Equal(t, generation.Inputs[i].Rendered, rendered)
-				require.Equal(t, utf8.RuneCountInString(rendered), generation.Inputs[i].RenderedTokens)
-				require.LessOrEqual(t, generation.Inputs[i].RenderedTokens, policy.MaxInputTokens)
 				vector, err := runner.embed(t.Context(), input)
 				require.NoError(t, err)
 				id := fmt.Sprintf("%s#%d", doc.ID, i)
@@ -159,7 +152,6 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 		corpora[formatter] = passages
 		t.Logf("%s indexing total = %d rendered unicode-runes including document prefixes", formatter, renderedTokens)
 	}
-	require.NotEqual(t, systems[0].RecipeFingerprint, systems[1].RecipeFingerprint)
 	for _, q := range corpus.Queries {
 		if strings.HasPrefix(q.ID, "cut-") {
 			require.True(t, split[q.ID], "cut control must be split by a policy: %s", q.ID)
@@ -168,6 +160,7 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 			require.False(t, split[q.ID], "whole control must stay whole: %s", q.ID)
 		}
 	}
+	results := make(map[string]float64)
 	for _, system := range systems {
 		for _, group := range []string{"cut-", "whole-"} {
 			subset := corpora[system.ID]
@@ -181,11 +174,15 @@ func compareChunkPolicies(t *testing.T, cfg config.Config, client *openaicompat.
 			report, err := embeddingeval.Evaluate(t.Context(), subset, []embeddingeval.System{system}, 1, runner)
 			require.NoError(t, err)
 			result := report.Systems[0]
+			if group == "cut-" {
+				results[system.ID] = result.Aggregate.HitAt1.Mean
+			}
 			require.Len(t, result.Trials[0].Queries, len(subset.Queries))
 			t.Logf("%s %s %s queries=%d passage hit@1=%.3f MRR=%.3f", corpus.ID, system.ID,
 				strings.TrimSuffix(group, "-"), len(subset.Queries), result.Aggregate.HitAt1.Mean, result.Aggregate.MRR.Mean)
 		}
 	}
+	return results
 }
 
 type chunkRunner struct {

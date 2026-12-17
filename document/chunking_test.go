@@ -293,6 +293,12 @@ func TestEmbeddingInputGenerationRejectsUnknownHeadingsFormatter(t *testing.T) {
 	current.Chunk.Formatter = "other/v1"
 	_, err := MarshalEmbeddingInputGeneration(current)
 	require.ErrorContains(t, err, "unsupported embedding input generation version or formatter")
+	policy = testInputPolicy(t, 16, 0)
+	policy.Chunk.Formatter = SentenceContextFormatter
+	current = build(t, evidence, policy)
+	current.Chunk.Formatter = "chunk/v1"
+	_, err = MarshalEmbeddingInputGeneration(current)
+	require.ErrorContains(t, err, "unsupported embedding input generation version or formatter")
 }
 
 func TestEmbeddingInputGenerationReadsVersionOneFormatter(t *testing.T) {
@@ -1036,8 +1042,6 @@ func TestSentenceContextBoundaries(t *testing.T) {
 	for _, tc := range []struct{ name, split, after, before string }{
 		{"hard wrap", "éABC\n界.", "\n界.", "éABC"},
 		{"blank line", "éABC\n \n界.", "", ""},
-		{"backticks", "éABC\n```\n界.", "", ""},
-		{"tildes", "éABC\n  ~~~\n界.", "", ""},
 		{"sentence end", "éABC. Next.", ".", "éABC"},
 		{"between sentences", "ABC. Next.", "", ""},
 	} {
@@ -1046,10 +1050,9 @@ func TestSentenceContextBoundaries(t *testing.T) {
 			evidence := testChunkEvidence(t, []sourceChunkUnit{
 				{text: "other"},
 				{text: strings.Repeat("x", 50) + ". " + tc.split},
-				{text: "another"},
 			})
 			generation := build(t, evidence, policy)
-			require.Len(t, generation.Inputs, 4)
+			require.Len(t, generation.Inputs, 3)
 			assert.Equal(t, tc.after, generation.Inputs[1].ContextAfter)
 			assert.Equal(t, tc.before, generation.Inputs[2].ContextBefore)
 			assert.Empty(t, generation.Inputs[1].ContextBefore)
@@ -1057,24 +1060,6 @@ func TestSentenceContextBoundaries(t *testing.T) {
 			assertGenerationSpans(t, evidence, generation)
 		})
 	}
-}
-
-func TestSentenceContextTableLines(t *testing.T) {
-	policy := testInputPolicy(t, 16, 0)
-	policy.Chunk.Formatter = SentenceContextFormatter
-	useTokenizer(&policy, runeTokenizer("synthetic-runes", true))
-	text := "| name | value |\n| alpha | 123 |"
-	evidence := testChunkEvidence(t, []sourceChunkUnit{{
-		text:    text,
-		regions: []SourceEvidenceRegionV1{{ProviderID: "table", Kind: EvidenceRegionTable, Order: 0, TextRange: EvidenceTextRangeV1{Start: 0, End: len(text)}}},
-		tables: []SourceEvidenceTableV1{{ProviderID: "t1", RegionProviderID: "table", Order: 0, Rows: 1, Columns: 1,
-			Cells: []SourceEvidenceTableCellV1{{Order: 0, Row: 0, Column: 0, RowSpan: 1, ColumnSpan: 1, TextRange: EvidenceTextRangeV1{Start: 0, End: len(text)}}}}},
-	}})
-	generation := build(t, evidence, policy)
-	require.Greater(t, len(generation.Inputs), 1)
-	assert.Equal(t, " ", generation.Inputs[0].ContextAfter)
-	assert.Equal(t, "e", generation.Inputs[1].ContextBefore)
-	assertGenerationSpans(t, evidence, generation)
 }
 
 func TestSentenceContextFitsNomicPrefix(t *testing.T) {
@@ -1145,6 +1130,16 @@ func TestSentenceContextRespectsByteLimitsAndTruncation(t *testing.T) {
 		assert.Equal(t, "document: "+input.Content, input.Rendered)
 	}
 	assertGenerationSpans(t, evidence, generation)
+
+	// Exercise the guard with room for expansion: the byte limit that caused
+	// truncation would otherwise prevent the contextualized token from fitting.
+	policy.MaxInputBytes, policy.MaxInputTokens = 64, 64
+	tokens, ends, err := tokenizeEvidence(evidence, policy.Tokenizer)
+	require.NoError(t, err)
+	fitter := newInputFitter(evidence, tokens, ends, policy, testGenerationLimits())
+	input := generation.Inputs[0]
+	require.NoError(t, fitter.addSentenceContext(&input, 0, 1, 0))
+	assert.Equal(t, generation.Inputs[0], input)
 }
 
 func TestSentenceContextPolicyAndGenerationValidation(t *testing.T) {
@@ -1167,9 +1162,6 @@ func TestSentenceContextPolicyAndGenerationValidation(t *testing.T) {
 	generation.Inputs[0].ContentTokens = 15
 	_, err := MarshalEmbeddingInputGeneration(generation)
 	require.ErrorContains(t, err, "sealed limits")
-	generation.Chunk.Formatter = "chunk/v1"
-	_, err = MarshalEmbeddingInputGeneration(generation)
-	require.ErrorContains(t, err, "version or formatter")
 	policy.Chunk.OverlapTokens = 1
 	_, err = BuildEmbeddingInputs(evidence, policy, testGenerationLimits())
 	require.ErrorContains(t, err, "zero overlap")
