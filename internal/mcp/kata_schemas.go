@@ -75,7 +75,7 @@ func listKataIssuesSchemas() (schema, schema) {
 	issue := objectSchema(properties, "uid", "qualified_ref", "title", "entries")
 	return rootObjectSchema(schema{"node_id": integerSchema(1, math.MaxInt64), "cursor": stringSchema(kataevidence.MaxCursorBytes)}, "node_id"),
 		rootObjectSchema(withPrivateCache(schema{
-			"issues": arraySchema(issue, kataevidence.CitingPageSize), "next_cursor": stringSchema(kataevidence.MaxCursorBytes),
+			"issues": arraySchema(issue, kataevidence.CitingPageSize), schemaNextCursorField: stringSchema(kataevidence.MaxCursorBytes),
 		}), cacheRequired("issues")...)
 }
 

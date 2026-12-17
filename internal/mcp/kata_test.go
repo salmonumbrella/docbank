@@ -150,9 +150,10 @@ func TestKataDomainErrorsDoNotExposeDaemonDetails(t *testing.T) {
 			defer daemon.Close()
 			server := newServerWithOptionsAndDaemon(testImplementation(), ServerOptions{AllowKataWrites: true}, exportTestLease(t, daemon.URL))
 			arguments := map[string]any{"issue": "docbank#abcd"}
-			if tc.tool == "cite_kata_evidence" {
+			switch tc.tool {
+			case "cite_kata_evidence":
 				arguments = kataCiteArguments()
-			} else if tc.tool == "list_kata_issues" {
+			case "list_kata_issues":
 				arguments = map[string]any{"node_id": 7, "cursor": "old"}
 			}
 			output := exportCall(t, server, tc.tool, arguments)

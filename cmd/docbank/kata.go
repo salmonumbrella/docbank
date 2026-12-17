@@ -140,7 +140,10 @@ func writeKataIssues(out io.Writer, page kataevidence.Citing, cursorGiven bool) 
 			_, err = fmt.Fprintln(out, "No Kata issues cite this document.")
 		}
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("writing Kata issues page: %w", err)
+	}
+	return nil
 }
 
 func kataCiteSelector(cmd *cobra.Command, arg string, selection kataevidence.Selector, citationFile string) (kataevidence.Selector, error) {

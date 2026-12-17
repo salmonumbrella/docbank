@@ -22,7 +22,7 @@ const (
 	ContextPageSize  = 10
 	MaxContextOffset = MaxEntries
 
-	// Eight complete issues fit both Kata's compact response and MCP's two copies of each entry.
+	// CitingPageSize fits complete issues in Kata's compact response and MCP's two copies of each entry.
 	CitingPageSize = 8
 	MaxCursorBytes = 1024
 	MaxTitleChars  = 512
