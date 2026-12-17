@@ -32,10 +32,11 @@ child daemon acquires the target-tree lock.
 A demo starts in a fresh root with an explicit environment. Only the launched
 child has that environment, so the launcher uses the normal launch lock and
 accepts only that PID's loopback record and ownership proof. It never replaces
-a competing owner. Reset inventories the directory without a daemon, takes
-the exclusive lock on that same open root, repeats the checks and removes the
-marker last. A change cursor cannot account for settings and other local files,
-so every reset needs explicit confirmation.
+a competing owner. Reset preview hashes the stopped demo under the exclusive
+lock, starts an isolated daemon to list documents and tags, then stops it
+and compares the digest after reacquiring the lock. The preview daemon uses
+fixed settings and skips background jobs and file logging. A confirmed reset
+checks the digest under the lock again and removes the marker last.
 
 When a change makes old clients unsafe against a new daemon, or vice versa,
 bump the daemon protocol revision even when both development binaries still

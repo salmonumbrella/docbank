@@ -188,12 +188,6 @@ func serveDaemon(ctx context.Context, ready func(serveReady)) (retErr error) {
 	}()
 	defer func() { _ = root.Close() }()
 	defer func() { _ = lock.Release() }()
-	if os.Getenv("DOCBANK_DEMO_ISOLATED") == "1" {
-		config, err := readDemoConfig(root)
-		if err != nil || !bytes.Equal(config, []byte(demoConfig)) {
-			return errors.New("demo config.toml changed or missing")
-		}
-	}
 	if err := docweb.RemoveBootstrap(layout.Root); err != nil {
 		return err
 	}
