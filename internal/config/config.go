@@ -1979,10 +1979,11 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 	return profile, nil
 }
 
-// validateProcessingFolders requires one clean folder per route below the
-// root and a profile that builds and embeds only text chunks and retains the
-// sanitized Markdown, so the lane never sends original bytes to an embedder. The daemon applies the store's node-name
-// rule, which config can't import.
+// validateProcessingFolders requires each route to name a distinct clean folder
+// below the root and a profile that embeds only rendition text chunks and keeps
+// the sanitized Markdown, so the lane never sends original bytes to an
+// embedder. The daemon checks node names, because config can't import the
+// store's rule.
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {

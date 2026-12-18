@@ -701,7 +701,8 @@ policy from [Text-service configuration](#text-service-configuration). For
 The profile's ordinary build consent authorizes both stages; a watch embedding
 grant does not. Run `docbank processing plan <path> --profile <name>` on one
 file in the folder to review both endpoints, then grant consent once with
-`processing build --consent`. The `process:folder:<profile>` worker then
+`docbank processing build <path> --profile <name> --plan-fingerprint <fingerprint> --consent`,
+using the fingerprint the plan prints. The `process:folder:<profile>` worker then
 processes the files already in the folder as well as new ones. If the profile's
 build consent is already active, adding the route and restarting the daemon
 backfills the whole folder immediately. To count the files in the folder first,
