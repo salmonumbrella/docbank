@@ -712,17 +712,15 @@ The worker skips files the profile can't convert, reuses retained Markdown when
 only embedding failed, and catches up after a restart or an embedding server
 outage. A file that Docling rejects for good is logged once per version and
 retried after the next restart. Until per-stage status exists, the daemon log is
-the only place to see these failures. While files are waiting, the folder keeps
-an automatically started daemon running. While Docling is unreachable, the
-rendition retries without a limit, so the daemon keeps running until Docling
-returns.
+the only place to see these failures. While Docling is unreachable, the
+rendition retries without a limit, so an automatically started daemon keeps
+running until Docling returns.
 
 A file moved into the folder is processed; a file moved out keeps its published
 results and gets no new work. Revoking consent or changing either endpoint stops
 the worker until you grant consent for the changed profile. Route changes take
 effect when the daemon restarts.
 
-A watch into a routed folder needs no `profile` of its own.
 `docbank processing local --embedding-server` selects a profile for the whole
 vault, so the folder limit no longer applies to that profile.
 
