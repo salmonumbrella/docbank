@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -66,6 +67,47 @@ func checkMissingProcessingTargets(t *testing.T, open func(*testing.T) *Store) {
 	require.Empty(t, suppressed, "another profile has its own suppression identity")
 }
 
+func checkMissingFolderProcessingTargets(t *testing.T, open func(*testing.T) *Store) {
+	t.Helper()
+	s := open(t)
+	ctx := t.Context()
+	year, err := s.MkdirAll(ctx, "/scans/2026")
+	require.NoError(t, err)
+	scans, err := s.NodeByPath(ctx, "/scans")
+	require.NoError(t, err)
+	old, err := s.MkdirAll(ctx, "/scans/old")
+	require.NoError(t, err)
+	other, err := s.MkdirAll(ctx, "/other")
+	require.NoError(t, err)
+	file := func(parent Node, name string) Node {
+		t.Helper()
+		node, err := s.CreateFile(ctx, parent.ID, name, fakeHash("a1"), 12, "text/plain")
+		require.NoError(t, err)
+		return node
+	}
+	top, nested := file(scans, "top.txt"), file(year, "nested.txt")
+	file(old, "trashed.txt")
+	outside := file(other, "outside.txt")
+	old, err = s.NodeByID(ctx, old.ID)
+	require.NoError(t, err)
+	_, _, err = s.Trash(ctx, old.ID, old.Revision)
+	require.NoError(t, err)
+	list := func(after string, limit int, folders ...int64) []string {
+		t.Helper()
+		items, err := s.MissingFolderProcessingTargetsAfter(ctx, fakeHash("f1"), after, 1, limit, folders)
+		require.NoError(t, err)
+		return versionIDsForLocalText(items)
+	}
+	want := []string{top.CurrentVersionID, nested.CurrentVersionID}
+	slices.Sort(want)
+	require.Equal(t, want, list("", 10, scans.ID, year.ID), "nested routes list a version once; a trashed subtree is excluded")
+	require.Equal(t, want[:1], list("", 1, scans.ID))
+	require.Equal(t, want[1:], list(want[0], 10, scans.ID))
+	require.Equal(t, []string{outside.CurrentVersionID}, list("", 10, other.ID))
+	require.Empty(t, list("", 10))
+	require.Empty(t, list("", 10, old.ID), "a trashed folder selects nothing")
+}
+
 func checkLocalTextEmbeddingHeads(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	s, version, profile, attachment := seedEmbeddingCatalog(t, open(t))
@@ -120,8 +162,16 @@ func checkLocalTextEmbeddingHeads(t *testing.T, open func(*testing.T) *Store) {
 	require.Empty(t, watched("inbox"), "the watch's latest bytes must be the current version")
 	_, err = s.db.ExecContext(t.Context(), `UPDATE watch_sources SET size=$1 WHERE node_id=$2`, content.Size, content.NodeID)
 	require.NoError(t, err)
+	inFolder := func() []string {
+		t.Helper()
+		items, err := s.MissingFolderProcessingTargetsAfter(t.Context(), profile.Fingerprint, "", 2, 100, []int64{s.RootID()})
+		require.NoError(t, err)
+		return versionIDsForLocalText(items)
+	}
+	require.Contains(t, inFolder(), version)
 	publish(record)
 	require.Empty(t, watched("inbox"))
+	require.NotContains(t, inFolder(), version, "published heads settle a folder target")
 	retained, err = s.HasEmbeddingHeads(t.Context(), profile.Fingerprint, "chunk")
 	require.NoError(t, err)
 	require.True(t, retained)

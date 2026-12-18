@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -222,6 +223,141 @@ func TestDaemonWatchMediaProfilesAdmitImports(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	require.Equal(t, map[string][]string{"documents": {"report.pdf"}, "asr": {"memo.wav"}}, received)
+}
+
+// folderLaneConfig routes /scans to a Docling document profile that embeds
+// text chunks through a synthetic OpenAI-compatible server.
+func folderLaneConfig(t *testing.T, doclingURL, embeddingURL string) config.Config {
+	t.Helper()
+	const embeddingKey = "DOCBANK_TEST_FOLDER_EMBEDDING_KEY"
+	embeddingConfig, _ := syntheticLoopbackOpenAIConfig(t, embeddingURL, embeddingKey)
+	t.Setenv(embeddingKey, "synthetic-embedding-key")
+	cfg, _ := doclingDocumentProcessingConfig(t, doclingURL)
+	cfg.EmbeddingProfiles = embeddingConfig.EmbeddingProfiles
+	cfg.CredentialBindings["semantic"] = embeddingConfig.CredentialBindings["semantic"]
+	embedding := cfg.EmbeddingProfiles["semantic"]
+	embedding.Chunk.Tokenizer = "unicode-runes"
+	cfg.EmbeddingProfiles["semantic"] = embedding
+	profile := cfg.ProcessingProfiles["documents"]
+	profile.Embeddings = []string{"semantic"}
+	cfg.ProcessingProfiles["documents"] = profile
+	cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans", Profile: "documents"}}
+	cfg.Server.APIKey = daemonASRAPIKey
+	return cfg
+}
+
+func TestDaemonProcessingFolderBuildsAndEmbedsEveryImport(t *testing.T) {
+	var submissions, embeddingCalls atomic.Int64
+	docling := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/convert/file/async":
+			submissions.Add(1)
+			_, err := io.Copy(io.Discard, r.Body)
+			assert.NoError(t, err)
+			_, err = io.WriteString(w, `{"task_id":"synthetic-task","task_type":"convert","task_status":"pending"}`)
+			assert.NoError(t, err)
+		case "/v1/status/poll/synthetic-task":
+			_, err := io.WriteString(w, `{"task_id":"synthetic-task","task_type":"convert","task_status":"success"}`)
+			assert.NoError(t, err)
+		case "/v1/result/synthetic-task":
+			assert.NoError(t, json.MarshalWrite(w, map[string]any{"document": map[string]any{
+				"filename": "scan.pdf", "md_content": "# Synthetic needle scan\n", "json_content": map[string]any{
+					"schema_name": "DoclingDocument", "version": "1.7.0", "pages": map[string]any{"1": map[string]any{}},
+					"texts": []any{map[string]any{"text": "Synthetic needle scan", "prov": []any{map[string]any{"page_no": 1}}}},
+				}}, "status": "success", "errors": []any{}}))
+		default:
+			t.Errorf("unexpected Docling route %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(docling.Close)
+	embedder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		embeddingCalls.Add(1)
+		var request struct {
+			Input []string `json:"input"`
+		}
+		if !assert.NoError(t, json.UnmarshalRead(r.Body, &request)) {
+			return
+		}
+		data := make([]map[string]any, len(request.Input))
+		for i := range data {
+			data[i] = map[string]any{"index": i, "embedding": []float32{1, 2}, "object": "embedding"}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		assert.NoError(t, json.MarshalWrite(w, map[string]any{"data": data, "model": "synthetic-model", "object": "list"}))
+	}))
+	t.Cleanup(embedder.Close)
+	cfg := folderLaneConfig(t, docling.URL, embedder.URL)
+	require.NoError(t, cfg.Validate())
+	root := t.TempDir()
+	writeDaemonEmbeddingConfig(t, root, cfg)
+	t.Setenv("DOCBANK_HOME", root)
+	t.Setenv("DOCBANK_TEST_DOCLING_KEY", daemonASRProviderKey)
+	_, ready := startServeReady(t)
+	var workers []string
+	for _, job := range ready.jobs.Snapshot() {
+		workers = append(workers, job.Name)
+	}
+	require.Contains(t, workers, "process:folder:documents")
+	require.NotContains(t, workers, "embed:local-text:documents")
+	daemon := daemonconn.New("http://"+waitForDaemon(t, root).Address, cfg.Server.APIKey)
+	t.Cleanup(func() { require.NoError(t, daemon.Close()) })
+
+	add := func(destination, name string) *api.Node {
+		t.Helper()
+		source := filepath.Join(t.TempDir(), name)
+		require.NoError(t, os.WriteFile(source, append(mediatest.PDF(), "\n%"+name+"\n"...), 0o600))
+		_, err := runCLI(t, "add", source, "--dest", destination)
+		require.NoError(t, err)
+		node, err := daemon.API().ResolvePath(t.Context(), &apiclient.ResolvePathRequestOptions{
+			Query: &apiclient.ResolvePathQuery{Path: destination + "/" + name},
+		})
+		require.NoError(t, err)
+		return node
+	}
+	outside := add("/other", "outside.pdf")
+	settleDaemon(t)
+	selector := api.ProcessingSelector{NodeID: outside.ID, ContentVersionID: outside.CurrentVersionID, Profile: "documents"}
+	plan, err := daemon.API().PlanDocumentProcessing(t.Context(), &apiclient.PlanDocumentProcessingRequestOptions{
+		Body: &api.ProcessingPlanRequest{Selector: selector},
+	})
+	require.NoError(t, err)
+	_, err = daemon.API().GrantDocumentProcessingConsent(t.Context(), &apiclient.GrantDocumentProcessingConsentRequestOptions{
+		Body: &api.ProcessingConsentGrantRequest{Selector: selector, PlanFingerprint: plan.Fingerprint},
+	})
+	require.NoError(t, err)
+	add("/scans", "scan.pdf")
+	settleDaemon(t)
+	require.EqualValues(t, 1, submissions.Load(), "only the folder's file goes to Docling")
+	require.Positive(t, embeddingCalls.Load(), "the folder's chunks are embedded without a per-file build")
+}
+
+func TestDaemonRejectsProcessingFolderStartup(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*config.Config)
+		want   string
+	}{
+		{name: "profile without runtime", mutate: func(cfg *config.Config) {
+			profile := cfg.RenditionProfiles["documents"]
+			profile.Runtime = nil
+			cfg.RenditionProfiles["documents"] = profile
+		}, want: `processing folder "/scans" profile "documents" has no executable runtime`},
+		{name: "invalid node name", mutate: func(cfg *config.Config) {
+			cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans/a\x00b", Profile: "documents"}}
+		}, want: `processing folder "/scans/a\x00b": invalid name`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+			tc.mutate(&cfg)
+			require.NoError(t, cfg.Validate())
+			root := t.TempDir()
+			writeDaemonEmbeddingConfig(t, root, cfg)
+			t.Setenv("DOCBANK_HOME", root)
+			require.ErrorContains(t, runServe(t.Context()), tc.want)
+		})
+	}
 }
 
 func TestWatchProfileNames(t *testing.T) {

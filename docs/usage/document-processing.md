@@ -981,6 +981,11 @@ completes, the retained Markdown is available through the rendition read API and
 lexical search, while the original bytes stay unchanged. PDF output can retain
 exact page locations; other supported formats report degraded provenance.
 
+To convert and embed every file in one folder without a per-file build, route
+the folder to the profile as a
+[processing folder](../configuration.md#processing-folders) and grant consent
+once.
+
 To convert on a separate machine with durable recovery, select a
 [conversion worker profile](conversion-worker.md#route-a-docbank-profile-to-the-worker)
 instead. It uses the same plan, consent, and build steps for PDF, PPTX, XLSX,
