@@ -149,6 +149,7 @@ public_origin = ""             # empty = loopback web origin; set = 32+ char api
 allowed_hosts = []             # extra exact host[:port] authorities; needs public_origin
 trust_private_network = false  # explicit trust for non-loopback HTTP
 session_lifetime = "24h"       # key-login lifetime, 1m..2160h; 0 = 24h
+place_language = "en"          # language of photo location names
 timeline_timezone = ""         # default zone for document date searches; empty = UTC
 
 [mcp.http]
@@ -228,6 +229,9 @@ exclude_patterns = ["*.swp"]
   slash. The daemon rejects dot segments and reserved API prefixes such as
   `/api`, `/health`, and `/docs`. The CLI keeps using its root API endpoints.
   See [proxy subpaths](usage/web.md#serve-docbank-under-a-path).
+- **`[web] place_language`.** Choose the language of **Location** in photo filters for all API clients. Restart the daemon after changing it.
+  The default is English. If a code is invalid, the error lists the supported codes; `zht` selects Traditional Chinese.
+  Missing translations fall back to English or the source name. In Query syntax, `location:` accepts names in any supported language.
 - **`[web] timeline_timezone`.** The zone document date searches use when a
   query names none, such as `America/Toronto`. An empty value means `UTC`. A
   saved search keeps the zone it was saved with. **Settings → Date search** in

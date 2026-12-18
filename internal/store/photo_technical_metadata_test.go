@@ -397,8 +397,8 @@ func TestPhotoTechnicalMetadataRecipeChangeReprojectsOnOpen(t *testing.T) {
 	require.NoError(t, err)
 	gainedGeneration, err := s.PublishSourceMetadata(ctx, gained.BlobHash, fakeHash("e3"), photoCanonical(t,
 		photoMetadataField("image.exif.camera_model", "image.exif", "Model", photoString("Gained")),
-		photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString("1")),
-		photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString("2"))))
+		photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString("47.54")),
+		photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString("7.61"))))
 	require.NoError(t, err)
 	// Simulate rows from an older recipe: one stale row and one generation it left without a row.
 	_, err = s.db.ExecContext(ctx, `UPDATE photo_technical_metadata SET camera_model='Stale', body_serial_number=NULL,
@@ -420,6 +420,8 @@ func TestPhotoTechnicalMetadataRecipeChangeReprojectsOnOpen(t *testing.T) {
 		assert.Equal(t, want, *projection.Fields.CameraModel)
 		if versionID == stale.CurrentVersionID {
 			require.Equal(t, new("Body-001"), projection.Fields.BodySerialNumber)
+		} else {
+			require.NotNil(t, projection.Fields.PlaceCityID)
 		}
 	}
 	requirePhotoLocations(t, reopened, 1)
@@ -659,6 +661,7 @@ func TestPhotoTechnicalProjectionRecipeIsPinnedToMapData(t *testing.T) {
 		"ne_10m_admin_0_countries.geojson",
 		"ne_10m_admin_1_states_provinces.geojson",
 		"ne_10m_populated_places.geojson",
+		"geonames_cities5000.tsv",
 	} {
 		compressed, err := os.ReadFile(filepath.Join("geodata", name+".gz"))
 		require.NoError(t, err)
@@ -669,10 +672,11 @@ func TestPhotoTechnicalProjectionRecipeIsPinnedToMapData(t *testing.T) {
 		sum := sha256.Sum256(data)
 		sums[name] = hex.EncodeToString(sum[:])
 	}
-	assert.Equal(t, "photo-technical/v3", PhotoTechnicalProjectionRecipe)
+	assert.Equal(t, "photo-technical/v4", PhotoTechnicalProjectionRecipe)
 	assert.Equal(t, map[string]string{
-		"ne_10m_admin_0_countries.geojson":        "27db73de0818a97f9c7beda9590d39a0c39e9ff45e8f2f32fe6c9f284945d572",
-		"ne_10m_admin_1_states_provinces.geojson": "ae0d6d65975daead72e054f3715273eda770e89386df5fc299b4cc198f9f4f20",
+		"ne_10m_admin_0_countries.geojson":        "bb61434faa02dcb150103b8b0f4d4eff55c4bbea6a8dc98e0787dfac0d4abcbf",
+		"ne_10m_admin_1_states_provinces.geojson": "cc715da2dbf6ae7e9e7f1aa80d9532704aa716e6b9be644f598646204963ce80",
+		"geonames_cities5000.tsv":                 "f289c5c285073bee4cdec6b9e15cb18db63fe68c7fc4bbd95a5fd38ce2fd0535",
 		"ne_10m_populated_places.geojson":         "91fdec1d0d1efae4d152f4ce08f11263a7e66fc7ee7a08553f7d1060e3234cc6",
 	}, sums, "the embedded map changed: bump PhotoTechnicalProjectionRecipe so stored location labels are re-derived, then update both pins here")
 }

@@ -1566,7 +1566,7 @@ func TestPhotoLexicalActiveHeads(t *testing.T) {
 	require.Equal(t, int64(1), locationPage.Total)
 	label := *locationPage.Items[0].Fields.LocationLabel
 	require.Equal(t, int64(1), browsePhotoPage(t, s, fmt.Sprintf(`{"filters":{"locations":[%q]}}`, label)).Total)
-	require.Zero(t, browsePhotoPage(t, s, `{"filters":{"locations":["Paris"]}}`).Total)
+	require.Equal(t, int64(1), browsePhotoPage(t, s, `{"filters":{"locations":["France"]}}`).Total)
 	require.Equal(t, int64(1), browsePhotoPage(t, s, `{"text":"Canon","sort":{"field":"relevance"}}`).Total)
 	value := snapshotTestQuery(t, `{"text":"Canon"}`)
 	snapshot, err := s.MaterializeQuerySnapshot(t.Context(), SnapshotRequest{Query: value})
@@ -2463,7 +2463,7 @@ func checkPhotoFacetsCountSharedValuesOnce(t *testing.T, open func(*testing.T) *
 			want["label"] = []SnapshotFacetValue{{Key: "red", Label: "red", Count: 2}}
 		}
 		want["lens"] = []SnapshotFacetValue{{Key: "Lens", Label: "Lens", Count: total}}
-		want["location"] = []SnapshotFacetValue{{Key: "Paris, Paris, France", Label: "Paris, Paris, France", Count: total - missingLocation}}
+		want["location"] = []SnapshotFacetValue{{Key: "city-2988507", Label: "Paris, France", Count: total - missingLocation}}
 		want["set"] = []SnapshotFacetValue{{Key: sets[0].ID, Label: "Live", Count: live}, {Key: sets[1].ID, Label: "Second", Count: 1}}
 		request := PhotoBrowseRequest{Query: snapshotTestQuery(t, raw)}
 		for _, dimension := range []string{"camera", "set"} {
@@ -2603,6 +2603,95 @@ func checkPhotoBrowseStructuredFilterPages(t *testing.T, open func(*testing.T) *
 				}
 			}
 			require.Nil(t, cursor)
+		})
+	}
+}
+
+func TestPhotoPlaceFacets(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.8944", "2.4094"}, {"41.9028", "12.4964"}, {"0", "-30"}} {
+		name := fmt.Sprintf("place-%d.jpg", i)
+		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
+		browsePhotoMetadata(t, s, node, name,
+			photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString(coords[0])),
+			photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString(coords[1])))
+	}
+	for _, tc := range []struct {
+		place string
+		want  int64
+	}{
+		{"Frankreich", 2}, {"france", 2}, {"Seine-Saint-Denis", 1}, {"Paris", 1}, {"パリ", 1}, {"Roma", 1}, {"Spain", 0},
+	} {
+		require.Equal(t, tc.want, browsePhotoPage(t, s, fmt.Sprintf(`{"filters":{"locations":[%q]}}`, tc.place)).Total, tc.place)
+	}
+	req := PhotoBrowseRequest{Query: snapshotTestQuery(t, `{"text":""}`), Facets: []string{"location"}}
+	for _, tc := range []struct{ language, label string }{
+		{"de", "Paris, Frankreich"}, {"es", "París, Francia"}, {"", "Paris, France"},
+	} {
+		ctx := WithQueryPlaceLanguage(t.Context(), tc.language)
+		page, err := s.ListPhotoAssets(ctx, req, nil)
+		require.NoError(t, err)
+		require.Len(t, page.Facets, 1)
+		f := page.Facets[0]
+		require.Equal(t, int64(4), *f.Total)
+		require.Equal(t, int64(1), *f.Missing)
+		require.Contains(t, f.Values, SnapshotFacetValue{Key: "city-2988507", Label: tc.label, Count: 1})
+	}
+}
+
+func TestPhotoPlaceAmbiguousNames(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	for i, coords := range [][2]string{{"39.7817", "-89.6501"}, {"42.1015", "-72.5898"}} {
+		name := fmt.Sprintf("springfield-%d.jpg", i)
+		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
+		browsePhotoMetadata(t, s, node, name,
+			photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString(coords[0])),
+			photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString(coords[1])))
+	}
+	require.Equal(t, int64(2), browsePhotoPage(t, s, `{"filters":{"locations":["Springfield"]}}`).Total)
+	req := PhotoBrowseRequest{Query: snapshotTestQuery(t, `{"text":""}`), Facets: []string{"location"}}
+	page, err := s.ListPhotoAssets(t.Context(), req, nil)
+	require.NoError(t, err)
+	require.Contains(t, page.Facets[0].Values, SnapshotFacetValue{Key: "city-4250542", Label: "Springfield, Illinois, United States of America", Count: 1})
+	require.Contains(t, page.Facets[0].Values, SnapshotFacetValue{Key: "city-4951788", Label: "Springfield, Massachusetts, United States of America", Count: 1})
+}
+
+func checkPhotoPlaceSelectedCounts(t *testing.T, open func(*testing.T) *Store) {
+	t.Helper()
+	s := open(t)
+	for i, coords := range [][2]string{{"48.8566", "2.3522"}, {"48.8944", "2.4094"}, {"41.9028", "12.4964"}} {
+		name := fmt.Sprintf("selected-place-%d.jpg", i)
+		node := browsePhotoNode(t, s, name, browseHash(name), "image/jpeg")
+		browsePhotoMetadata(t, s, node, name,
+			photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString(coords[0])),
+			photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString(coords[1])))
+	}
+	for _, tc := range []struct {
+		place string
+		count int64
+	}{
+		{"France", 2}, {"Frankreich", 2}, {"Pari\u0301s", 1}, {"Paris, Paris, France", 1}, {"city-2988507", 1}, {"city-999999999", 0},
+	} {
+		t.Run(tc.place, func(t *testing.T) {
+			raw := fmt.Sprintf(`{"filters":{"locations":[%q]}}`, tc.place)
+			req := PhotoBrowseRequest{Query: snapshotTestQuery(t, raw), Facets: []string{"location"}}
+			page, err := s.ListPhotoAssets(t.Context(), req, nil)
+			require.NoError(t, err)
+			require.Equal(t, tc.count, page.Total)
+			require.Len(t, page.Facets, 1)
+			for _, v := range page.Facets[0].Values {
+				if v.Key == tc.place {
+					require.True(t, v.Selected)
+					require.Equal(t, tc.count, v.Count)
+					if !strings.HasPrefix(tc.place, "city-") {
+						require.Equal(t, tc.place, v.Label)
+					}
+					return
+				}
+			}
+			t.Fatalf("selected location %q missing", tc.place)
 		})
 	}
 }

@@ -53,3 +53,10 @@ func resolveDocumentDateZones(resolved *query.ResolvedQuery, defaultZone string)
 	visit(resolved.Expression)
 	return zone, defaulted
 }
+
+type placeLanguageKey struct{}
+
+// WithQueryPlaceLanguage sets the presentation language for photo location facets.
+func WithQueryPlaceLanguage(ctx context.Context, language string) context.Context {
+	return context.WithValue(ctx, placeLanguageKey{}, max(0, query.PlaceLanguageIndex(language)))
+}

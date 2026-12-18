@@ -668,6 +668,13 @@ one decode of every retained source generation and one gazetteer load when any
 has GPS; it reads no original blobs. A valid GPS pair can have no label when
 the embedded Natural Earth map has no matching country or simplified boundary.
 
+SQLite 55 and PostgreSQL migration 12 index the three nullable place IDs
+on each technical projection. Country and region IDs come from Natural Earth
+polygons. City IDs come from the offline GeoNames table. Recipe v4 derives
+these from retained GPS evidence while preserving the Natural Earth label.
+A Location facet uses the most specific ID present. Its memo retains IDs,
+so presentation language does not change membership or invalidate counts.
+
 Schema 53 indexes located projections in SQLite's `photo_location_rtree`.
 Insert and delete triggers maintain the point boxes and `photo_location_index`.
 The latter assigns explicit integer keys so a `VACUUM` that renumbers implicit
