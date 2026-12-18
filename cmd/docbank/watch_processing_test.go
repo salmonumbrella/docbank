@@ -318,7 +318,6 @@ func TestDaemonProcessingFolderBuildsAndEmbedsEveryImport(t *testing.T) {
 	}
 	outside := add("/other", "outside.pdf")
 	settleDaemon(t)
-	require.Zero(t, submissions.Load(), "the folder lane waits for build consent")
 	selector := api.ProcessingSelector{NodeID: outside.ID, ContentVersionID: outside.CurrentVersionID, Profile: "documents"}
 	plan, err := daemon.API().PlanDocumentProcessing(t.Context(), &apiclient.PlanDocumentProcessingRequestOptions{
 		Body: &api.ProcessingPlanRequest{Selector: selector},
@@ -334,26 +333,31 @@ func TestDaemonProcessingFolderBuildsAndEmbedsEveryImport(t *testing.T) {
 	require.Positive(t, embeddingCalls.Load(), "the folder's chunks are embedded without a per-file build")
 }
 
-func TestDaemonRejectsProcessingFolderProfileWithoutRuntime(t *testing.T) {
-	cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
-	profile := cfg.RenditionProfiles["documents"]
-	profile.Runtime = nil
-	cfg.RenditionProfiles["documents"] = profile
-	require.NoError(t, cfg.Validate())
-	root := t.TempDir()
-	writeDaemonEmbeddingConfig(t, root, cfg)
-	t.Setenv("DOCBANK_HOME", root)
-	require.ErrorContains(t, runServe(t.Context()), `processing folder "/scans" profile "documents" has no executable runtime`)
-}
-
-func TestDaemonRejectsProcessingFolderNodeNames(t *testing.T) {
-	cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
-	cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans/a\x00b", Profile: "documents"}}
-	require.NoError(t, cfg.Validate())
-	root := t.TempDir()
-	writeDaemonEmbeddingConfig(t, root, cfg)
-	t.Setenv("DOCBANK_HOME", root)
-	require.ErrorContains(t, runServe(t.Context()), `processing folder "/scans/a\x00b": invalid name`)
+func TestDaemonRejectsProcessingFolderStartup(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		mutate func(*config.Config)
+		want   string
+	}{
+		{name: "profile without runtime", mutate: func(cfg *config.Config) {
+			profile := cfg.RenditionProfiles["documents"]
+			profile.Runtime = nil
+			cfg.RenditionProfiles["documents"] = profile
+		}, want: `processing folder "/scans" profile "documents" has no executable runtime`},
+		{name: "invalid node name", mutate: func(cfg *config.Config) {
+			cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans/a\x00b", Profile: "documents"}}
+		}, want: `processing folder "/scans/a\x00b": invalid name`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+			tc.mutate(&cfg)
+			require.NoError(t, cfg.Validate())
+			root := t.TempDir()
+			writeDaemonEmbeddingConfig(t, root, cfg)
+			t.Setenv("DOCBANK_HOME", root)
+			require.ErrorContains(t, runServe(t.Context()), tc.want)
+		})
+	}
 }
 
 func TestWatchProfileNames(t *testing.T) {

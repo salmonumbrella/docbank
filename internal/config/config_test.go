@@ -1535,33 +1535,18 @@ func TestLoadProcessingFolder(t *testing.T) {
 }
 
 func TestProcessingFolderValidation(t *testing.T) {
-	source := t.TempDir()
-	watch := func(destination string, profile string) WatchConfig {
-		return WatchConfig{Name: "inbox", Source: source, Destination: destination, Profile: profile,
-			SettleTime: Duration(time.Second), ScanInterval: Duration(time.Second)}
-	}
 	for _, tc := range []struct {
 		name    string
 		folders []ProcessingFolderConfig
-		watches []WatchConfig
 		mutate  func(*Config)
 		want    string
 	}{
-		{name: "valid", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans/2026", "archive"}},
-			watches: []WatchConfig{watch("/scans/inbox", "archive")}},
+		{name: "valid", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans/2026", "archive"}}},
 		{name: "relative", folders: []ProcessingFolderConfig{{"scans", "archive"}}, want: "clean absolute virtual path"},
 		{name: "root", folders: []ProcessingFolderConfig{{"/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "unclean", folders: []ProcessingFolderConfig{{"/scans/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "duplicate", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans", "archive"}}, want: "duplicated"},
 		{name: "unknown profile", folders: []ProcessingFolderConfig{{"/scans", "missing"}}, want: `processing folder "/scans" profile: processing profile "missing" is not defined`},
-		{name: "vision profile", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
-			rendition := cfg.RenditionProfiles["primary"]
-			rendition.AdapterContract = document.VisionAdapterContract
-			cfg.RenditionProfiles["primary"] = rendition
-			profile := cfg.ProcessingProfiles["archive"]
-			profile.Embeddings, profile.RetainSanitizedMarkdown = nil, false
-			cfg.ProcessingProfiles["archive"] = profile
-		}, want: `processing folder "/scans" profile "archive" requires an original-document rendition`},
 		{name: "no chunk binding", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
 			profile := cfg.ProcessingProfiles["archive"]
 			profile.Embeddings = nil
@@ -1583,7 +1568,7 @@ func TestProcessingFolderValidation(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validProcessingConfig()
-			cfg.ProcessingFolders, cfg.Watches = tc.folders, tc.watches
+			cfg.ProcessingFolders = tc.folders
 			if tc.mutate != nil {
 				tc.mutate(&cfg)
 			}

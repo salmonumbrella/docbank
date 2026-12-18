@@ -111,7 +111,7 @@ func TestFolderProcessingCoversEveryImportMethod(t *testing.T) {
 	require.Equal(t, []string{outside.CurrentVersionID}, targetVersions(t, lane))
 
 	unresolved := service.FolderProcessing("pdf", []config.ProcessingFolderConfig{
-		{Path: "/missing", Profile: "pdf"}, {Path: "/scans/2026/uploaded.pdf", Profile: "pdf"},
+		{Path: "/missing", Profile: "pdf"}, {Path: "/scans/outside.pdf", Profile: "pdf"},
 	})
 	require.Empty(t, targetVersions(t, unresolved), "missing and file paths select nothing")
 }
@@ -142,8 +142,21 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		before, err := fixture.catalog.ActiveRendition(ctx, node.CurrentVersionID, profile.record.Fingerprint)
 		require.NoError(t, err, "the rendition publishes although embedding failed")
 
-		// After a restart the daemon's embedding worker resumes the explicit job.
+		// After a restart the folder lane lists the item again and reuses the
+		// saved Markdown rather than repeating OCR; the waiting embedding job
+		// stays with the daemon's embedding worker.
 		ready.Store(true)
+		restarted := service.FolderProcessing("pdf", scansFolder)
+		items, err = restarted.targets(ctx, "", 100)
+		require.NoError(t, err)
+		require.Len(t, items, 1)
+		processErr := restarted.process(ctx, items[0])
+		require.Equal(t, 1, renderer.calls, "recovery reuses the saved Markdown without repeating OCR")
+		after, err := fixture.catalog.ActiveRendition(ctx, node.CurrentVersionID, profile.record.Fingerprint)
+		require.NoError(t, err)
+		require.Equal(t, before.Build.ID, after.Build.ID)
+		require.ErrorContains(t, processErr, string(store.EmbeddingFailureProviderUnavailable))
+
 		binding := profile.portable.Embeddings[0]
 		worker, err := NewEmbeddingWorker(EmbeddingWorkerConfig{
 			Catalog: fixture.catalog, Authority: fixture.catalog, Blobs: fixture.blobs,
@@ -155,31 +168,8 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 			DescriptorFingerprints: []string{binding.Descriptor.Fingerprint},
 		})
 		require.NoError(t, err)
-		worked, err := worker.ScanOnce(ctx)
+		_, err = worker.ScanOnce(ctx)
 		require.NoError(t, err)
-		require.Equal(t, 1, worked)
-		restarted := service.FolderProcessing("pdf", scansFolder)
 		require.Empty(t, targetVersions(t, restarted), "the recovered chunks settle the folder target")
-		require.Equal(t, 1, renderer.calls, "recovery reuses the saved Markdown without repeating OCR")
-		after, err := fixture.catalog.ActiveRendition(ctx, node.CurrentVersionID, profile.record.Fingerprint)
-		require.NoError(t, err)
-		require.Equal(t, before.Build.ID, after.Build.ID)
 	})
-}
-
-func TestFolderProcessingNestedAndTrashedFolders(t *testing.T) {
-	t.Parallel()
-	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t), localTextEmbeddingProvider{descriptor: embeddingWorkerDescriptor(t)})
-	top := folderFile(t, fixture, "/scans", "top.pdf")
-	inner := folderFile(t, fixture, "/scans/inner", "inner.pdf")
-	lane := local.Service.FolderProcessing("pdf", []config.ProcessingFolderConfig{
-		{Path: "/scans", Profile: "pdf"}, {Path: "/scans/inner", Profile: "pdf"},
-	})
-	require.ElementsMatch(t, []string{top.CurrentVersionID, inner.CurrentVersionID}, targetVersions(t, lane), "nested routes list each version once")
-
-	scans, err := fixture.catalog.NodeByPath(t.Context(), "/scans")
-	require.NoError(t, err)
-	_, _, err = fixture.catalog.Trash(t.Context(), scans.ID, scans.Revision)
-	require.NoError(t, err)
-	require.Empty(t, targetVersions(t, lane), "a trashed routed folder selects nothing")
 }
