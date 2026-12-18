@@ -259,6 +259,53 @@ func benchmarkPhotoBrowse(b *testing.B, assetCount, copyEvery int) {
 			require.Equal(b, int64(assetCount), *projection.Facets[0].Total)
 		}
 	})
+	b.Run("gps", func(b *testing.B) {
+		// Reuse the assets after the other cases. Keep 50 generations in
+		// the city as the rest of the library grows.
+		_, err := s.db.ExecContext(ctx, `DELETE FROM photo_technical_metadata`)
+		require.NoError(b, err)
+		start := time.Now()
+		_, err = s.db.ExecContext(ctx, `INSERT INTO photo_technical_metadata(generation_id,latitude,longitude)
+ SELECT generation_id,CASE WHEN rowid<=50 THEN 10.0 ELSE -80+(rowid%1400)*0.05 END,
+ CASE WHEN rowid<=50 THEN 20.5 WHEN rowid<=100 THEN 179.9 ELSE -170+((rowid*307)%34000)*0.01 END
+ FROM source_metadata_generations`)
+		require.NoError(b, err)
+		write := time.Since(start)
+		for _, tc := range []struct{ name, box string }{
+			{"world", "-90,-180,90,180"}, {"wide", "-89,-180,89,180"},
+			{"city", "9,20,11,21"}, {"meridian", "-90,20.49,90,20.51"}, {"antimeridian", "-90,179,90,-179"},
+		} {
+			bounds, err := query.ParseGPSOperand(tc.box)
+			require.NoError(b, err)
+			box := parsePhotoBounds(bounds)
+			candidates := box.sqliteLocationCandidates()
+			var hits int
+			require.NoError(b, s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM (`+candidates.sql+`)`, candidates.args...).Scan(&hits))
+			browse := value
+			browse.Sort = query.Sort{Field: "name", Direction: "asc"}
+			browse.Filters.GPSBounds = &bounds
+			request := PhotoBrowseRequest{Query: browse, PageSize: 50}
+			b.Run(tc.name, func(b *testing.B) {
+				var page PhotoBrowsePage
+				for b.Loop() {
+					page, err = s.ListPhotoAssets(ctx, request, nil)
+					require.NoError(b, err)
+				}
+				b.ReportMetric(float64(page.Total), "matches")
+				b.ReportMetric(float64(hits), "candidates")
+				b.ReportMetric(float64(write.Nanoseconds())/float64(distinct), "ns/projection")
+			})
+			if tc.name == "wide" {
+				b.Run("wide_gate", func(b *testing.B) {
+					resolver := queryResolver{q: s.db}
+					for b.Loop() {
+						_, err := resolver.photoLocationSeek(ctx, box)
+						require.NoError(b, err)
+					}
+				})
+			}
+		}
+	})
 }
 
 func benchmarkPhotoMixedFixture(b *testing.B, cameras, spreadYears bool) (*Store, string) {

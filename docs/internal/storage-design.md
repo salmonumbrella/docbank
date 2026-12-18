@@ -645,6 +645,29 @@ one decode of every retained source generation and one gazetteer load when any
 has GPS; it reads no original blobs. A valid GPS pair can have no label when
 the embedded Natural Earth map has no matching country or simplified boundary.
 
+Schema 53 indexes located projections in SQLite's `photo_location_rtree`.
+Insert and delete triggers maintain the point boxes and `photo_location_index`.
+The latter assigns explicit integer keys so a `VACUUM` that renumbers implicit
+row IDs cannot disconnect a generation from its box. Both tables rebuild with
+the projection and stay out of logical backups. PostgreSQL migration 10 adds a
+GiST index on `point(longitude, latitude)`.
+
+For typed `gps_bounds`, the spatial index finds candidates. Queries follow the
+active source head to current display files and expand matching assets to
+their members. Inclusive double-precision comparisons still decide membership
+because SQLite rounds boxes to single precision and PostgreSQL point tests
+can admit nearby points. A box crossing the antimeridian uses two ranges.
+
+SQLite skips the spatial probe for the whole world, including the map's
+initial request. For other boxes it stops probing after half the largest
+location key plus one candidate. Gaps from deletions can make this estimate
+too generous without affecting results. A selective box drives sorted pages
+and counts directly from the R*Tree, including antimeridian crossings, whose
+two ranges are deduplicated before use. Wide boxes, XMP queue
+queries and explicit asset selections keep their existing outer scan or
+lookup. Text `gps:` keeps its original predicate. PostgreSQL chooses its own
+join order and access path.
+
 ### Photo timeline
 
 Schema 37 adds `photo_timeline`, a derived row per non-sidecar photo file with a placement: the displayed version EXIF capture key and day, else the earliest observed unsuperseded modified time bound to any version with the same bytes. `modified_time` is set only when the mtime placed the photo. Browsing, facets, and date filters read this one indexed key.

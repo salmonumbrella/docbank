@@ -15,6 +15,7 @@ type backendMaintenance struct {
 // Descriptive ownership inventory, grouped by effect. The named contract
 // suites exercise the ported effects through native operations.
 var backendMaintenanceEffects = []backendMaintenance{
+	{"photo locations", "PostgreSQL GiST point expression", "photo-browse contracts", `photo_location_insert photo_location_delete`},
 	{"checksums", "content_checksums.go", "checksums contracts; no UPDATE path", `
  blob_checksums_immutable_update`},
 	{"provenance", "ingest.go, provenance.go and provenance_bindings.go", "imports/sources contracts; immutable inserts and same-node predecessor validation", `

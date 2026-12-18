@@ -115,6 +115,8 @@ func checkBackendSchemaPostgres(t *testing.T) {
 	assert.Equal(t, backendIndex{Columns: []string{"size"}}, right["content_versions"].Indexes[photoSizeIndex])
 	delete(left["content_versions"].Indexes, photoSizeIndex)
 	delete(right["content_versions"].Indexes, photoSizeIndex)
+	assert.Equal(t, backendIndex{Columns: []string{"<expression>"}}, right["photo_technical_metadata"].Indexes["photo_technical_metadata_point"])
+	delete(right["photo_technical_metadata"].Indexes, "photo_technical_metadata_point")
 	// Hidden visibility follows receipt insertion order, independent of clocks.
 	// PostgreSQL's ordinal and indexes replace SQLite's implicit rowid.
 	receipts := right["photo_change_receipts"]

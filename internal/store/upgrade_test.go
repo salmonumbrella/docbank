@@ -516,6 +516,15 @@ func schemaSQLWithAddedColumn(t *testing.T, original, table, column string) stri
 			1,
 		)
 	}
+	if result == original {
+		prefix := "CREATE VIRTUAL TABLE IF NOT EXISTS " + table + " USING rtree("
+		if start := strings.Index(original, prefix); start >= 0 {
+			if end := strings.IndexByte(original[start+len(prefix):], ')'); end >= 0 {
+				end += start + len(prefix)
+				result = original[:end] + ", +" + column + original[end:]
+			}
+		}
+	}
 	require.NotEqual(t, original, result)
 	return result
 }
