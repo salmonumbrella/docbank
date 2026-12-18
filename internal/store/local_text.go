@@ -15,14 +15,21 @@ func (s *Store) HasEmbeddingHeads(ctx context.Context, profile, binding string) 
 	return exists, err
 }
 
-const liveNodesSQL = `WITH RECURSIVE live(id) AS (
- SELECT id FROM nodes WHERE parent_id IS NULL AND trashed_at IS NULL
+// liveNodesBelow lists the live roots that the clause selects and their live
+// descendants. Nested roots list a node once per root.
+func liveNodesBelow(roots string) string {
+	return `WITH RECURSIVE live(id) AS (
+ SELECT id FROM nodes WHERE ` + roots + ` AND trashed_at IS NULL
  UNION ALL SELECT n.id FROM nodes n JOIN live l ON n.parent_id=l.id WHERE n.trashed_at IS NULL
  ) `
+}
 
-const liveProcessingTargetsSQL = liveNodesSQL + `SELECT n.id,v.version_id,n.name FROM nodes n JOIN live l ON l.id=n.id
+var (
+	liveNodesSQL             = liveNodesBelow("parent_id IS NULL")
+	liveProcessingTargetsSQL = liveNodesSQL + `SELECT n.id,v.version_id,n.name FROM nodes n JOIN live l ON l.id=n.id
  JOIN content_versions v ON v.version_id=n.current_version_id
 `
+)
 
 // MissingProcessingTargetsAfter excludes published work at the selected
 // profile, including after daemon restart. Failed text jobs remain eligible.
@@ -48,10 +55,8 @@ func (s *Store) MissingFolderProcessingTargetsAfter(ctx context.Context, profile
 	for i, id := range folders {
 		ids[i] = strconv.FormatInt(id, 10)
 	}
-	query := `WITH RECURSIVE live(id) AS (
- SELECT id FROM nodes WHERE id IN (` + strings.Join(ids, ",") + `) AND trashed_at IS NULL
- UNION SELECT n.id FROM nodes n JOIN live l ON n.parent_id=l.id WHERE n.trashed_at IS NULL
- ) SELECT n.id,v.version_id,n.name FROM nodes n JOIN live l ON l.id=n.id
+	query := liveNodesBelow(`id IN (`+strings.Join(ids, ",")+`)`) + `SELECT n.id,v.version_id,n.name FROM nodes n
+ JOIN (SELECT DISTINCT id FROM live) l ON l.id=n.id
  JOIN content_versions v ON v.version_id=n.current_version_id
 ` + s.missingTargetsFilter(false, "", 0)
 	return s.documentSummaries(ctx, query, after, profile, bindings, limit)

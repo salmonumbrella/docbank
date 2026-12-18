@@ -554,10 +554,8 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 			slices.ContainsFunc(folderLanes, func(lane *processing.LocalTextSetup) bool { return lane.Selected == name }) {
 			continue
 		}
+		// Config validation requires a rendition and a rendition_chunk binding.
 		lane := processingService.FolderProcessing(name, cfg.ProcessingFolders)
-		if lane == nil {
-			return nil, fmt.Errorf("processing folder %q profile %q has no rendition chunk embedding", folder.Path, name)
-		}
 		lane.ActivityBegin, lane.ActivityEnd = tracker.Begin, tracker.End
 		folderLanes = append(folderLanes, lane)
 	}

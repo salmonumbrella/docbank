@@ -166,3 +166,20 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		require.Equal(t, before.Build.ID, after.Build.ID)
 	})
 }
+
+func TestFolderProcessingNestedAndTrashedFolders(t *testing.T) {
+	t.Parallel()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t), localTextEmbeddingProvider{descriptor: embeddingWorkerDescriptor(t)})
+	top := folderFile(t, fixture, "/scans", "top.pdf")
+	inner := folderFile(t, fixture, "/scans/inner", "inner.pdf")
+	lane := local.Service.FolderProcessing("pdf", []config.ProcessingFolderConfig{
+		{Path: "/scans", Profile: "pdf"}, {Path: "/scans/inner", Profile: "pdf"},
+	})
+	require.ElementsMatch(t, []string{top.CurrentVersionID, inner.CurrentVersionID}, targetVersions(t, lane), "nested routes list each version once")
+
+	scans, err := fixture.catalog.NodeByPath(t.Context(), "/scans")
+	require.NoError(t, err)
+	_, _, err = fixture.catalog.Trash(t.Context(), scans.ID, scans.Revision)
+	require.NoError(t, err)
+	require.Empty(t, targetVersions(t, lane), "a trashed routed folder selects nothing")
+}

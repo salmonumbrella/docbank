@@ -664,25 +664,29 @@ The profile's ordinary build consent authorizes both stages; a watch embedding
 grant does not. Run `docbank processing plan <path> --profile <name>` on one
 file in the folder to review both endpoints, then grant consent once with
 `processing build --consent`. The `process:folder:<profile>` worker then
-processes the files already in the folder as well as new ones, so check the
-folder's size first. It skips files the profile can't convert, reuses retained
-Markdown when only embedding failed, and catches up after a restart or an
-embedding server outage. A file that Docling rejects for good is logged and
-skipped until the daemon restarts. To check which files are covered, resolve a
-source fence with `under_path` through
+processes the files already in the folder as well as new ones. If the profile's
+build consent is already active, adding the route and restarting the daemon
+backfills the whole folder immediately. Check the folder's coverage first by
+resolving a source fence with `under_path` through
 `POST /api/v1/processing/source-fences/resolve`.
+
+The worker skips files the profile can't convert, reuses retained Markdown when
+only embedding failed, and catches up after a restart or an embedding server
+outage. A file that Docling rejects for good is logged once per version and
+retried after the next restart. Until per-stage status exists, the daemon log is
+the only place to see these failures. While files are waiting, the folder keeps
+an automatically started daemon running. While Docling is unreachable, the
+rendition retries without a limit, so the daemon keeps running until Docling
+returns.
 
 A file moved into the folder is processed; a file moved out keeps its published
 results and gets no new work. Revoking consent or changing either endpoint stops
 the worker until you grant consent for the changed profile. Route changes take
-effect when the daemon restarts. While files are waiting, the folder keeps an
-automatically started daemon alive.
+effect when the daemon restarts.
 
-A watch into a routed folder needs no `profile` of its own. Docbank rejects a
-watch inside the folder that routes files to the folder's profile, which would
-embed the same text twice. `docbank processing local --embedding-server`
-selects a profile for the whole vault, so the folder limit no longer applies
-to that profile.
+A watch into a routed folder needs no `profile` of its own.
+`docbank processing local --embedding-server` selects a profile for the whole
+vault, so the folder limit no longer applies to that profile.
 
 ### Photo descriptions
 

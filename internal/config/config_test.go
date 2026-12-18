@@ -1536,8 +1536,8 @@ func TestLoadProcessingFolder(t *testing.T) {
 
 func TestProcessingFolderValidation(t *testing.T) {
 	source := t.TempDir()
-	watch := func(destination string, profile string, profiles WatchProfiles) WatchConfig {
-		return WatchConfig{Name: "inbox", Source: source, Destination: destination, Profile: profile, Profiles: profiles,
+	watch := func(destination string, profile string) WatchConfig {
+		return WatchConfig{Name: "inbox", Source: source, Destination: destination, Profile: profile,
 			SettleTime: Duration(time.Second), ScanInterval: Duration(time.Second)}
 	}
 	for _, tc := range []struct {
@@ -1548,11 +1548,14 @@ func TestProcessingFolderValidation(t *testing.T) {
 		want    string
 	}{
 		{name: "valid", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans/2026", "archive"}},
-			watches: []WatchConfig{watch("/scans", "", nil), watch("/", "archive", nil)}},
+			watches: []WatchConfig{watch("/scans/inbox", "archive")}},
 		{name: "relative", folders: []ProcessingFolderConfig{{"scans", "archive"}}, want: "clean absolute virtual path"},
 		{name: "root", folders: []ProcessingFolderConfig{{"/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "unclean", folders: []ProcessingFolderConfig{{"/scans/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "duplicate", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans", "archive"}}, want: "duplicated"},
+		{name: "same name after NFC", folders: []ProcessingFolderConfig{{"/caf\u00e9", "archive"}, {"/cafe\u0301", "archive"}}, want: "duplicated"},
+		{name: "NUL segment", folders: []ProcessingFolderConfig{{"/scans/a\x00b", "archive"}}, want: "contains '/' or NUL"},
+		{name: "invalid UTF-8 segment", folders: []ProcessingFolderConfig{{"/scans/\xff", "archive"}}, want: "not valid UTF-8"},
 		{name: "unknown profile", folders: []ProcessingFolderConfig{{"/scans", "missing"}}, want: `processing folder "/scans" profile: processing profile "missing" is not defined`},
 		{name: "vision profile", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
 			rendition := cfg.RenditionProfiles["primary"]
@@ -1567,10 +1570,6 @@ func TestProcessingFolderValidation(t *testing.T) {
 			profile.Embeddings = nil
 			cfg.ProcessingProfiles["archive"] = profile
 		}, want: "requires a rendition_chunk embedding"},
-		{name: "same-profile watch inside", folders: []ProcessingFolderConfig{{"/scans", "archive"}},
-			watches: []WatchConfig{watch("/scans/inbox", "archive", nil)}, want: `watch "inbox" routes profile "archive" inside processing folder "/scans"`},
-		{name: "same-profile family watch", folders: []ProcessingFolderConfig{{"/scans", "archive"}},
-			watches: []WatchConfig{watch("/scans", "", WatchProfiles{"document": "archive"})}, want: "remove the watch route"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validProcessingConfig()

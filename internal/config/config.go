@@ -33,6 +33,7 @@ import (
 	"go.kenn.io/docbank/document/pagerender"
 	"go.kenn.io/docbank/document/vision"
 	"go.kenn.io/docbank/internal/query"
+	"go.kenn.io/docbank/internal/store"
 	"go.kenn.io/kit/embedconfig"
 )
 
@@ -1980,19 +1981,27 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 }
 
 // validateProcessingFolders requires one clean folder per route below the
-// root and a profile that builds and embeds text chunks. A watch into a routed
-// folder must not route the folder's profile itself, or both lanes would embed
-// the same chunks under different grants.
+// root, named as the vault names nodes, and a profile that builds and embeds
+// text chunks.
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {
 		if !strings.HasPrefix(folder.Path, "/") || folder.Path == "/" || path.Clean(folder.Path) != folder.Path {
 			return fmt.Errorf("[[processing_folder]] path %q must be a clean absolute virtual path below /", folder.Path)
 		}
-		if paths[folder.Path] {
+		segments := strings.Split(folder.Path[1:], "/")
+		for i, segment := range segments {
+			name, err := store.NormalizeName(segment)
+			if err != nil {
+				return fmt.Errorf("[[processing_folder]] path %q: %w", folder.Path, err)
+			}
+			segments[i] = name
+		}
+		normalized := "/" + strings.Join(segments, "/")
+		if paths[normalized] {
 			return fmt.Errorf("[[processing_folder]] path %q is duplicated", folder.Path)
 		}
-		paths[folder.Path] = true
+		paths[normalized] = true
 		owner := fmt.Sprintf("processing folder %q", folder.Path)
 		profile, err := c.validateRoutedProfile(owner, folder.Profile)
 		if err != nil {
@@ -2002,15 +2011,6 @@ func (c Config) validateProcessingFolders() error {
 			return binding.InputKind == document.EmbeddingInputRenditionChunk
 		}) {
 			return fmt.Errorf("%s profile %q requires a rendition_chunk embedding", owner, folder.Profile)
-		}
-		for _, watch := range c.Watches {
-			destination := path.Clean(watch.Destination)
-			if destination != folder.Path && !strings.HasPrefix(destination, folder.Path+"/") {
-				continue
-			}
-			if watch.Profile == folder.Profile || slices.Contains(slices.Collect(maps.Values(watch.Profiles)), folder.Profile) {
-				return fmt.Errorf("watch %q routes profile %q inside %s; remove the watch route", watch.Name, folder.Profile, owner)
-			}
 		}
 	}
 	return nil
