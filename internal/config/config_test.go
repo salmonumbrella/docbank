@@ -1553,9 +1553,6 @@ func TestProcessingFolderValidation(t *testing.T) {
 		{name: "root", folders: []ProcessingFolderConfig{{"/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "unclean", folders: []ProcessingFolderConfig{{"/scans/", "archive"}}, want: "clean absolute virtual path"},
 		{name: "duplicate", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans", "archive"}}, want: "duplicated"},
-		{name: "same name after NFC", folders: []ProcessingFolderConfig{{"/caf\u00e9", "archive"}, {"/cafe\u0301", "archive"}}, want: "duplicated"},
-		{name: "NUL segment", folders: []ProcessingFolderConfig{{"/scans/a\x00b", "archive"}}, want: "contains '/' or NUL"},
-		{name: "invalid UTF-8 segment", folders: []ProcessingFolderConfig{{"/scans/\xff", "archive"}}, want: "not valid UTF-8"},
 		{name: "unknown profile", folders: []ProcessingFolderConfig{{"/scans", "missing"}}, want: `processing folder "/scans" profile: processing profile "missing" is not defined`},
 		{name: "vision profile", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
 			rendition := cfg.RenditionProfiles["primary"]

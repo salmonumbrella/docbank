@@ -380,10 +380,26 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 			}
 		}
 	}
+	// Config checks folder paths lexically; node names follow the store's rule,
+	// so two spellings of one name would route the same folder twice.
+	folderPaths := make(map[string]bool, len(cfg.ProcessingFolders))
 	for _, folder := range cfg.ProcessingFolders {
 		if _, ok := processingProfiles[folder.Profile]; !ok {
 			return nil, fmt.Errorf("processing folder %q profile %q has no executable runtime", folder.Path, folder.Profile)
 		}
+		segments := strings.Split(strings.TrimPrefix(folder.Path, "/"), "/")
+		for i, segment := range segments {
+			name, err := store.NormalizeName(segment)
+			if err != nil {
+				return nil, fmt.Errorf("processing folder %q: %w", folder.Path, err)
+			}
+			segments[i] = name
+		}
+		normalized := "/" + strings.Join(segments, "/")
+		if folderPaths[normalized] {
+			return nil, fmt.Errorf("processing folder %q names the same folder as another route", folder.Path)
+		}
+		folderPaths[normalized] = true
 	}
 	pdfName, pdfProfile, err := processing.NewPDFTextProfile()
 	if err != nil {

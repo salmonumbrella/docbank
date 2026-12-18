@@ -33,7 +33,6 @@ import (
 	"go.kenn.io/docbank/document/pagerender"
 	"go.kenn.io/docbank/document/vision"
 	"go.kenn.io/docbank/internal/query"
-	"go.kenn.io/docbank/internal/store"
 	"go.kenn.io/kit/embedconfig"
 )
 
@@ -1981,27 +1980,18 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 }
 
 // validateProcessingFolders requires one clean folder per route below the
-// root, named as the vault names nodes, and a profile that builds and embeds
-// text chunks.
+// root and a profile that builds and embeds text chunks. The daemon applies the
+// store's node-name rule, which config can't import.
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {
 		if !strings.HasPrefix(folder.Path, "/") || folder.Path == "/" || path.Clean(folder.Path) != folder.Path {
 			return fmt.Errorf("[[processing_folder]] path %q must be a clean absolute virtual path below /", folder.Path)
 		}
-		segments := strings.Split(folder.Path[1:], "/")
-		for i, segment := range segments {
-			name, err := store.NormalizeName(segment)
-			if err != nil {
-				return fmt.Errorf("[[processing_folder]] path %q: %w", folder.Path, err)
-			}
-			segments[i] = name
-		}
-		normalized := "/" + strings.Join(segments, "/")
-		if paths[normalized] {
+		if paths[folder.Path] {
 			return fmt.Errorf("[[processing_folder]] path %q is duplicated", folder.Path)
 		}
-		paths[normalized] = true
+		paths[folder.Path] = true
 		owner := fmt.Sprintf("processing folder %q", folder.Path)
 		profile, err := c.validateRoutedProfile(owner, folder.Profile)
 		if err != nil {
