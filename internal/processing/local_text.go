@@ -115,6 +115,8 @@ type LocalTextSetup struct {
 	coveredByLocalText bool
 	// watches holds, by name, the configured watches that can route to Selected.
 	watches map[string]config.WatchConfig
+	// folders, when set, limits the lane to versions below these vault paths.
+	folders []string
 	// StartupFailed reports that the helper failed to start after consent was renewed.
 	StartupFailed func()
 	// skippedStartup holds InitializeInherited's managed argument while the
@@ -910,7 +912,15 @@ func (setup *LocalTextSetup) pendingTargets(ctx context.Context, after string, l
 func (setup *LocalTextSetup) missingPage(ctx context.Context, fingerprint, after string, bindings int) (items []store.DocumentSummary, next string, done bool, err error) {
 	pageSize := setup.targetPageSize()
 	if !setup.rendered {
-		items, err = setup.Service.catalog.MissingProcessingTargetsAfter(ctx, fingerprint, after, bindings, pageSize)
+		if setup.folders == nil {
+			items, err = setup.Service.catalog.MissingProcessingTargetsAfter(ctx, fingerprint, after, bindings, pageSize)
+		} else {
+			var folders []int64
+			folders, err = setup.folderIDs(ctx)
+			if err == nil {
+				items, err = setup.Service.catalog.MissingFolderProcessingTargetsAfter(ctx, fingerprint, after, bindings, pageSize, folders)
+			}
+		}
 		if err != nil || len(items) == 0 {
 			return nil, "", true, err
 		}
@@ -933,6 +943,26 @@ func (setup *LocalTextSetup) missingPage(ctx context.Context, fingerprint, after
 		}
 		after = next
 	}
+}
+
+// folderIDs resolves the routed folders on every page, so a folder created,
+// moved or trashed later takes effect. A missing, invalid or file path selects
+// nothing rather than failing the lane.
+func (setup *LocalTextSetup) folderIDs(ctx context.Context) ([]int64, error) {
+	var ids []int64
+	for _, folder := range setup.folders {
+		node, err := setup.Service.catalog.NodeByPath(ctx, folder)
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalidName) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if node.IsDir() {
+			ids = append(ids, node.ID)
+		}
+	}
+	return ids, nil
 }
 
 func (setup *LocalTextSetup) process(ctx context.Context, item store.DocumentSummary) error {

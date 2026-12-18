@@ -1525,6 +1525,68 @@ func TestWatchProcessingProfileValidation(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "requires an original-document rendition")
 }
 
+func TestLoadProcessingFolder(t *testing.T) {
+	dir := privateTestConfigDir(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.toml"),
+		[]byte("[[processing_folder]]\npath = \"/scans\"\nprofile = \"archive\"\n"), 0o600))
+	cfg, err := Load(dir)
+	require.NoError(t, err)
+	require.Equal(t, []ProcessingFolderConfig{{Path: "/scans", Profile: "archive"}}, cfg.ProcessingFolders)
+}
+
+func TestProcessingFolderValidation(t *testing.T) {
+	source := t.TempDir()
+	watch := func(destination string, profile string, profiles WatchProfiles) WatchConfig {
+		return WatchConfig{Name: "inbox", Source: source, Destination: destination, Profile: profile, Profiles: profiles,
+			SettleTime: Duration(time.Second), ScanInterval: Duration(time.Second)}
+	}
+	for _, tc := range []struct {
+		name    string
+		folders []ProcessingFolderConfig
+		watches []WatchConfig
+		mutate  func(*Config)
+		want    string
+	}{
+		{name: "valid", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans/2026", "archive"}},
+			watches: []WatchConfig{watch("/scans", "", nil), watch("/", "archive", nil)}},
+		{name: "relative", folders: []ProcessingFolderConfig{{"scans", "archive"}}, want: "clean absolute virtual path"},
+		{name: "root", folders: []ProcessingFolderConfig{{"/", "archive"}}, want: "clean absolute virtual path"},
+		{name: "unclean", folders: []ProcessingFolderConfig{{"/scans/", "archive"}}, want: "clean absolute virtual path"},
+		{name: "duplicate", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans", "archive"}}, want: "duplicated"},
+		{name: "unknown profile", folders: []ProcessingFolderConfig{{"/scans", "missing"}}, want: `processing folder "/scans" profile: processing profile "missing" is not defined`},
+		{name: "vision profile", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			rendition := cfg.RenditionProfiles["primary"]
+			rendition.AdapterContract = document.VisionAdapterContract
+			cfg.RenditionProfiles["primary"] = rendition
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.Embeddings, profile.RetainSanitizedMarkdown = nil, false
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: `processing folder "/scans" profile "archive" requires an original-document rendition`},
+		{name: "no chunk binding", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.Embeddings = nil
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: "requires a rendition_chunk embedding"},
+		{name: "same-profile watch inside", folders: []ProcessingFolderConfig{{"/scans", "archive"}},
+			watches: []WatchConfig{watch("/scans/inbox", "archive", nil)}, want: `watch "inbox" routes profile "archive" inside processing folder "/scans"`},
+		{name: "same-profile family watch", folders: []ProcessingFolderConfig{{"/scans", "archive"}},
+			watches: []WatchConfig{watch("/scans", "", WatchProfiles{"document": "archive"})}, want: "remove the watch route"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validProcessingConfig()
+			cfg.ProcessingFolders, cfg.Watches = tc.folders, tc.watches
+			if tc.mutate != nil {
+				tc.mutate(&cfg)
+			}
+			if tc.want == "" {
+				require.NoError(t, cfg.Validate())
+			} else {
+				require.ErrorContains(t, cfg.Validate(), tc.want)
+			}
+		})
+	}
+}
+
 func TestWatchProcessingProfileMapValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, shorthand string

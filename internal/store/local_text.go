@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strconv"
+	"strings"
 )
 
 // HasEmbeddingHeads reports retained vectors for a binding, including trashed documents.
@@ -28,7 +30,35 @@ func (s *Store) MissingProcessingTargetsAfter(ctx context.Context, profile, afte
 	if bindings < 1 || limit < 1 || limit > 1000 {
 		return nil, errors.New("invalid processing backfill bounds")
 	}
-	rows, err := s.db.QueryContext(ctx, liveProcessingTargetsSQL+s.missingTargetsFilter(false, "", 0), after, profile, bindings, limit)
+	return s.documentSummaries(ctx, liveProcessingTargetsSQL+s.missingTargetsFilter(false, "", 0), after, profile, bindings, limit)
+}
+
+// MissingFolderProcessingTargetsAfter pages like MissingProcessingTargetsAfter
+// but only below the given live folders. Nested folders list a version once.
+func (s *Store) MissingFolderProcessingTargetsAfter(ctx context.Context, profile, after string, bindings, limit int, folders []int64) ([]DocumentSummary, error) {
+	if bindings < 1 || limit < 1 || limit > 1000 {
+		return nil, errors.New("invalid processing backfill bounds")
+	}
+	if len(folders) == 0 {
+		return nil, nil
+	}
+	// Node IDs are integers, so inlining them keeps the shared filter's
+	// placeholder numbering intact.
+	ids := make([]string, len(folders))
+	for i, id := range folders {
+		ids[i] = strconv.FormatInt(id, 10)
+	}
+	query := `WITH RECURSIVE live(id) AS (
+ SELECT id FROM nodes WHERE id IN (` + strings.Join(ids, ",") + `) AND trashed_at IS NULL
+ UNION SELECT n.id FROM nodes n JOIN live l ON n.parent_id=l.id WHERE n.trashed_at IS NULL
+ ) SELECT n.id,v.version_id,n.name FROM nodes n JOIN live l ON l.id=n.id
+ JOIN content_versions v ON v.version_id=n.current_version_id
+` + s.missingTargetsFilter(false, "", 0)
+	return s.documentSummaries(ctx, query, after, profile, bindings, limit)
+}
+
+func (s *Store) documentSummaries(ctx context.Context, query string, args ...any) ([]DocumentSummary, error) {
+	rows, err := s.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

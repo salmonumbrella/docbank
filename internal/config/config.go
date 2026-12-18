@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -328,6 +329,13 @@ func (w WatchConfig) ProcessingProfileFor(mediaType, filename string) string {
 	return w.Profiles[query.ClassifyMedia(mediaType, filename)]
 }
 
+// ProcessingFolderConfig routes every current version below one vault folder,
+// whatever imported it, to a processing profile's build and chunk embeddings.
+type ProcessingFolderConfig struct {
+	Path    string `toml:"path"`
+	Profile string `toml:"profile"`
+}
+
 // RenditionProfileConfig names a deployment binding for one pinned rendition
 // descriptor. CredentialBinding is resolved only by the eventual provider
 // adapter, never while loading config.toml.
@@ -559,6 +567,7 @@ type Config struct {
 	RetrievalProfiles  map[string]RetrievalProfileConfig  `toml:"retrieval_profiles"`
 	ProcessingProfiles map[string]ProcessingProfileConfig `toml:"processing_profiles"`
 	Watches            []WatchConfig                      `toml:"watch"`
+	ProcessingFolders  []ProcessingFolderConfig           `toml:"processing_folder"`
 
 	SuppliedMediaEmbeddingProfile string `toml:"supplied_media_embedding_profile"`
 
@@ -936,7 +945,7 @@ func (c Config) Validate() error {
 			return fmt.Errorf("watch %q profile and profiles are mutually exclusive", watch.Name)
 		}
 		if watch.Profile != "" {
-			if err := c.validateWatchProfile(watch.Name, watch.Profile); err != nil {
+			if _, err := c.validateRoutedProfile(fmt.Sprintf("watch %q", watch.Name), watch.Profile); err != nil {
 				return err
 			}
 		}
@@ -945,13 +954,16 @@ func (c Config) Validate() error {
 			if !query.ValidMediaFamily(family) {
 				return fmt.Errorf("watch %q unknown media family %q", watch.Name, family)
 			}
-			if err := c.validateWatchProfile(watch.Name, name); err != nil {
+			if _, err := c.validateRoutedProfile(fmt.Sprintf("watch %q", watch.Name), name); err != nil {
 				return err
 			}
 		}
 		if err := validateWatch(watch); err != nil {
 			return err
 		}
+	}
+	if err := c.validateProcessingFolders(); err != nil {
+		return err
 	}
 	if c.Server.APIPort < 0 || c.Server.APIPort > 65535 {
 		return errors.New("[server] api_port must be from 0 through 65535")
@@ -1954,13 +1966,52 @@ func (c Config) validateSuppliedMediaEmbeddingProfile() error {
 	return nil
 }
 
-func (c Config) validateWatchProfile(watch, name string) error {
+// validateRoutedProfile checks a profile that a watch or processing folder
+// routes files to. Owner names the route, such as `watch "inbox"`.
+func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingProfile, error) {
 	profile, err := c.ProcessingProfile(name)
 	if err != nil {
-		return fmt.Errorf("watch %q profile: %w", watch, err)
+		return profile, fmt.Errorf("%s profile: %w", owner, err)
 	}
 	if profile.Document.Rendition == nil || profile.Document.Rendition.AdapterContract == document.VisionAdapterContract {
-		return fmt.Errorf("watch %q profile %q requires an original-document rendition", watch, name)
+		return profile, fmt.Errorf("%s profile %q requires an original-document rendition", owner, name)
+	}
+	return profile, nil
+}
+
+// validateProcessingFolders requires one clean folder per route below the
+// root and a profile that builds and embeds text chunks. A watch into a routed
+// folder must not route the folder's profile itself, or both lanes would embed
+// the same chunks under different grants.
+func (c Config) validateProcessingFolders() error {
+	paths := make(map[string]bool, len(c.ProcessingFolders))
+	for _, folder := range c.ProcessingFolders {
+		if !strings.HasPrefix(folder.Path, "/") || folder.Path == "/" || path.Clean(folder.Path) != folder.Path {
+			return fmt.Errorf("[[processing_folder]] path %q must be a clean absolute virtual path below /", folder.Path)
+		}
+		if paths[folder.Path] {
+			return fmt.Errorf("[[processing_folder]] path %q is duplicated", folder.Path)
+		}
+		paths[folder.Path] = true
+		owner := fmt.Sprintf("processing folder %q", folder.Path)
+		profile, err := c.validateRoutedProfile(owner, folder.Profile)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(profile.Document.Embeddings, func(binding document.EmbeddingBindingV1) bool {
+			return binding.InputKind == document.EmbeddingInputRenditionChunk
+		}) {
+			return fmt.Errorf("%s profile %q requires a rendition_chunk embedding", owner, folder.Profile)
+		}
+		for _, watch := range c.Watches {
+			destination := path.Clean(watch.Destination)
+			if destination != folder.Path && !strings.HasPrefix(destination, folder.Path+"/") {
+				continue
+			}
+			if watch.Profile == folder.Profile || slices.Contains(slices.Collect(maps.Values(watch.Profiles)), folder.Profile) {
+				return fmt.Errorf("watch %q routes profile %q inside %s; remove the watch route", watch.Name, folder.Profile, owner)
+			}
+		}
 	}
 	return nil
 }
