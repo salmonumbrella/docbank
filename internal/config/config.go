@@ -1980,8 +1980,8 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 }
 
 // validateProcessingFolders requires one clean folder per route below the
-// root and a profile that builds and embeds only text chunks, so the lane never
-// sends original bytes to an embedder. The daemon applies the store's node-name
+// root and a profile that builds and embeds only text chunks and retains the
+// sanitized Markdown, so the lane never sends original bytes to an embedder. The daemon applies the store's node-name
 // rule, which config can't import.
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
@@ -2002,6 +2002,9 @@ func (c Config) validateProcessingFolders() error {
 			return binding.InputKind != document.EmbeddingInputRenditionChunk
 		}) {
 			return fmt.Errorf("%s profile %q requires only rendition_chunk embeddings", owner, folder.Profile)
+		}
+		if !profile.Document.RetentionDisclosure.RetainSanitizedMarkdown {
+			return fmt.Errorf("%s profile %q requires retain_sanitized_markdown = true", owner, folder.Profile)
 		}
 	}
 	return nil

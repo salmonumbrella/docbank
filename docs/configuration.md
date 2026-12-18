@@ -639,7 +639,9 @@ profile = "docling-nemotron"
 ```
 
 `path` must be a clean absolute virtual path other than `/`, and each path may
-appear once. The profile needs an original-document rendition with
+appear once. Each route applies independently, so a file under nested routes
+with different profiles, such as `/scans` and `/scans/2026`, goes to each
+profile's endpoints. The profile needs an original-document rendition with
 `retain_sanitized_markdown = true`, and every embedding binding must use
 `rendition_chunk` input, so only extracted text reaches the embedder. The
 `docling-nemotron` profile below converts with Docling Serve and embeds with
@@ -702,8 +704,8 @@ file in the folder to review both endpoints, then grant consent once with
 `processing build --consent`. The `process:folder:<profile>` worker then
 processes the files already in the folder as well as new ones. If the profile's
 build consent is already active, adding the route and restarting the daemon
-backfills the whole folder immediately. Check the folder's coverage first by
-resolving a source fence with `under_path` through
+backfills the whole folder immediately. To count the files in the folder first,
+resolve a source fence with `under_path` through
 `POST /api/v1/processing/source-fences/resolve`.
 
 The worker skips files the profile can't convert, reuses retained Markdown when

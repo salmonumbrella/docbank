@@ -1575,6 +1575,11 @@ func TestProcessingFolderValidation(t *testing.T) {
 			profile.Embeddings = append(profile.Embeddings, "direct")
 			cfg.ProcessingProfiles["archive"] = profile
 		}, want: `processing folder "/scans" profile "archive" requires only rendition_chunk embeddings`},
+		{name: "no retained markdown", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.RetainSanitizedMarkdown = false
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: `processing folder "/scans" profile "archive" requires retain_sanitized_markdown = true`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validProcessingConfig()

@@ -556,8 +556,11 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	var folderLanes []*processing.LocalTextSetup
 	for _, folder := range cfg.ProcessingFolders {
 		name := folder.Profile
-		if name == choice.Profile || slices.Contains(selectedProfiles, name) ||
-			slices.ContainsFunc(folderLanes, func(lane *processing.LocalTextSetup) bool { return lane.Selected == name }) {
+		if name == choice.Profile || slices.Contains(selectedProfiles, name) {
+			logger.Warn("processing folder profile is selected for the whole vault, so the folder limit does not apply", "folder", folder.Path, "profile", name)
+			continue
+		}
+		if slices.ContainsFunc(folderLanes, func(lane *processing.LocalTextSetup) bool { return lane.Selected == name }) {
 			continue
 		}
 		lane := processingService.FolderProcessing(name, cfg.ProcessingFolders)
