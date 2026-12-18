@@ -52,7 +52,7 @@ var backendMaintenanceEffects = []backendMaintenance{
 	{"people candidates", "person_candidates.go: retainPersonCandidate", "people-curation and metadata-import contracts; imported face memberships are rebuilt from retained evidence", `
  person_candidate_faces_insert person_candidate_faces_update`},
 	{"document lexical indexes", "PostgreSQL GIN expressions; extraction.go and search.go write derived search text", "lexical-search and metadata-import contracts; canonical bytes retained separately", `
- nodes_fts_insert nodes_fts_delete nodes_fts_update rendition_lexical_index_insert rendition_lexical_index_delete`},
+ nodes_fts_insert nodes_fts_delete nodes_fts_update extracted_text_pair_delete rendition_lexical_index_insert rendition_lexical_index_delete`},
 	{"photo and tag lexical indexes", "unported: photo query compilation", "photo text and tag search remain SQLite-only", `
  photo_metadata_fts_insert photo_metadata_fts_delete
  photo_authored_fts_insert photo_authored_fts_update photo_authored_fts_delete

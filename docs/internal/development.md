@@ -1084,14 +1084,15 @@ rank stored vectors rather than rebuilding them. Byte-stored text keeps every
 original byte, including NUL. Native
 writes and metadata imports also fill a derived `search_text` column, replacing
 NUL with a space only there. They add no database round trip. Fixture copying
-rebuilds that same projection; exports keep their existing bytes. SQLite keeps
-its released FTS5 tables, triggers and SQL.
+rebuilds that same projection; exports keep their existing bytes. [Unspaced content search](storage-design.md#immutable-content-and-mutable-organization)
+also uses character pairs derived from that text.
 
 PostgreSQL limits a token vector to 1 MiB. The schema's `lexical_vector` function
 omits vectors that exceed the server's limit instead of aborting a text write,
 publication or restore. Original text remains readable and exportable, and
-filename matches still work. That text contributes no lexical content matches;
-SQLite retains its existing behavior. This follows msgvault's separation of
+filename matches still work. That row cannot satisfy ordinary
+token predicates. Pair-only queries still work because the generated
+`search_pairs` array is independent of the vector limit. This follows msgvault's separation of
 stored evidence from a best-effort native search index. The exception-handling
 generator runs only during writes; reads of the stored vectors remain eligible
 for parallel query. PostgreSQL's [parallel-safety rules](https://www.postgresql.org/docs/16/parallel-safety.html)

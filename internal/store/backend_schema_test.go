@@ -83,6 +83,10 @@ func checkBackendSchemaPostgres(t *testing.T) {
 		delete(right[table].Columns, "search_text")
 		assert.Equal(t, backendColumn{Kind: "tsvector"}, right[table].Columns["search_vector"])
 		delete(right[table].Columns, "search_vector")
+		assert.Equal(t, backendColumn{Kind: "text[]"}, right[table].Columns["search_pairs"])
+		delete(right[table].Columns, "search_pairs")
+		assert.Equal(t, backendIndex{Columns: []string{"search_pairs"}}, right[table].Indexes[table+"_pairs"])
+		delete(right[table].Indexes, table+"_pairs")
 	}
 	for table, index := range map[string]string{"nodes": "nodes_search", "extracted_text": "extracted_text_search", "rendition_lexical_index": "rendition_lexical_search"} {
 		column := "search_vector"
@@ -268,7 +272,7 @@ func describeBackendColumns(t *testing.T, s *Store, table string) map[string]bac
 			column.Kind = "text"
 		case "blob", "bytea":
 			column.Kind = "bytes"
-		case "tsvector", "jsonb", "boolean":
+		case "tsvector", "text[]", "jsonb", "boolean":
 		case "real", "double precision":
 			column.Kind = "real"
 		default:

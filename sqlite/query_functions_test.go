@@ -49,6 +49,10 @@ func exerciseQueryFunctions(t *testing.T, driver docsqlite.Driver) {
 	}
 
 	// NUL bytes reach the function through each driver's argument passing.
+	var pairs string
+	require.NoError(t, db.QueryRowContext(t.Context(), `SELECT docbank_unspaced_pairs_v1(?)`, "北\x00北京").Scan(&pairs))
+	require.Equal(t, "0531704eac", pairs)
+
 	var nul bool
 	require.NoError(t, db.QueryRowContext(t.Context(),
 		`SELECT docbank_person_name_starts_with_word_v1(?, ?)`, "mary_jane", "mary_jane\x00x").Scan(&nul))

@@ -54,6 +54,16 @@ func init() {
 			}
 			return query.ClassifyMedia(mediaType, filename), nil
 		}))
+	mustRegister(inner.RegisterFunction("docbank_unspaced_pairs_v1", &modernsqlite.FunctionImpl{
+		NArgs: 1, Deterministic: true, VolatileArgs: true,
+		Scalar: func(_ *modernsqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
+			text, ok := args[0].(string)
+			if !ok {
+				return nil, errors.New("unspaced pairs require text")
+			}
+			return query.UnspacedPairs(text), nil
+		},
+	}))
 	mustRegister(inner.RegisterDeterministicScalarFunction("docbank_photo_folder_v1", 3,
 		func(_ *modernsqlite.FunctionContext, args []driver.Value) (driver.Value, error) {
 			kind, kindOK := args[0].(string)

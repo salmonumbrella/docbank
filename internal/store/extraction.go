@@ -649,8 +649,16 @@ func replaceContentFTSTx(
 	); err != nil {
 		return fmt.Errorf("removing prior content search row: %w", err)
 	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM content_pair_fts WHERE rowid=$1`, rowID); err != nil {
+		return fmt.Errorf("removing prior content pairs: %w", err)
+	}
 	if text == nil {
 		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO content_pair_fts(rowid,pairs)
+		WITH projection AS MATERIALIZED (SELECT $1 AS row_id, docbank_unspaced_pairs_v1($2) AS pairs)
+		SELECT row_id,pairs FROM projection WHERE pairs<>''`, rowID, text); err != nil {
+		return fmt.Errorf("indexing extracted text pairs: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx,
 		`INSERT INTO content_fts(rowid,blob_hash,extractor,text) VALUES($1,$2,$3,$4)`,

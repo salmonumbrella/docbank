@@ -114,6 +114,9 @@ var backendSuites = []backendSuite{
 			t.Helper()
 			checkLexicalGenerationReadSnapshotCannotMixPublicationEpochs(t, newPostgresQueryStore)
 		}},
+		{"UnspacedContentSearch", func(t *testing.T) { t.Helper(); checkUnspacedContentSearch(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkUnspacedContentSearch(t, newPostgresQueryStore) }},
+		{"UnspacedPairsParity", nil, checkUnspacedPairsParityPostgres},
+		{"UnspacedPairsOversize", nil, checkUnspacedPairsOversizePostgres},
 		{"LexicalSearchIndexes", nil, checkLexicalSearchIndexesPostgres},
 		{"LexicalExcerptsSnapshot", nil, checkLexicalExcerptsSnapshotPostgres},
 
