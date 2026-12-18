@@ -946,13 +946,13 @@ func (setup *LocalTextSetup) missingPage(ctx context.Context, fingerprint, after
 }
 
 // folderIDs resolves the routed folders on every page, so a folder created,
-// moved or trashed later takes effect. A missing, invalid or file path selects
-// nothing rather than failing the lane.
+// moved or trashed later takes effect. A missing or file path selects nothing
+// rather than failing the lane.
 func (setup *LocalTextSetup) folderIDs(ctx context.Context) ([]int64, error) {
 	var ids []int64
 	for _, folder := range setup.folders {
 		node, err := setup.Service.catalog.NodeByPath(ctx, folder)
-		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrInvalidName) {
+		if errors.Is(err, store.ErrNotFound) {
 			continue
 		}
 		if err != nil {

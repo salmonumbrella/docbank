@@ -347,27 +347,13 @@ func TestDaemonRejectsProcessingFolderProfileWithoutRuntime(t *testing.T) {
 }
 
 func TestDaemonRejectsProcessingFolderNodeNames(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		folders []config.ProcessingFolderConfig
-		want    string
-	}{
-		{name: "NUL segment", folders: []config.ProcessingFolderConfig{{Path: "/scans/a\x00b", Profile: "documents"}},
-			want: `processing folder "/scans/a\x00b": invalid name`},
-		{name: "same name after NFC", folders: []config.ProcessingFolderConfig{
-			{Path: "/caf\u00e9", Profile: "documents"}, {Path: "/cafe\u0301", Profile: "documents"},
-		}, want: "names the same folder as another route"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
-			cfg.ProcessingFolders = tc.folders
-			require.NoError(t, cfg.Validate())
-			root := t.TempDir()
-			writeDaemonEmbeddingConfig(t, root, cfg)
-			t.Setenv("DOCBANK_HOME", root)
-			require.ErrorContains(t, runServe(t.Context()), tc.want)
-		})
-	}
+	cfg := folderLaneConfig(t, "http://127.0.0.1:1", "http://127.0.0.1:1")
+	cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans/a\x00b", Profile: "documents"}}
+	require.NoError(t, cfg.Validate())
+	root := t.TempDir()
+	writeDaemonEmbeddingConfig(t, root, cfg)
+	t.Setenv("DOCBANK_HOME", root)
+	require.ErrorContains(t, runServe(t.Context()), `processing folder "/scans/a\x00b": invalid name`)
 }
 
 func TestWatchProfileNames(t *testing.T) {

@@ -1566,7 +1566,15 @@ func TestProcessingFolderValidation(t *testing.T) {
 			profile := cfg.ProcessingProfiles["archive"]
 			profile.Embeddings = nil
 			cfg.ProcessingProfiles["archive"] = profile
-		}, want: "requires a rendition_chunk embedding"},
+		}, want: "requires only rendition_chunk embeddings"},
+		{name: "original file binding", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			direct := cfg.EmbeddingProfiles["semantic"]
+			direct.InputKind, direct.Chunk, direct.MaxInputTokens = "original_file", EmbeddingChunkConfig{}, 0
+			cfg.EmbeddingProfiles["direct"] = direct
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.Embeddings = append(profile.Embeddings, "direct")
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: `processing folder "/scans" profile "archive" requires only rendition_chunk embeddings`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := validProcessingConfig()

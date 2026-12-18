@@ -75,12 +75,10 @@ func (service *Service) WatchEmbeddings(name string, watches []config.WatchConfi
 
 // FolderProcessing builds and embeds every current version below the folders
 // routed to this profile, whatever imported it. It runs under the profile's
-// ordinary build consent, as the vault-wide lanes do.
+// ordinary build consent, as the vault-wide lanes do. It returns nil only when
+// no folder routes to the profile; config validation guarantees the profile's
+// rendition and chunk-only embeddings.
 func (service *Service) FolderProcessing(name string, folders []config.ProcessingFolderConfig) *LocalTextSetup {
-	profile := service.profiles[name]
-	if profile.portable.Rendition == nil || !slices.ContainsFunc(profile.portable.Embeddings, isChunkEmbedding) {
-		return nil
-	}
 	var paths []string
 	for _, folder := range folders {
 		if folder.Profile == name {

@@ -111,9 +111,9 @@ func TestFolderProcessingCoversEveryImportMethod(t *testing.T) {
 	require.Equal(t, []string{outside.CurrentVersionID}, targetVersions(t, lane))
 
 	unresolved := service.FolderProcessing("pdf", []config.ProcessingFolderConfig{
-		{Path: "/missing", Profile: "pdf"}, {Path: "/scans/2026/uploaded.pdf", Profile: "pdf"}, {Path: "/bad\x00name", Profile: "pdf"},
+		{Path: "/missing", Profile: "pdf"}, {Path: "/scans/2026/uploaded.pdf", Profile: "pdf"},
 	})
-	require.Empty(t, targetVersions(t, unresolved), "missing, file and invalid paths select nothing")
+	require.Empty(t, targetVersions(t, unresolved), "missing and file paths select nothing")
 }
 
 func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T) {

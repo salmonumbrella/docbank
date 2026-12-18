@@ -1980,8 +1980,9 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 }
 
 // validateProcessingFolders requires one clean folder per route below the
-// root and a profile that builds and embeds text chunks. The daemon applies the
-// store's node-name rule, which config can't import.
+// root and a profile that builds and embeds only text chunks, so the lane never
+// sends original bytes to an embedder. The daemon applies the store's node-name
+// rule, which config can't import.
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {
@@ -1997,10 +1998,10 @@ func (c Config) validateProcessingFolders() error {
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(profile.Document.Embeddings, func(binding document.EmbeddingBindingV1) bool {
-			return binding.InputKind == document.EmbeddingInputRenditionChunk
+		if len(profile.Document.Embeddings) == 0 || slices.ContainsFunc(profile.Document.Embeddings, func(binding document.EmbeddingBindingV1) bool {
+			return binding.InputKind != document.EmbeddingInputRenditionChunk
 		}) {
-			return fmt.Errorf("%s profile %q requires a rendition_chunk embedding", owner, folder.Profile)
+			return fmt.Errorf("%s profile %q requires only rendition_chunk embeddings", owner, folder.Profile)
 		}
 	}
 	return nil

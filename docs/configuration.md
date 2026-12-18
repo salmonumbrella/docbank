@@ -639,17 +639,39 @@ profile = "docling-nemotron"
 ```
 
 `path` must be a clean absolute virtual path other than `/`, and each path may
-appear once. The profile needs an original-document rendition, such as a
-[Docling document profile](#document-conversion-with-docling) with
-`retain_sanitized_markdown = true`, and at least one `rendition_chunk`
-embedding binding. For Nemotron 3.5 Embed 8B on a shared Kennembed server,
-point that binding's [`embedder`](#text-service-configuration) at the server
-and set the model's prefixes in its `model_input`:
+appear once. The profile needs an original-document rendition with
+`retain_sanitized_markdown = true`, and every embedding binding must use
+`rendition_chunk` input, so only extracted text reaches the embedder. The
+`docling-nemotron` profile below converts with Docling Serve and embeds with
+Nemotron 3.5 Embed 8B on a shared Kennembed server, using the model, prefixes,
+width, and compatibility identity that `processing local --embedding-server`
+selects for it:
 
 ```toml
+[rendition_profiles.docling]
+adapter_contract = "docbank-docling-document/v1"
+descriptor_id = "docling.serve-v1"
+descriptor_fingerprint = "21bcb9a189ebd0c285637a3d0b7bb1f29310080b997a0c043ae5dce05c908b4f"
+trust_boundary = "operator_network"
+credential_binding = "credential:docling"
+requested_artifacts = ["provider_markdown", "structured_evidence"]
+
+[embedding_profiles.nemotron]
+input_kind = "rendition_chunk"
+compatibility_id = "server/1f8582258bd15fff419337b6b1bf3118cbc5ed391e49e552c622ec9bb3bc1cdd/search/v1"
+
+[embedding_profiles.nemotron.embedder]
+api = "kit"
+base_url = "http://192.168.1.20:8080/v1"
+model = "maternion/Nemotron-3.5-Embed-8B-GGUF:Q4_K_M"
+dims = 4096
+batch_size = 8
+timeout_seconds = 120
+trust_private_network = true
+
 [embedding_profiles.nemotron.model_input]
 profile = "custom/v1"
-compatibility_id = "<compatibility-id>"
+compatibility_id = "server/1f8582258bd15fff419337b6b1bf3118cbc5ed391e49e552c622ec9bb3bc1cdd/search/v1"
 
 [embedding_profiles.nemotron.model_input.document]
 mode = "text"
@@ -658,7 +680,21 @@ template = "passage: {{content}}"
 [embedding_profiles.nemotron.model_input.query]
 mode = "text"
 template = "query: {{content}}"
+
+[processing_profiles.docling-nemotron]
+rendition = "docling"
+embeddings = ["nemotron"]
+retain_sanitized_markdown = true
 ```
+
+Replace the example Kennembed address with your server's, then add each
+table's deployment-specific fields. For `docling`, add the
+`[credential_bindings.docling]` entry, limits, fingerprints, and `runtime` table
+from [Document conversion with Docling](#document-conversion-with-docling). For
+`nemotron`, add the credential, pinned fingerprints, byte limits, and chunk
+policy from [Text-service configuration](#text-service-configuration). For
+`docling-nemotron`, add the remaining processing-profile fields shown in
+[Document OCR with Mistral](#document-ocr-with-mistral).
 
 The profile's ordinary build consent authorizes both stages; a watch embedding
 grant does not. Run `docbank processing plan <path> --profile <name>` on one
