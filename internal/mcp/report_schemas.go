@@ -147,7 +147,7 @@ func getReportDatesSchemas() (schema, schema) {
 		"choice":     reportChoiceSchema(),
 	}, "candidates_complete", "document", "candidates", "selection")
 	page := objectSchema(schema{"members": arraySchema(member, 100),
-		"next_cursor": stringSchema(4096)},
+		schemaNextCursorField: stringSchema(4096)},
 		"members")
 	return rootObjectSchema(schema{"report_id": reportIDSchema(), "cursor": stringSchema(4096),
 			"limit": integerSchema(1, 100)}, "report_id"), rootObjectSchema(withPrivateCache(schema{

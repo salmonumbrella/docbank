@@ -30,6 +30,7 @@ const (
 	schemaLimitField          = "limit"
 	schemaOffsetField         = "offset"
 	schemaCursorField         = "cursor"
+	schemaNextCursorField     = "next_cursor"
 	schemaJobIDField          = "job_id"
 	schemaCreatedAtField      = "created_at"
 	jsonSchemaConst           = "const"
@@ -190,10 +191,10 @@ func getPackagePreflightSchemas() (schema, schema) {
 
 func listPackagePreflightDiagnosticsSchemas() (schema, schema) {
 	return rootObjectSchema(schema{
-			"preflight_id": uuidSchema(), "cursor": stringSchema(maxCursorCharacters), schemaLimitField: integerSchema(1, maxPackageDiagnostics),
+			"preflight_id": uuidSchema(), schemaCursorField: stringSchema(maxCursorCharacters), schemaLimitField: integerSchema(1, maxPackageDiagnostics),
 		}, "preflight_id"), rootObjectSchema(withPrivateCache(schema{
 			"diagnostics": arraySchema(packageDiagnosticSchema(), maxPackageDiagnostics), "total": integerSchema(0, 0),
-			"next_cursor": stringSchema(maxCursorCharacters),
+			schemaNextCursorField: stringSchema(maxCursorCharacters),
 		}), cacheRequired("diagnostics", "total")...)
 }
 
@@ -214,7 +215,7 @@ func custodianAssignmentProperties() schema {
 func custodianPageOutputSchema() schema {
 	return rootObjectSchema(withPrivateCache(schema{
 		"items": arraySchema(custodianAssignmentSchema(), 250), "total": integerSchema(0, 0),
-		"next_cursor": stringSchema(maxCursorCharacters),
+		schemaNextCursorField: stringSchema(maxCursorCharacters),
 	}), cacheRequired("items", "total")...)
 }
 
@@ -234,7 +235,7 @@ func findPeopleSchemas() (schema, schema) {
 	return rootObjectSchema(schema{
 			"query": stringSchema(document.MaxPersonDisplayNameBytes), "cursor": stringSchema(maxCursorCharacters), schemaLimitField: integerSchema(1, 250),
 		}), rootObjectSchema(withPrivateCache(schema{
-			"items": arraySchema(person, 250), "next_cursor": stringSchema(maxCursorCharacters), "same_name_continues": booleanSchema(),
+			"items": arraySchema(person, 250), schemaNextCursorField: stringSchema(maxCursorCharacters), "same_name_continues": booleanSchema(),
 		}), cacheRequired("items")...)
 }
 
@@ -352,7 +353,7 @@ func lookupBatesLabelSchemas() (schema, schema) {
 			"provenance": enumSchema("received", "assigned"), "cursor": stringSchema(maxCursorCharacters),
 			"page_size": integerSchema(1, 250),
 		}, "label"), rootObjectSchema(withPrivateCache(schema{
-			"items": arraySchema(schema{"type": "object"}, 250), "next_cursor": stringSchema(maxCursorCharacters),
+			"items": arraySchema(schema{"type": "object"}, 250), schemaNextCursorField: stringSchema(maxCursorCharacters),
 			schemaLimitField: integerSchema(1, 250),
 		}), cacheRequired("items", schemaLimitField)...)
 }
@@ -417,7 +418,7 @@ func listBatesNamespacesSchemas() (schema, schema) {
 	input := rootObjectSchema(schema{"cursor": uuidSchema(), schemaLimitField: integerSchema(1, maxBatesLabels)})
 	output := rootObjectSchema(withPrivateCache(schema{
 		"items": arraySchema(batesNamespaceSchema(), maxBatesLabels), "total": integerSchema(0, 0),
-		"next_cursor": uuidSchema(),
+		schemaNextCursorField: uuidSchema(),
 	}), cacheRequired("items", "total")...)
 	return input, output
 }
@@ -533,7 +534,7 @@ func findBatesExportsSchemas() (schema, schema) {
 		"evidence_truncated": booleanSchema(), "evidence_cursor": stringSchema(maxCursorCharacters),
 	}, "artifact_id", allocationIDField, "snapshot_id", "blob_sha256", schemaSizeField, "media_type", "page_count", "manifest_sha256", schemaStateField, schemaCreatedAtField, "evidence", "evidence_truncated")
 	return input, rootObjectSchema(withPrivateCache(schema{
-		"items": arraySchema(candidate, 250), "next_cursor": stringSchema(maxCursorCharacters),
+		"items": arraySchema(candidate, 250), schemaNextCursorField: stringSchema(maxCursorCharacters),
 	}), cacheRequired("items")...)
 }
 
@@ -660,9 +661,9 @@ func listChangesSchemas() (schema, schema) {
 		"node_id": integerSchema(1, 0), "revision": integerSchema(1, 0),
 	}, schemaCursorField, "kind", "node_id", "revision")
 	output := rootObjectSchema(withPrivateCache(schema{
-		"events":      arraySchema(event, maxChangesPage),
-		"next_cursor": stringSchema(maxChangeCursorBytes), "has_more": booleanSchema(),
-	}), cacheRequired("events", "next_cursor", "has_more")...)
+		"events":              arraySchema(event, maxChangesPage),
+		schemaNextCursorField: stringSchema(maxChangeCursorBytes), "has_more": booleanSchema(),
+	}), cacheRequired("events", schemaNextCursorField, "has_more")...)
 	return input, output
 }
 
@@ -676,14 +677,14 @@ func listDocumentsSchemas() (schema, schema) {
 		"cursor":         cursorSchema(),
 	})
 	output := rootObjectSchema(withPrivateCache(schema{
-		"source_present":  booleanSchema(),
-		"path_prefix":     schema{"type": "string", "maxLength": maxPathCharacters, "pattern": "^/"},
-		"sort":            enumSchema("path", "name", "modified_at", "size", "media_type"),
-		"direction":       enumSchema("asc", "desc"),
-		"page_size":       integerSchema(1, 250),
-		"items":           arraySchema(documentSummarySchema(), 250),
-		"next_cursor":     cursorSchema(),
-		"previous_cursor": cursorSchema(),
+		"source_present":      booleanSchema(),
+		"path_prefix":         schema{"type": "string", "maxLength": maxPathCharacters, "pattern": "^/"},
+		"sort":                enumSchema("path", "name", "modified_at", "size", "media_type"),
+		"direction":           enumSchema("asc", "desc"),
+		"page_size":           integerSchema(1, 250),
+		"items":               arraySchema(documentSummarySchema(), 250),
+		schemaNextCursorField: cursorSchema(),
+		"previous_cursor":     cursorSchema(),
 	}), cacheRequired("path_prefix", "sort", "direction", "page_size", "items")...)
 	return input, output
 }

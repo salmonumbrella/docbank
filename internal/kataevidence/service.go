@@ -18,6 +18,7 @@ type Kata interface {
 	CheckProject(ref string) error
 	Get(ctx context.Context, ref string) (Issue, error)
 	Create(ctx context.Context, key, title, body string, metadata map[string]jsontext.Value) (Issue, error)
+	ListEvidence(ctx context.Context, cursor string) ([]Issue, string, error)
 	FindMarker(ctx context.Context, marker string) (*Issue, error)
 	Patch(ctx context.Context, ref, key string, previous, value jsontext.Value) (Issue, error)
 	GetComments(ctx context.Context, ref string) ([]string, error)
@@ -265,6 +266,13 @@ func (s Service) append(ctx context.Context, r CiteRequest) (Issue, error) {
 	return Issue{}, ErrConflict
 }
 
+func citesNode(ref Reference, vault string, nodeID int64) bool {
+	if c := ref.Rendition; c != nil {
+		return c.NodeID == nodeID && c.VaultUID.String() == vault
+	}
+	return ref.Docbank != nil && ref.Docbank.NodeID == nodeID && ref.Docbank.VaultUID == vault
+}
+
 func matchesSelection(ref Reference, p Selector, vault string) bool {
 	expectedVersion := p.ExpectedVersion
 	if expectedVersion == "" && p.Citation != nil {
@@ -277,12 +285,15 @@ func matchesSelection(ref Reference, p Selector, vault string) bool {
 	if nodeID == 0 && p.Citation != nil {
 		nodeID = p.Citation.NodeID
 	}
+	if !citesNode(ref, vault, nodeID) {
+		return false
+	}
 	if c := ref.Rendition; c != nil {
-		return p.Citation != nil && c.VaultUID.String() == vault && c.NodeID == nodeID &&
+		return p.Citation != nil &&
 			c.ContentVersionID.String() == expectedVersion && *c == *p.Citation
 	}
 	d := ref.Docbank
-	return p.Citation == nil && d.VaultUID == vault && d.NodeID == nodeID &&
+	return p.Citation == nil &&
 		d.ContentVersionID == expectedVersion && d.StartRune == p.StartRune && d.EndRune == p.EndRune
 }
 

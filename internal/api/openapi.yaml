@@ -2517,6 +2517,96 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/internal/kataevidence
         name: kataevidence
+    Citing:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/Citing.json
+          format: uri
+          readOnly: true
+          type: string
+        issues:
+          items:
+            $ref: "#/components/schemas/CitingIssue"
+          maxItems: 8
+          type: array
+        next_cursor:
+          maxLength: 1024
+          type: string
+      required:
+        - issues
+      type: object
+      x-go-type: kataevidence.Citing
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/kataevidence
+        name: kataevidence
+    CitingEntry:
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        reference:
+          $ref: "#/components/schemas/Reference"
+      required:
+        - id
+        - reference
+      type: object
+      x-go-type: kataevidence.CitingEntry
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/kataevidence
+        name: kataevidence
+    CitingIssue:
+      additionalProperties: false
+      properties:
+        entries:
+          items:
+            $ref: "#/components/schemas/CitingEntry"
+          maxItems: 64
+          minItems: 1
+          type: array
+        qualified_ref:
+          type: string
+        title:
+          maxLength: 512
+          type: string
+        uid:
+          type: string
+      required:
+        - qualified_ref
+        - uid
+        - title
+        - entries
+      type: object
+      x-go-type: kataevidence.CitingIssue
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/kataevidence
+        name: kataevidence
+    CitingRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/CitingRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        cursor:
+          maxLength: 1024
+          type: string
+        node_id:
+          format: int64
+          minimum: 1
+          type: integer
+      required:
+        - node_id
+      type: object
+      x-go-type: kataevidence.CitingRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/internal/kataevidence
+        name: kataevidence
     ClaimBackupRepositoryRequest:
       additionalProperties: false
       properties:
@@ -27440,6 +27530,93 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Gateway Timeout
       summary: Read Docbank evidence and its current state from a Kata issue
+  /api/v1/kata/issues:
+    post:
+      operationId: listKataIssues
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CitingRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Citing"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "403":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Forbidden
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "409":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Conflict
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "502":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Gateway
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: List Kata issues citing a document in this vault
   /api/v1/mailbox/archives:
     post:
       operationId: registerMailboxArchive

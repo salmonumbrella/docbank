@@ -380,7 +380,7 @@ func timeoutMiddleware(next http.Handler) http.Handler {
 		ctx := r.Context()
 		if r.Method == http.MethodPost {
 			switch r.URL.Path {
-			case processingPlansPath, kataCitePath, kataContextPath, "/api/v1/redaction/prepare", "/api/v1/redaction/resolve", "/api/v1/redaction/reservations":
+			case processingPlansPath, kataCitePath, kataContextPath, kataIssuesPath, "/api/v1/redaction/prepare", "/api/v1/redaction/resolve", "/api/v1/redaction/reservations":
 				ctx = context.WithValue(ctx, responseControllerContextKey{}, http.NewResponseController(w))
 			}
 			if r.URL.Path == processingPlansPath {

@@ -17,8 +17,16 @@ import (
 
 const (
 	kataCitePath    = "/api/v1/kata/cite"
+	kataIssuesPath  = "/api/v1/kata/issues"
 	kataContextPath = "/api/v1/kata/context"
 )
+
+func kataRequestService(ctx context.Context, d Deps, g *OperationGate) (kataevidence.Service, error) {
+	if err := clearRequestReadDeadline(ctx); err != nil {
+		return kataevidence.Service{}, NewError(http.StatusInternalServerError, "kata_request_setup_failed", "Kata evidence request could not be prepared")
+	}
+	return kataService(d, g)
+}
 
 func kataService(d Deps, g *OperationGate) (kataevidence.Service, error) {
 	cfg, err := d.Cfg.Integrations.Kata.Resolve(d.VaultRoot)
@@ -43,14 +51,7 @@ func registerKataRoutes(api huma.API, d Deps, g *OperationGate) {
 		if json.Unmarshal(in.RawBody, &request, json.RejectUnknownMembers(true)) != nil {
 			return nil, kataProblem(kataevidence.ErrInvalid)
 		}
-		if err := clearRequestReadDeadline(ctx); err != nil {
-			return nil, NewError(
-				http.StatusInternalServerError,
-				"kata_request_setup_failed",
-				"Kata evidence request could not be prepared",
-			)
-		}
-		service, err := kataService(d, g)
+		service, err := kataRequestService(ctx, d, g)
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +61,7 @@ func registerKataRoutes(api huma.API, d Deps, g *OperationGate) {
 		if err != nil {
 			return nil, kataProblem(err)
 		}
-		return &citeOutput{CacheControl: "no-store", Body: issue}, nil
+		return &citeOutput{CacheControl: missLogCacheControlNoStore, Body: issue}, nil
 	})
 	type contextOutput struct {
 		CacheControl string `header:"Cache-Control"`
@@ -76,14 +77,7 @@ func registerKataRoutes(api huma.API, d Deps, g *OperationGate) {
 		if json.Unmarshal(in.RawBody, &request, json.RejectUnknownMembers(true)) != nil {
 			return nil, kataProblem(kataevidence.ErrInvalid)
 		}
-		if err := clearRequestReadDeadline(ctx); err != nil {
-			return nil, NewError(
-				http.StatusInternalServerError,
-				"kata_request_setup_failed",
-				"Kata evidence request could not be prepared",
-			)
-		}
-		service, err := kataService(d, g)
+		service, err := kataRequestService(ctx, d, g)
 		if err != nil {
 			return nil, err
 		}
@@ -93,7 +87,33 @@ func registerKataRoutes(api huma.API, d Deps, g *OperationGate) {
 		if err != nil {
 			return nil, kataProblem(err)
 		}
-		return &contextOutput{CacheControl: "no-store", Body: page}, nil
+		return &contextOutput{CacheControl: missLogCacheControlNoStore, Body: page}, nil
+	})
+	type issuesOutput struct {
+		CacheControl string `header:"Cache-Control"`
+		Body         kataevidence.Citing
+	}
+	huma.Register(api, huma.Operation{OperationID: "listKataIssues", Method: http.MethodPost, Path: kataIssuesPath,
+		Summary: "List Kata issues citing a document in this vault", MaxBodyBytes: 4096,
+		Errors: []int{400, 401, 403, 404, 409, 413, 422, 502, 503, 504}}, func(ctx context.Context, in *struct {
+		Body    kataevidence.CitingRequest
+		RawBody []byte
+	}) (*issuesOutput, error) {
+		var request kataevidence.CitingRequest
+		if json.Unmarshal(in.RawBody, &request, json.RejectUnknownMembers(true)) != nil {
+			return nil, kataProblem(kataevidence.ErrInvalid)
+		}
+		service, err := kataRequestService(ctx, d, g)
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(ctx, 25*time.Second)
+		defer cancel()
+		page, err := service.Citing(ctx, request)
+		if err != nil {
+			return nil, kataProblem(err)
+		}
+		return &issuesOutput{CacheControl: missLogCacheControlNoStore, Body: page}, nil
 	})
 	// jsontext.Value carries arbitrary JSON, rather than base64-encoded bytes.
 	api.OpenAPI().Components.Schemas.Map()["Issue"].Properties["metadata"].AdditionalProperties = &huma.Schema{}
@@ -114,6 +134,10 @@ func kataProblem(err error) error {
 			return NewError(404, "kata_issue_unavailable", "Kata issue or project is unavailable")
 		case code == "incompatible_api":
 			return NewError(503, "kata_incompatible", failure.Error())
+		case code == "lookup_unsupported":
+			return NewError(503, "kata_lookup_unsupported", failure.Error())
+		case code == "cursor_rejected":
+			return NewError(409, "kata_cursor_stale", failure.Error())
 		case code == "wrong_project":
 			return NewError(422, "invalid_kata_evidence", "Kata issue project is not allowed for writes. Use default_project or add the project to allowed_projects.")
 		case code == "invalid_reference", code == "project_unavailable":

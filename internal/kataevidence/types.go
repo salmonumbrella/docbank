@@ -21,6 +21,11 @@ const (
 	MaxEntries       = 64
 	ContextPageSize  = 10
 	MaxContextOffset = MaxEntries
+
+	// CitingPageSize fits complete issues in Kata's compact response and MCP's two copies of each entry.
+	CitingPageSize = 8
+	MaxCursorBytes = 1024
+	MaxTitleChars  = 512
 )
 
 var (
@@ -74,6 +79,28 @@ type CiteRequest struct {
 type ContextRequest struct {
 	Issue  string `json:"issue" minLength:"1" maxLength:"256"`
 	Offset int    `json:"offset" minimum:"0" maximum:"64"`
+}
+
+type CitingRequest struct {
+	NodeID int64  `json:"node_id" minimum:"1"`
+	Cursor string `json:"cursor,omitzero" maxLength:"1024"`
+}
+
+type Citing struct {
+	Issues     []CitingIssue `json:"issues" maxItems:"8"`
+	NextCursor string        `json:"next_cursor,omitzero" maxLength:"1024"`
+}
+
+type CitingIssue struct {
+	QualifiedRef string        `json:"qualified_ref"`
+	UID          string        `json:"uid"`
+	Title        string        `json:"title" maxLength:"512"`
+	Entries      []CitingEntry `json:"entries" minItems:"1" maxItems:"64"`
+}
+
+type CitingEntry struct {
+	ID        string    `json:"id"`
+	Reference Reference `json:"reference"`
 }
 
 type Evidence struct {

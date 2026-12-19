@@ -2,7 +2,9 @@ package main
 
 import (
 	"bytes"
+	"encoding/json/v2"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 	"time"
 	"uuid"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/document"
 	"go.kenn.io/docbank/internal/kataevidence"
@@ -106,4 +109,59 @@ func TestKataContextPrintsPassagesAndPropagatesWriteErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestKataIssuesPathAndID(t *testing.T) {
+	ref := kataevidence.Reference{Version: 1, Kind: "docbank", Docbank: &kataevidence.DocumentReference{
+		VaultUID: "11111111-1111-4111-8111-111111111111", NodeID: 42,
+		ContentVersionID: "22222222-2222-4222-8222-222222222222", ContentSHA256: strings.Repeat("a", 64), EndRune: 5,
+	}}
+	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", UID: "01TEST", Title: "Follow up",
+		Entries: []kataevidence.CitingEntry{{ID: kataevidence.ID(ref), Reference: ref}}}}, NextCursor: "next"}
+	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/path":
+			assert.Equal(t, "/notes.txt", r.URL.Query().Get("path"))
+			_, _ = io.WriteString(w, `{"id":42}`)
+		case "POST /api/v1/kata/issues":
+			var input kataevidence.CitingRequest
+			assert.NoError(t, json.UnmarshalRead(r.Body, &input))
+			assert.EqualValues(t, 42, input.NodeID)
+			switch input.Cursor {
+			case "":
+				assert.NoError(t, json.MarshalWrite(w, page))
+			case "next":
+				_, _ = io.WriteString(w, `{"issues":[],"next_cursor":"last"}`)
+			default:
+				t.Errorf("unexpected cursor %q", input.Cursor)
+			}
+		default:
+			t.Errorf("unexpected request %s", r.URL)
+		}
+	})
+	text, err := runCLI(t, "kata", "issues", "/notes.txt")
+	require.NoError(t, err)
+	require.Equal(t, "notes#abcd Follow up\n  "+kataevidence.ID(ref)+"\nContinue with --cursor next\n", text)
+	data, err := runCLI(t, "kata", "issues", "id:42", "--json")
+	require.NoError(t, err)
+	var got kataevidence.Citing
+	require.NoError(t, json.Unmarshal([]byte(data), &got))
+	require.Equal(t, page, got)
+	_, err = runCLI(t, "kata", "issues", "id:42", "--cursor", "next")
+	require.NoError(t, err)
+}
+
+func TestWriteKataIssues(t *testing.T) {
+	var out bytes.Buffer
+	require.NoError(t, writeKataIssues(&out, kataevidence.Citing{}, false))
+	require.Equal(t, "No Kata issues cite this document.\n", out.String())
+	out.Reset()
+	require.NoError(t, writeKataIssues(&out, kataevidence.Citing{}, true))
+	require.Equal(t, "No more Kata issues on this page; this was the last page.\n", out.String())
+	out.Reset()
+	page := kataevidence.Citing{Issues: []kataevidence.CitingIssue{{QualifiedRef: "notes#abcd", Title: "\x1b[31mFollow\nup\x1b[0m",
+		Entries: []kataevidence.CitingEntry{{ID: "first\x1b[31m-red\x1b[0m\nnext"}, {ID: "second"}}}}}
+	require.NoError(t, writeKataIssues(&out, page, false))
+	require.Equal(t, "notes#abcd Follow up\n  first-red next\n  second\n", out.String())
 }
