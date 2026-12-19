@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-11-13
+last_edited: 2026-12-16
 title: Docbank for agents
 description: Why agents use Docbank, which interface to choose, and how it keeps document automation safe.
 ---
@@ -26,7 +26,7 @@ same validation, revision checks, and maintenance rules as the CLI.
 
 | Surface | Use it for | Contract |
 |---------|------------|----------|
-| CLI | Human-directed work, shell scripts, and inspecting behavior | Readable output; machine modes where documented. Discover commands with `docbank cli search "<task>"`, then inspect the suggested help |
+| CLI | Human-directed work, shell scripts, and inspecting behavior | Readable output; machine modes where documented. Discover commands with `docbank cli search "<task>"`, then check [command effects](cli-reference.md#list-command-capabilities) and the suggested help |
 | HTTP API | Independent applications and long-running agent workflows | Authenticated JSON, revisions, pagination, structured errors |
 | MCP | Claude Code, Codex, and other MCP clients | `docbank agent setup` or `docbank mcp config` for manual setup |
 | OpenAPI | Client generation and capability discovery | `docbank openapi`, `/openapi.yaml` |

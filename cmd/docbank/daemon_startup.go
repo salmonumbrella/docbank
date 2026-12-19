@@ -93,6 +93,7 @@ type daemonVault struct {
 }
 
 type daemonVaultParams struct {
+	preview           bool
 	rootCtx           context.Context
 	sigCtx            context.Context
 	layout            home.Layout
@@ -678,6 +679,12 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	if p.registerVault != nil {
 		p.registerVault(vault)
 		cleanupOwnedByCaller = true
+	}
+	if p.preview {
+		// Preview only lists the vault; background backfills and maintenance
+		// would change the contents being compared across the listing.
+		vault.startMaintenance = nil
+		return vault, nil
 	}
 
 	// Phase 2: start supervised background jobs. Store maintenance jobs are

@@ -536,19 +536,44 @@ func restart(ctx context.Context, root string, persistent bool,
 
 // Start spawns a detached daemon and waits for a compatible ping.
 func Start(ctx context.Context, root string, persistent bool) (kitdaemon.RuntimeRecord, error) {
-	return start(ctx, root, true, persistent)
+	return start(ctx, root, true, persistent, nil)
 }
 
 // StartAnyVersion spawns a detached daemon and waits for any docbank daemon.
 // update uses this after replacing the executable, because the old updater
 // process cannot know the new binary's version string at compile time.
 func StartAnyVersion(ctx context.Context, root string, persistent bool) (kitdaemon.RuntimeRecord, error) {
-	return start(ctx, root, false, persistent)
+	return start(ctx, root, false, persistent, nil)
+}
+
+// EnsureAt launches a fresh, isolated daemon at an explicitly prepared root.
+// Unlike normal convergence, never reuse or replace a competing owner: only
+// our child has the supplied environment. Its own vault lock decides the race.
+// The returned stop function is bound to that child for failed setup cleanup.
+func EnsureAt(ctx context.Context, root string, env []string) (*Connection, func(context.Context) error, error) {
+	if len(env) == 0 {
+		return nil, nil, errors.New("isolated daemon requires an explicit environment")
+	}
+	var client *Connection
+	var stop func(context.Context) error
+	err := WithLaunchLock(ctx, root, func() error {
+		rec, err := start(ctx, root, true, false, env)
+		if err != nil {
+			return err
+		}
+		stop = func(ctx context.Context) error { return stopRecord(ctx, rec) }
+		client, err = newProvenClientFor(ctx, rec)
+		if err != nil {
+			return errors.Join(err, stop(context.WithoutCancel(ctx)))
+		}
+		return nil
+	})
+	return client, stop, err
 }
 
 var startDetached = kitdaemon.StartDetached
 
-func start(ctx context.Context, root string, requireVersion, persistent bool) (_ kitdaemon.RuntimeRecord, retErr error) {
+func start(ctx context.Context, root string, requireVersion, persistent bool, env []string) (_ kitdaemon.RuntimeRecord, retErr error) {
 	root, err := home.CanonicalRoot(root)
 	if err != nil {
 		return kitdaemon.RuntimeRecord{}, err
@@ -568,11 +593,15 @@ func start(ctx context.Context, root string, requireVersion, persistent bool) (_
 	// DOCBANK_HOME is forced to root so a caller-supplied root (update's
 	// restart path, tests) can never spawn a daemon on a different vault
 	// than the one being discovered.
+	isolated := env != nil
+	if !isolated {
+		env = os.Environ()
+	}
 	var child *os.Process
 	err = startDetached(ctx, kitdaemon.StartDetachedOptions{
 		Executable: exe,
 		Args:       []string{"daemon", "run"},
-		Env:        append(os.Environ(), EnvBackgroundDaemon+"=1", EnvPersistentDaemon+"="+strconv.FormatBool(persistent), "DOCBANK_HOME="+root),
+		Env:        append(env, EnvBackgroundDaemon+"=1", EnvPersistentDaemon+"="+strconv.FormatBool(persistent), "DOCBANK_HOME="+root),
 		Stdout:     logFile,
 		Stderr:     logFile,
 		AfterStart: func(cmd *exec.Cmd) { child = cmd.Process },
@@ -608,7 +637,16 @@ func start(ctx context.Context, root string, requireVersion, persistent bool) (_
 
 	opts := discoverOptions(requireVersion)
 	for {
-		rec, _, ok, err := discoverWithOptions(ctx, root, opts)
+		var rec kitdaemon.RuntimeRecord
+		var ok bool
+		if isolated {
+			rec, ok, err = isolatedChild(ctx, root, child.Pid, opts)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				return kitdaemon.RuntimeRecord{}, fmt.Errorf("checking isolated daemon: %w", err)
+			}
+		} else {
+			rec, _, ok, err = discoverWithOptions(ctx, root, opts)
+		}
 		if err == nil && ok {
 			return rec, nil
 		}
@@ -622,6 +660,33 @@ func start(ctx context.Context, root string, requireVersion, persistent bool) (_
 		case <-time.After(100 * time.Millisecond):
 		}
 	}
+}
+
+// Read just the launched PID's record and check its address before any probe.
+func isolatedChild(ctx context.Context, root string, pid int, opts kitdaemon.DiscoverOptions) (kitdaemon.RuntimeRecord, bool, error) {
+	store := RuntimeStore(root)
+	path, err := store.Path(pid)
+	if err != nil {
+		return kitdaemon.RuntimeRecord{}, false, fmt.Errorf("locating child runtime record: %w", err)
+	}
+	rec, err := store.Read(path)
+	if err != nil {
+		return rec, false, fmt.Errorf("reading child runtime record: %w", err)
+	}
+	host, _, err := net.SplitHostPort(rec.Address)
+	if err != nil || host != "127.0.0.1" || rec.PID != pid || rec.Network != kitdaemon.NetworkTCP {
+		return rec, false, errors.New("unexpected isolated daemon endpoint")
+	}
+	client := rec.Endpoint().HTTPClient(kitdaemon.HTTPClientOptions{DisableKeepAlives: true})
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	ping, err := kitdaemon.ProbeHTTP(ctx, client, rec.Endpoint().BaseURL(), opts.Probe)
+	if err != nil {
+		return rec, false, fmt.Errorf("probing child daemon: %w", err)
+	}
+	if ping.PID != pid || !opts.Accept(rec, ping) {
+		return rec, false, errors.New("unexpected isolated daemon response")
+	}
+	return rec, true, nil
 }
 
 func daemonStartFailure(output *os.File, summary string) error {

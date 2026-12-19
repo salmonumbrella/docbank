@@ -1,0 +1,18 @@
+From: Harbor Light Club <club@example.org>
+To: Survey Team <team@example.org>
+Date: Tue, 7 Apr 2026 09:00:00 +0000
+Subject: North Jetty field notes
+Message-ID: <survey-17@example.org>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="harbor-light"
+
+--harbor-light
+Content-Type: text/plain; charset=utf-8
+
+Use the attached template for the morning survey.
+--harbor-light
+Content-Type: text/plain; name="template.txt"
+Content-Disposition: attachment; filename="template.txt"
+
+Pool number, depth, species, count
+--harbor-light--

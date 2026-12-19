@@ -29,6 +29,15 @@ version or protocol revision is incompatible with the invoking CLI. The
 launcher must not initialize the vault or open vault-local logs before the
 child daemon acquires the target-tree lock.
 
+A demo starts in a fresh root with an explicit environment. Only the launched
+child has that environment, so the launcher uses the normal launch lock and
+accepts only that PID's loopback record and ownership proof. It never replaces
+a competing owner. Reset preview hashes the stopped demo under the exclusive
+lock, starts an isolated daemon to list documents and tags, then stops it
+and compares the digest after reacquiring the lock. The preview daemon uses
+fixed settings and skips background jobs and file logging. A confirmed reset
+checks the digest under the lock again and removes the marker last.
+
 When a change makes old clients unsafe against a new daemon, or vice versa,
 bump the daemon protocol revision even when both development binaries still
 report the same version string.
