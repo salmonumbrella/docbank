@@ -70,8 +70,9 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 		Summary:      "Browse matching photo assets",
 		MaxBodyBytes: query.MaxInputBytes + (64 << 10),
 	}, func(ctx context.Context, in *struct{ Body PhotoBrowseRequest }) (*struct{ Body PhotoBrowsePage }, error) {
-		if in.Body.Projection != "map" && in.Body.PageSize > store.MaxDocumentCatalogPageSize {
-			return nil, NewError(http.StatusUnprocessableEntity, "invalid_photo_query", fmt.Sprintf("page_size must be at most %d without projection map", store.MaxDocumentCatalogPageSize))
+		isMapProjection := in.Body.Projection == "map" || in.Body.Projection == "map_compact"
+		if !isMapProjection && in.Body.PageSize > store.MaxDocumentCatalogPageSize {
+			return nil, NewError(http.StatusUnprocessableEntity, "invalid_photo_query", fmt.Sprintf("page_size must be at most %d without projection map or map_compact", store.MaxDocumentCatalogPageSize))
 		}
 		value, err := parseWorkspaceQuery(in.Body.Query)
 		if err != nil {
@@ -80,7 +81,7 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 		metadataSort := value.Sort
 		value = photoRankingQuery(value)
 		request := photoRankingRequest(value, in.Body.Hidden, store.CoverageSelection{Configuration: in.Body.Coverage.Configuration, ProfileFingerprint: in.Body.Coverage.ProfileFingerprint})
-		request.Stacks = in.Body.Stacks && in.Body.Projection != "map"
+		request.Stacks = in.Body.Stacks && !isMapProjection
 		request.PageSize, request.Recipes, request.Facets = in.Body.PageSize, recipes, in.Body.Facets
 		var boundary *store.PhotoBrowsePosition
 		frozen := value.Mode != query.ModeLexical || in.Body.SnapshotID != ""
@@ -111,7 +112,7 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 			return nil, FromStoreError(fmt.Errorf("%w: jump_month needs a lexical query", store.ErrInvalidPhotoQuery))
 		}
 		request.JumpMonth = in.Body.JumpMonth
-		if in.Body.Projection == "map" {
+		if isMapProjection {
 			request.Recipes = map[string]string{"grid": recipes["grid"]}
 		}
 		var page store.PhotoBrowsePage
@@ -145,7 +146,7 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 		}
 		wire := PhotoBrowsePage{
 			GroupingIncomplete: page.GroupingIncomplete,
-			Items:              make([]PhotoBrowseRow, len(page.Items)), Total: page.Total, BurstGapSeconds: page.BurstGapSeconds,
+			Items:              []PhotoBrowseRow{}, Total: page.Total, BurstGapSeconds: page.BurstGapSeconds,
 			Facets: fromStoreFacets(page.Facets), RelevanceAvailable: page.RelevanceAvailable,
 		}
 		if !frozen && value.Mode != query.ModeLexical {
@@ -161,20 +162,25 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 		for _, stack := range page.Stacks {
 			wire.Stacks = append(wire.Stacks, PhotoStack{AssetIDs: stack.AssetIDs, RepresentativeID: stack.RepresentativeID, Proposals: stack.Proposals})
 		}
-		if in.Body.Projection == "map" {
-			wire.Items = []PhotoBrowseRow{}
+		switch in.Body.Projection {
+		case "map":
 			wire.MapItems = make([]PhotoMapRow, len(page.Items))
+		case "map_compact":
+			wire.MapCompactItems = make([]PhotoMapCompactRow, len(page.Items))
+		default:
+			wire.Items = make([]PhotoBrowseRow, len(page.Items))
 		}
+		hideCoordinates := browserSessionRequest(ctx) && d.Cfg.Web.MapTiles.TileURL == ""
 		for i, row := range page.Items {
-			if in.Body.Projection == "map" {
-				mapped := PhotoMapRow{Rotation: row.Rotation, AssetID: row.AssetID, DisplayFileID: row.DisplayFileID, Revision: row.Revision, Name: row.Name, CaptureTime: row.Fields.CaptureTime, FileModifiedTime: row.FileModifiedTime, WidthPX: row.Fields.WidthPX, HeightPX: row.Fields.HeightPX, Latitude: row.Fields.Latitude, Longitude: row.Fields.Longitude}
-				if slot, ok := row.Previews["grid"]; ok {
-					mapped.Previews.Grid = photoPreviewSlot(row.AssetID, slot.State, slot.Generation)
+			if isMapProjection {
+				mapped := photoMapRow(row, hideCoordinates)
+				grid := row.Previews["grid"]
+				if in.Body.Projection == "map_compact" {
+					wire.MapCompactItems[i] = mapped.compact(grid)
+				} else {
+					mapped.Previews.Grid = photoPreviewSlot(row.AssetID, grid.State, grid.Generation)
+					wire.MapItems[i] = mapped
 				}
-				if browserSessionRequest(ctx) && d.Cfg.Web.MapTiles.TileURL == "" {
-					mapped.Latitude, mapped.Longitude = nil, nil
-				}
-				wire.MapItems[i] = mapped
 				continue
 			}
 			slots := map[string]PhotoPreviewSlot{}
@@ -444,6 +450,33 @@ func photoQualityWire(row store.PhotoBrowseRow) *PhotoQuality {
 		q.State, q.Signals = "unavailable", nil
 	}
 	return q
+}
+
+func photoMapRow(row store.PhotoBrowseRow, hideCoordinates bool) PhotoMapRow {
+	mapped := PhotoMapRow{
+		AssetID: row.AssetID, DisplayFileID: row.DisplayFileID, Revision: row.Revision, Name: row.Name,
+		Rotation: row.Rotation, CaptureTime: row.Fields.CaptureTime, FileModifiedTime: row.FileModifiedTime,
+		WidthPX: row.Fields.WidthPX, HeightPX: row.Fields.HeightPX,
+	}
+	if !hideCoordinates {
+		mapped.Latitude, mapped.Longitude = row.Fields.Latitude, row.Fields.Longitude
+	}
+	return mapped
+}
+
+func (row PhotoMapRow) compact(grid store.PhotoPreviewSlot) PhotoMapCompactRow {
+	out := PhotoMapCompactRow{
+		AssetID: row.AssetID, DisplayFileID: row.DisplayFileID, Revision: row.Revision, Name: row.Name,
+		Rotation: row.Rotation, CaptureTime: row.CaptureTime, FileModifiedTime: row.FileModifiedTime,
+		WidthPX: row.WidthPX, HeightPX: row.HeightPX, Latitude: row.Latitude, Longitude: row.Longitude,
+	}
+	if grid.State == string(document.VisualPreviewReady) {
+		out.GridGenerationID = grid.Generation.GenerationID
+		out.GridWidth, out.GridHeight = grid.Generation.Preview.Output.Width, grid.Generation.Preview.Output.Height
+	} else {
+		out.GridState = grid.State
+	}
+	return out
 }
 
 func photoPreviewSlot(assetID, state string, generation *store.VisualPreviewGeneration) PhotoPreviewSlot {

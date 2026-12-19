@@ -180,7 +180,7 @@ it("names the current screen in the browser tab", async () => {
       const request = JSON.parse(String(init?.body));
       const ids: string[] | undefined = request.query.filters?.asset_ids;
       const items = ids ? rows.filter((row) => ids.includes(row.asset_id)) : rows;
-      return Response.json({ items, map_items: [], total: items.length, facets: [] });
+      return Response.json({ items, map_compact_items: [], total: items.length, facets: [] });
     }
     const metadata = photoMetadataResponse(url, init as RequestInit);
     if (metadata) return metadata;

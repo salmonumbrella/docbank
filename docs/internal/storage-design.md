@@ -517,8 +517,8 @@ the catalog.
 Live refresh rereads the complete loaded prefix because a change can insert,
 remove, or reorder photos anywhere in it. Library uses 250-photo pages, so a
 loaded prefix of N photos takes at most max(1, ceil(N / 250)) list requests per
-pass. Map uses 1,000-photo pages and caps its prefix at 20,000 photos. Each tab
-runs one pass at a time; changes during a pass queue one further pass. The next
+pass. Map uses compact 1,000-photo pages and rereads every located photo, with
+no cap on its prefix. Each tab runs one pass at a time; changes during a pass queue one further pass. The next
 pass waits at least one second or twice the previous pass's duration, whichever
 is longer. Each pass and its required rest spend at most one third of their
 combined time refreshing, including the other workspace reads in the pass.

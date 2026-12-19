@@ -6930,6 +6930,51 @@ export interface PhotoBrowseRow {
   width_px: number | null;
 }
 
+export type PhotoMapCompactRowGridState = typeof PhotoMapCompactRowGridState[keyof typeof PhotoMapCompactRowGridState];
+
+
+export const PhotoMapCompactRowGridState = {
+  missing: 'missing',
+  unsupported: 'unsupported',
+  failed: 'failed',
+} as const;
+
+export type PhotoMapCompactRowRotation = typeof PhotoMapCompactRowRotation[keyof typeof PhotoMapCompactRowRotation];
+
+
+export const PhotoMapCompactRowRotation = {
+  NUMBER_90: 90,
+  NUMBER_180: 180,
+  NUMBER_270: 270,
+} as const;
+
+export interface PhotoMapCompactRow {
+  asset_id: string;
+  capture_time?: string;
+  display_file_id: string;
+  file_modified_time?: string;
+  /**
+     * Present only for a ready grid preview.
+     * @pattern ^[0-9a-f]{64}$
+     */
+  grid_generation_id?: string;
+  /** @minimum 1 */
+  grid_height?: number;
+  grid_state?: PhotoMapCompactRowGridState;
+  /** @minimum 1 */
+  grid_width?: number;
+  height_px?: number;
+  /** @nullable */
+  latitude: number | null;
+  /** @nullable */
+  longitude: number | null;
+  name: string;
+  /** @minimum 1 */
+  revision: number;
+  rotation?: PhotoMapCompactRowRotation;
+  width_px?: number;
+}
+
 export interface PhotoMapRowPreviewsStruct {
   grid: PhotoPreviewSlot;
 }
@@ -6995,6 +7040,7 @@ export interface PhotoBrowsePage {
   /** Photos with stale source metadata group as photos with no serial until it updates, so their stacks can change. */
   grouping_incomplete?: boolean;
   items: PhotoBrowseRow[];
+  map_compact_items?: PhotoMapCompactRow[];
   map_items?: PhotoMapRow[];
   member_hash?: string;
   next_cursor?: string;
@@ -7027,6 +7073,7 @@ export type PhotoBrowseRequestProjection = typeof PhotoBrowseRequestProjection[k
 
 export const PhotoBrowseRequestProjection = {
   map: 'map',
+  map_compact: 'map_compact',
 } as const;
 
 export interface PhotoBrowseRequest {
@@ -7044,7 +7091,7 @@ export interface PhotoBrowseRequest {
      */
   jump_month?: string;
   /**
-     * Maximum 1000 only with projection: "map"; 250 otherwise.
+     * Maximum 1000 with map or map_compact, 250 otherwise.
      * @minimum 1
      * @maximum 1000
      */

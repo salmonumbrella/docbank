@@ -13,7 +13,7 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { idbRequest, transactionDone } from "./indexedDB.js";
 import * as api from "./generated/docbank.js";
 import { APIError } from "./api-transport.js";
-import { Photos, photoQuery, mapPhotoLimit, type MapView } from "./photos.svelte.js";
+import { Photos, photoQuery, type MapView } from "./photos.svelte.js";
 import { PhotoPreviewCache } from "./photoPreviewCache.js";
 import {
   photoFace,
@@ -27,6 +27,7 @@ import {
   stubPhotoTimeline,
   stubDeferredPhotoFetch,
   touchTap,
+  compactMapRows,
 } from "./photo-test-fixtures.js";
 import type { Query, QuerySort } from "./query.js";
 import * as snapshots from "./snapshots.js";
@@ -66,8 +67,6 @@ vi.mock("./PhotoMap.svelte", () => ({
     return {};
   },
 }));
-
-vi.mock("./photoMapLimit.js", () => ({ mapPhotoLimit: 3 }));
 
 vi.mock("./action-events.js", () => ({
   reportAction: vi.fn(),
@@ -182,7 +181,12 @@ it.each([false, true])(
     }));
     finishRefresh(
       new Response(
-        JSON.stringify({ [mapMode ? "map_items" : "items"]: refreshed, total: items.length }),
+        JSON.stringify({
+          ...(mapMode
+            ? { map_compact_items: compactMapRows(refreshed as PhotoMapRow[]) }
+            : { items: refreshed }),
+          total: items.length,
+        }),
       ),
     );
     await waitFor(() => expect(photos.loading).toBe(false));
@@ -1209,7 +1213,10 @@ it.each(["edit", "Undo"] as const)(
     const mapped = workspaceWithPreparedPhoto(before, "map");
     vi.spyOn(mapped, "lookup").mockResolvedValue(photo(1));
     const fetcher = vi.fn(async () =>
-      Response.json({ map_items: [{ ...mapPhoto(1), rotation: 90 }], total: 1 }),
+      Response.json({
+        map_compact_items: compactMapRows([{ ...mapPhoto(1), rotation: 90 }]),
+        total: 1,
+      }),
     );
     stubPhotoFetch(fetcher);
     const edit = vi.spyOn(mapped.authored, "edit").mockResolvedValue(undefined);
@@ -2024,11 +2031,11 @@ it("renders disabled maps without fetching and keeps the Library selection on Es
   photos.dispose();
 });
 
-it("shows the Map limit notice only for capped results and bounds loading progress", async () => {
+it("shows Map loading progress against the full total", async () => {
   const photos = new Photos("scoped", vi.fn(), false, photoQuery, { projection: "map" });
   photos.items = [mapPhoto(1), mapPhoto(2)];
   photos.started = true;
-  photos.total = 3000;
+  photos.total = 25_000;
   photos.cursor = "next";
   photos.loading = true;
   vi.spyOn(photos, "resume").mockResolvedValue();
@@ -2044,31 +2051,11 @@ it("shows the Map limit notice only for capped results and bounds loading progre
     },
     cache: { get: vi.fn() } as unknown as PhotoPreviewCache,
   });
-  const note = `Showing the newest ${mapPhotoLimit.toLocaleString()} of ${(mapPhotoLimit + 1000).toLocaleString()} located photos. Narrow your search to see the rest.`;
-  expect(screen.queryByText(/^Showing the newest /)).toBeNull();
-  photos.total = mapPhotoLimit + 1000;
-  await screen.findByText(`Loading located photos: 2 of ${mapPhotoLimit.toLocaleString()}`);
-  photos.items = Array.from({ length: mapPhotoLimit }, (_, index) => mapPhoto(index + 1));
+  await screen.findByText("Loading located photos: 2 of 25,000");
+  expect(screen.getByText("25,000 located photos")).toBeTruthy();
+  photos.cursor = undefined;
   photos.loading = false;
-  const notice = await screen.findByText(note);
-  expect(notice.getAttribute("role")).toBe("status");
-  expect(notice.classList.contains("photo-search-limit")).toBe(true);
-  photos.cursor = undefined;
-  await tick();
-  expect(screen.getByText(note)).toBe(notice);
-  photos.total = photos.items.length;
-  await waitFor(() => expect(screen.queryByText(/^Showing the newest /)).toBeNull());
-  photos.items = photos.items.slice(0, -1);
-  photos.total = mapPhotoLimit + 1000;
-  photos.cursor = "next";
-  await waitFor(() => expect(screen.queryByText(/^Showing the newest /)).toBeNull());
-  photos.cursor = undefined;
-  await tick();
-  expect(
-    screen.getByText(
-      `Showing the newest ${(mapPhotoLimit - 1).toLocaleString()} of ${(mapPhotoLimit + 1000).toLocaleString()} located photos. Narrow your search to see the rest.`,
-    ),
-  ).toBeTruthy();
+  await waitFor(() => expect(screen.queryByText(/^Loading located photos/)).toBeNull());
   photos.dispose();
 });
 
@@ -2235,37 +2222,32 @@ it.each(
   },
 );
 
-it("disables viewer continuation at the Map ceiling while retaining its cursor", async () => {
+it("continues the Map viewer into more located photos", async () => {
   const setup = openMapViewerSetup();
   const { photos, lookup, props, view } = setup;
-  photos.items = Array.from({ length: mapPhotoLimit }, (_, index) => mapPhoto(index + 1));
-  photos.total = mapPhotoLimit + 1000;
+  const last = 2;
+  photos.items = [mapPhoto(1), mapPhoto(2)];
+  photos.total = last + 1000;
   photos.cursor = "remaining";
-  lookup.mockResolvedValue(photo(mapPhotoLimit));
-  const loadMore = vi.spyOn(photos, "loadMore");
+  lookup.mockResolvedValue(photo(last));
+  const moveGroup = vi
+    .spyOn(photos, "moveGroup")
+    .mockResolvedValue({ status: "moved", ids: [`photo-${last + 1}`] });
   await vi.dynamicImportSettled();
-  map.onvisible!([mapPhoto(mapPhotoLimit)]);
-  await fireEvent.click(
-    await screen.findByRole("button", { name: `Open Photo ${mapPhotoLimit}.jpg` }),
+  map.onvisible!([mapPhoto(last)]);
+  await fireEvent.click(await screen.findByRole("button", { name: `Open Photo ${last}.jpg` }));
+  await view.rerender({ ...props, photoID: `photo-${last}` });
+  await screen.findByRole("dialog", { name: `Photo viewer, Photo ${last}.jpg` });
+  const next = screen
+    .getAllByRole("button", { name: "Next photo" })
+    .find((button) => !(button as HTMLButtonElement).disabled);
+  expect(next).toBeTruthy();
+  await fireEvent.click(next!);
+  await waitFor(() =>
+    expect(moveGroup).toHaveBeenCalledWith([`photo-${last}`], 1, expect.anything()),
   );
-  await view.rerender({ ...props, photoID: `photo-${mapPhotoLimit}` });
-  await screen.findByRole("dialog", { name: `Photo viewer, Photo ${mapPhotoLimit}.jpg` });
-  expect(
-    screen
-      .getAllByRole("button", { name: "Next photo" })
-      .every((button) => (button as HTMLButtonElement).disabled),
-  ).toBe(true);
-  await fireEvent.keyDown(window, { key: "ArrowRight" });
-  expect(loadMore).not.toHaveBeenCalled();
-  expect(props.onphotochange).toHaveBeenCalledOnce();
+  expect(props.onphotochange).toHaveBeenLastCalledWith(`photo-${last + 1}`, "step");
   expect(photos.cursor).toBe("remaining");
-  photos.items = photos.items.slice(1);
-  await tick();
-  expect(
-    screen
-      .getAllByRole("button", { name: "Next photo" })
-      .every((button) => (button as HTMLButtonElement).disabled),
-  ).toBe(false);
   photos.dispose();
 });
 it("revalidates the open Map photo after a reload and a list refresh", async () => {
@@ -2273,7 +2255,11 @@ it("revalidates the open Map photo after a reload and a list refresh", async () 
   const { photos, lookup, preview } = setup;
   stubPhotoFetch(
     vi.fn(async () =>
-      Response.json({ items: [], map_items: [{ ...mapPhoto(1), revision: 2 }], total: 1 }),
+      Response.json({
+        items: [],
+        map_compact_items: compactMapRows([{ ...mapPhoto(1), revision: 2 }]),
+        total: 1,
+      }),
     ),
   );
   preview.mockImplementation(async (row) => {
@@ -3441,7 +3427,9 @@ it.each(["library", "map"] as const)(
     await act(async () => {
       finish(
         Response.json({
-          [mapMode ? "map_items" : "items"]: photos.items,
+          ...(mapMode
+            ? { map_compact_items: compactMapRows(photos.items as PhotoMapRow[]) }
+            : { items: photos.items }),
           total: photos.total,
         }),
       );

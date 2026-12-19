@@ -1,6 +1,12 @@
 import { SvelteSet } from "svelte/reactivity";
 import { Setting } from "@kenn-io/kit-ui";
-import { patchPhotoRows, photoRows, photoStacksChanged, type PhotoBrowseRow } from "./photoRows.js";
+import {
+  patchPhotoRows,
+  photoMapRows,
+  photoRows,
+  photoStacksChanged,
+  type PhotoBrowseRow,
+} from "./photoRows.js";
 import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import { isFilterSet, photoSearchSort, rankedOrder } from "./photoSearch.js";
@@ -52,9 +58,6 @@ import type { HiddenAccess } from "./hiddenAccess.svelte.js";
 import type { PhotoCull } from "./photoCullState.svelte.js";
 import { fittedPhotoView, type PhotoView } from "./photoView.js";
 import { PhotoFaces } from "./photoFaces.svelte.js";
-import { mapPhotoLimit } from "./photoMapLimit.js";
-
-export { mapPhotoLimit } from "./photoMapLimit.js";
 
 export const maxComparePhotos = 8;
 export const photoQuery = parseQuery(
@@ -116,7 +119,6 @@ export async function lookupPhotoRows(
   const byID = new Map(rows.map((row) => [row.asset_id, row]));
   return ids.flatMap((id) => (byID.has(id) ? [byID.get(id)!] : []));
 }
-const mapPageLimit = 20;
 const photoFacets = ["camera", "lens", "location", "set", "rating", "flag", "label"] as const;
 // Year also exposes capture ranges retained by saved searches.
 export const datedPhotoFacets = [...photoFacets, "year"] as const;
@@ -356,13 +358,6 @@ export class Photos {
   total = $state(0);
   private countStale = false;
   cursor = $state<string | undefined>();
-  get mapCapped() {
-    return (
-      this.projection === "map" &&
-      (this.items.length >= mapPhotoLimit || (!this.loading && !this.cursor)) &&
-      this.total > this.items.length
-    );
-  }
   #loading = $state(false);
   private idle: (() => void)[] = [];
   get loading() {
@@ -416,7 +411,6 @@ export class Photos {
         truncated: boolean;
         coverageIncomplete: boolean;
         complete: boolean;
-        pages: number;
       }
     | undefined;
   private readonly lifetime = new AbortController();
@@ -685,7 +679,7 @@ export class Photos {
     const page = await listPhotoAssets(
       {
         query,
-        projection: this.projection,
+        projection: this.projection ? "map_compact" : undefined,
         stacks: !this.projection && canStack(query),
         hidden: this.hidden,
         facets: [],
@@ -702,7 +696,7 @@ export class Photos {
     return {
       ...page,
       fallback_reason: page.fallback_reason ?? (fallbackReason || undefined),
-      items: this.projection ? (page.map_items ?? []) : photoRows(page),
+      items: this.projection ? photoMapRows(page) : photoRows(page),
     };
   }
 
@@ -843,7 +837,6 @@ export class Photos {
       await this.retry(preserve);
       return;
     }
-    if (this.projection === "map" && this.items.length >= mapPhotoLimit) return;
     if (this.started && !this.cursor) return;
     this.loading = true;
     const controller = this.controller;
@@ -851,7 +844,6 @@ export class Photos {
     try {
       const first = !this.started;
       if (first && this.needsFacets) void this.retryFacets();
-      let pages = 0;
       do {
         signal = this.projection
           ? AbortSignal.any([controller.signal, AbortSignal.timeout(60_000)])
@@ -879,15 +871,9 @@ export class Photos {
         this.truncated = page.truncated ?? false;
         this.coverageIncomplete = page.coverage_incomplete ?? false;
         if (!this.started) this.relevanceAvailable = page.relevance_available;
-        pages++;
         const added: PhotoRow[] = [];
-        let capped = false;
         for (const item of page.items) {
           if (this.rowsByID.has(item.asset_id)) continue;
-          if (this.projection === "map" && this.items.length + added.length >= mapPhotoLimit) {
-            capped = true;
-            break;
-          }
           this.rowsByID.set(item.asset_id, item);
           added.push(item);
         }
@@ -908,16 +894,10 @@ export class Photos {
           }
         }
         if (!this.started || !this.projection) this.total = page.total;
-        this.cursor = capped ? this.cursor : page.next_cursor;
+        this.cursor = page.next_cursor;
         this.started = true;
         await restore?.();
-      } while (
-        this.projection &&
-        this.cursor &&
-        pages < mapPageLimit &&
-        this.items.length < mapPhotoLimit &&
-        !controller.signal.aborted
-      );
+      } while (this.projection && this.cursor && !controller.signal.aborted);
       if (first && !controller.signal.aborted) {
         if (this.fallbackReason && !this.timeline) void this.loadTimeline();
         if (this.needsFacets) void this.retryFacets();
@@ -1405,7 +1385,6 @@ export class Photos {
             truncated: false,
             coverageIncomplete: false,
             complete: false,
-            pages: 0,
           });
     const candidate = staged.candidate;
     let cursor = staged.cursor;
@@ -1429,28 +1408,14 @@ export class Photos {
         if (signal.aborted) throw signal.reason;
         if (!cursor) staged.relevanceAvailable = page.relevance_available;
         const reachedPreviously = reachedPrefix;
-        staged.pages++;
-        let capped = false;
-        for (const item of page.items) {
-          if (
-            this.projection === "map" &&
-            !candidate.has(item.asset_id) &&
-            candidate.size >= mapPhotoLimit
-          ) {
-            capped = true;
-            break;
-          }
-          candidate.set(item.asset_id, item);
-        }
+        for (const item of page.items) candidate.set(item.asset_id, item);
         reachedPrefix ||= (!!tail && candidate.has(tail)) || candidate.size >= count;
         total = page.total;
-        cursor = capped ? cursor : page.next_cursor;
+        cursor = page.next_cursor;
         staged.cursor = cursor;
         staged.total = total;
         staged.complete =
           !cursor ||
-          (!!this.projection &&
-            (candidate.size >= mapPhotoLimit || staged.pages >= mapPageLimit)) ||
           (!this.projection && reachedPrefix && (mode === "refresh" || reachedPreviously));
       }
       const { eligible, rows } = await this.eligibleSelection(
@@ -1852,7 +1817,7 @@ export class Photos {
       const page = await listPhotoAssets(
         {
           query: { ...this.query, mode: "lexical" },
-          projection: this.projection,
+          projection: this.projection ? "map_compact" : undefined,
           hidden: this.hidden,
           facets: [],
           page_size: 1,

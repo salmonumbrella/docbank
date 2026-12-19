@@ -119,6 +119,8 @@ func TestPhotoBrowsePageSizeLimits(t *testing.T) {
 		{"", 1000, http.StatusUnprocessableEntity, "page_size must be at most 250 without projection map"},
 		{"map", 1000, http.StatusOK, ""},
 		{"map", 1001, http.StatusUnprocessableEntity, "1000"},
+		{"map_compact", 1000, http.StatusOK, ""},
+		{"map_compact", 1001, http.StatusUnprocessableEntity, "1000"},
 	} {
 		t.Run(fmt.Sprintf("%s/%d", tc.projection, tc.size), func(t *testing.T) {
 			response, body := do(t, ts, http.MethodPost, "/api/v1/photos/assets/query", nil, api.PhotoBrowseRequest{Query: api.QueryPayload(`{}`), Projection: tc.projection, PageSize: tc.size})
@@ -129,15 +131,67 @@ func TestPhotoBrowsePageSizeLimits(t *testing.T) {
 			}
 			var page api.PhotoBrowsePage
 			require.NoError(t, json.Unmarshal([]byte(body), &page))
-			if tc.projection == "map" {
+			switch tc.projection {
+			case "map_compact":
+				require.Len(t, page.MapCompactItems, 251)
+				require.Empty(t, page.NextCursor)
+			case "map":
 				require.Len(t, page.MapItems, 251)
 				require.Empty(t, page.NextCursor)
-			} else {
+			default:
 				require.Len(t, page.Items, 250)
 				require.NotEmpty(t, page.NextCursor)
 			}
 		})
 	}
+}
+
+func TestPhotoMapCompactPaging(t *testing.T) {
+	t.Parallel()
+	ts, _, _ := photoImageHTTPFixture(t, newProcessingTestEmbeddingProvider(t), []string{"a.jpg", "b.jpg", "c.jpg"})
+	const path = "/api/v1/photos/assets/query"
+	const semantic = `{"mode":"semantic","text":"sunset"}`
+	headers := map[string]string{}
+	compare := func(query string, hidden bool, total int) {
+		t.Helper()
+		var ids []string
+		for _, projection := range []string{"map", "map_compact"} {
+			request := api.PhotoBrowseRequest{Query: api.QueryPayload(query), Hidden: hidden, Projection: projection, PageSize: 1, Stacks: true}
+			for i := range total {
+				response, body := do(t, ts, http.MethodPost, path, headers, request)
+				require.Equal(t, http.StatusOK, response.StatusCode, body)
+				var page api.PhotoBrowsePage
+				require.NoError(t, json.Unmarshal([]byte(body), &page))
+				require.Equal(t, int64(total), page.Total)
+				require.Empty(t, page.Items)
+				require.Empty(t, page.Stacks)
+				if projection == "map" {
+					require.Len(t, page.MapItems, 1)
+					require.NotContains(t, body, `"map_compact_items"`)
+					ids = append(ids, page.MapItems[0].AssetID)
+				} else {
+					require.Len(t, page.MapCompactItems, 1)
+					require.Equal(t, ids[i], page.MapCompactItems[0].AssetID)
+					require.NotContains(t, body, `"map_items"`)
+				}
+				require.Equal(t, i+1 < total, page.NextCursor != "")
+				request.Cursor, request.SnapshotID = page.NextCursor, page.SnapshotID
+				if query == semantic {
+					require.Equal(t, "semantic", page.ActualMode)
+					require.NotEmpty(t, page.SnapshotID)
+					if projection == "map" && i == 0 {
+						wrong := request
+						wrong.Projection = "map_compact"
+						response, body := do(t, ts, http.MethodPost, path, headers, wrong)
+						require.Equal(t, http.StatusBadRequest, response.StatusCode, body)
+						require.Equal(t, "invalid_cursor", decodeProblem(t, body).Code)
+					}
+				}
+			}
+		}
+	}
+	compare(`{}`, false, 3)
+	compare(semantic, false, 3)
 }
 
 func TestPhotoBrowseRouteContract(t *testing.T) {
@@ -358,6 +412,19 @@ func TestReadPhotoPreviewVerifiedBytes(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(queryBody), &mapped))
 	require.Equal(t, library.Items[0].Previews.Grid, mapped.MapItems[0].Previews.Grid)
 	require.Equal(t, "ready", mapped.MapItems[0].Previews.Grid.State)
+	compactResponse, compactBody := do(t, ts, http.MethodPost, "/api/v1/photos/assets/query", nil, api.PhotoBrowseRequest{Query: api.QueryPayload(`{}`), Projection: "map_compact"})
+	require.Equal(t, http.StatusOK, compactResponse.StatusCode, compactBody)
+	var compact api.PhotoBrowsePage
+	require.NoError(t, json.Unmarshal([]byte(compactBody), &compact))
+	require.Len(t, compact.MapCompactItems, 1)
+	row := compact.MapCompactItems[0]
+	require.Equal(t, generation.GenerationID, row.GridGenerationID)
+	require.Equal(t, 4, row.GridWidth)
+	require.Equal(t, 3, row.GridHeight)
+	for _, omitted := range []string{"url", "sha256", "media_type", "size", "grid_state", "rotation"} {
+		require.NotContains(t, compactBody, `"`+omitted+`"`)
+	}
+	require.Less(t, len(compactBody), len(queryBody))
 	path := "/api/v1/photos/assets/" + asset.ID + "/previews/" + generation.GenerationID
 	response, body := get(t, ts, path, nil)
 	require.Equal(t, http.StatusOK, response.StatusCode, body)
@@ -633,10 +700,20 @@ func TestPhotoBrowseBrowserCoordinatesRequireTiles(t *testing.T) {
 			var compact api.PhotoBrowsePage
 			require.NoError(t, json.Unmarshal([]byte(body), &compact))
 			require.Len(t, compact.MapItems, 1)
+			resp, body = do(t, ts, http.MethodPost, "/api/v1/photos/assets/query", headers, api.PhotoBrowseRequest{Query: api.QueryPayload(`{}`), Projection: "map_compact"})
+			require.Equal(t, http.StatusOK, resp.StatusCode, body)
+			var page api.PhotoBrowsePage
+			require.NoError(t, json.Unmarshal([]byte(body), &page))
+			require.Len(t, page.MapCompactItems, 1)
+			require.Equal(t, "missing", page.MapCompactItems[0].GridState)
+			require.Equal(t, compact.MapItems[0].Latitude, page.MapCompactItems[0].Latitude)
+			require.Equal(t, compact.MapItems[0].Longitude, page.MapCompactItems[0].Longitude)
 			if enabled {
 				require.Equal(t, new(0.0), compact.MapItems[0].Latitude)
 				require.Equal(t, new(12.0), compact.MapItems[0].Longitude)
 			} else {
+				require.Contains(t, body, `"latitude":null`)
+				require.Contains(t, body, `"longitude":null`)
 				require.Nil(t, compact.MapItems[0].Latitude)
 				require.Nil(t, compact.MapItems[0].Longitude)
 			}
