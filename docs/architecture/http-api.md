@@ -181,7 +181,7 @@ through `docbank openapi`, or at `GET /openapi.json`, `/openapi.yaml`, and
 | `GET /search?q=&tag_id=&mime_type=&under_node_id=&under_path=&modified_since=&modified_before=&fuzzy=&limit=` | bounded name and extracted-content search (FTS5), optionally restricted by stable tag identity, current base media type, descendants of a live directory, and current node modification time, with match source and `truncated` status; `fuzzy=true` appends bounded one-typo filename/path discovery with a coverage receipt | Implemented |
 | `GET /search/highlights` | return bounded literal highlight terms for a plain-words query using the live search analyzer | Implemented |
 | `GET\|POST\|DELETE /miss-log` · `PUT /miss-log/{id}/label` · `DELETE /miss-log/{id}` | record, list (`Cache-Control: no-store`), label, delete, or purge private empty-search receipts; browser sessions can only `POST /miss-log` (capped at 64 KiB) | Implemented |
-| `GET /processing/profiles` · `POST /processing/plans` | list executable profiles / preview one source version and its provider disclosures | Implemented |
+| `GET /processing/profiles` · `POST /processing/plans` · `POST /processing/folder-plans` | list executable profiles / preview one source version or folder scope and its provider disclosures | Implemented |
 | `GET /processing/local/status` · `POST /processing/local/lanes` | read search-by-meaning status (`on`, `off`, `awaiting_restart`, `starting`, `failed`, `unreadable`, plus `provider`, `server`, `reason`, `restart_required`) / report which text and media embedding lanes local setup would move or keep without changing the vault | Implemented |
 | `POST /processing/jobs` · `GET /processing/jobs/{id}` | run a reviewed plan with streamed job identity / read aggregate status | Implemented |
 | `POST /processing/consent/grants` · `POST /processing/consent/revocations` | grant reviewed profile consent / revoke this operator's processing consent | Implemented |
@@ -338,6 +338,16 @@ returns 409 `rendition_operator_required` with the fixed detail
 `PDF passwords file can't be read; check media.pdf_passwords_file`, omitting
 the file's path. A working typed password is tried before the file. If inspection refuses the unlocked PDF, the 422 response includes `rendition_ineligible_reason` with the reason. Other operator-required errors use
 `document rendition requires operator intervention`.
+
+`POST /processing/folder-plans` is a read-only folder preview. It accepts
+`{"path":"/scans","profile":"private"}` and can be used before a matching
+`[[processing_folder]]` route is added. The response includes the sanitized
+rendition and rendition-chunk embedding flow, eligible media types, current
+ordinary profile `consent_state`, `pending_documents`, and path-free `stages`
+for `conversion` and `embedding`. Each stage reports `pending`, `blocked`,
+`failed`, and `completed` counts from durable catalog state. It neither grants
+consent nor starts provider work; the ordinary profile build grant controls
+both stages, independently of watch-only embedding consent.
 
 Each flow names the provider, capability, trust boundary, input classes, any
 filename disclosure, and a `runtime_disclosure` object. Review it before

@@ -141,6 +141,12 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		profile := service.profiles["pdf"]
 		before, err := fixture.catalog.ActiveRendition(ctx, node.CurrentVersionID, profile.record.Fingerprint)
 		require.NoError(t, err, "the rendition publishes although embedding failed")
+		outagePlan, err := service.PlanFolder(ctx, "/scans", "pdf")
+		require.NoError(t, err)
+		require.Equal(t, []FolderStage{
+			{Name: "conversion", Completed: 1},
+			{Name: "embedding", Blocked: 1},
+		}, outagePlan.Stages)
 
 		// After a restart the folder lane lists the item again and reuses the
 		// saved Markdown rather than repeating OCR; the waiting embedding job
@@ -172,4 +178,35 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		require.NoError(t, err)
 		require.Empty(t, targetVersions(t, restarted), "the recovered chunks settle the folder target")
 	})
+}
+
+func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	folderFile(t, fixture, "/scans", "first.pdf")
+	folderFile(t, fixture, "/scans/nested", "second.pdf")
+	folderFile(t, fixture, "/other", "outside.pdf")
+
+	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Equal(t, "/scans", plan.Path)
+	require.Equal(t, "pdf", plan.Profile)
+	require.Equal(t, "active", plan.ConsentState)
+	require.Equal(t, 2, plan.PendingDocuments)
+	require.Contains(t, plan.EligibleMediaTypes, "application/pdf")
+	require.Len(t, plan.Flow, 2, "folder preview exposes conversion and rendition-chunk embedding")
+	require.Equal(t, []FolderStage{
+		{Name: "conversion", Pending: 2},
+		{Name: "embedding", Pending: 2},
+	}, plan.Stages)
+	_, err = local.Service.RevokeConsent(ctx)
+	require.NoError(t, err)
+	blocked, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Equal(t, "revoked", blocked.ConsentState)
+	require.Equal(t, []FolderStage{
+		{Name: "conversion", Blocked: 2},
+		{Name: "embedding", Blocked: 2},
+	}, blocked.Stages)
 }

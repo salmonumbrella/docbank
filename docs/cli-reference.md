@@ -1645,9 +1645,14 @@ succeeds. JSON output contains `content_version_id` and `coverage`. See
 for profile restrictions and the distinction from report coverage.
 
 `plan` resolves a live file's current version and reports its provider flows,
-disclosed and retained classes, estimates, consent state, and backup effect.
-Review the complete plan before running `build`. If the source or profile
-changes, run a new preview and use its lowercase SHA-256 `--plan-fingerprint`.
+disclosed and retained classes, estimates, consent state, and backup effect. If
+the selector is a directory, it instead previews the folder route without
+changing config or granting consent: eligible media types, both sanitized
+endpoints, routed folders, pending documents, and durable conversion/embedding
+counts split into pending, blocked, failed, and completed. Folder previews work
+before the `[[processing_folder]]` route is added. Review the complete plan
+before running `build`. If the source or profile changes, run a new preview and
+use its lowercase SHA-256 `--plan-fingerprint`.
 
 `build` requires `--consent`, even when consent is already active. It grants
 ongoing permission with no expiry for this profile's document and query

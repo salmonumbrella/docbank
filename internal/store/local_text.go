@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strconv"
@@ -60,6 +61,126 @@ func (s *Store) MissingFolderProcessingTargetsAfter(ctx context.Context, profile
  JOIN content_versions v ON v.version_id=n.current_version_id
 ` + s.missingTargetsFilter(false, "", 0)
 	return s.documentSummaries(ctx, query, after, profile, bindings, limit)
+}
+
+// FolderProcessingStageCounts is a bounded, read-only view of work below a
+// folder. Pending means queued or running, blocked means waiting on a retry or
+// operator action, and failed means a terminal job failure. Completed counts
+// current retained output for that stage.
+type FolderProcessingStageCounts struct {
+	Pending   int
+	Blocked   int
+	Failed    int
+	Completed int
+}
+
+// FolderProcessingReport counts the two durable folder-processing stages for
+// current live files. mediaTypes and bindings are the profile's accepted
+// rendition formats and rendition-chunk bindings; an empty mediaTypes slice
+// means no media-type filter.
+type FolderProcessingReport struct {
+	Documents int
+	Rendition FolderProcessingStageCounts
+	Embedding FolderProcessingStageCounts
+}
+
+// FolderProcessingReport reads durable stage state without changing worker
+// queues. It deliberately returns aggregate counts, never source paths or
+// provider payloads.
+func (s *Store) FolderProcessingReport(ctx context.Context, profile string, roots []int64, mediaTypes, bindings []string) (FolderProcessingReport, error) {
+	var report FolderProcessingReport
+	if len(roots) == 0 {
+		return report, nil
+	}
+	if len(bindings) == 0 {
+		return report, errors.New("folder processing report requires an embedding binding")
+	}
+	rootIDs := make([]string, len(roots))
+	for i, id := range roots {
+		if id <= 0 {
+			return report, errors.New("folder processing report contains an invalid root")
+		}
+		rootIDs[i] = strconv.FormatInt(id, 10)
+	}
+	bindingsJSON, err := json.Marshal(bindings)
+	if err != nil {
+		return report, err
+	}
+	mediaJSON, err := json.Marshal(mediaTypes)
+	if err != nil {
+		return report, err
+	}
+	d := metadataJSONDialect{s.postgresSchema != ""}
+	rootScope := liveNodesBelow("id IN (" + strings.Join(rootIDs, ",") + ")")
+	mediaFilter := ""
+	args := []any{profile, string(bindingsJSON), len(bindings)}
+	if len(mediaTypes) > 0 {
+		mediaFilter = ` AND v.mime_type IN (SELECT value FROM ` + d.arrayValues("$4") + `)`
+		args = append(args, string(mediaJSON))
+	}
+	query := rootScope + `SELECT
+		EXISTS(SELECT 1 FROM rendition_heads rh
+			WHERE rh.content_version_id=v.version_id AND rh.profile_fingerprint=$1) AS rendition_complete,
+		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
+			WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting'
+			AND rj.state IN ('retry_wait','operator_required')) AS rendition_blocked,
+		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
+			WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting'
+			AND rj.state='failed') AS rendition_failed,
+		(
+			SELECT COUNT(DISTINCT eh.binding_id) FROM embedding_heads eh
+			WHERE eh.content_version_id=v.version_id AND eh.profile_fingerprint=$1
+			  AND eh.input_kind='rendition_chunk'
+			  AND eh.binding_id IN (SELECT value FROM ` + d.arrayValues("$2") + `)
+		) >= $3 AS embedding_complete,
+		EXISTS(SELECT 1 FROM embedding_jobs ej
+			WHERE ej.content_version_id=v.version_id AND ej.profile_fingerprint=$1
+			  AND ej.input_kind='rendition_chunk' AND ej.binding_id IN (SELECT value FROM ` + d.arrayValues("$2") + `)
+			  AND ej.state IN ('retry_wait','operator_required')) AS embedding_blocked,
+		EXISTS(SELECT 1 FROM embedding_jobs ej
+			WHERE ej.content_version_id=v.version_id AND ej.profile_fingerprint=$1
+			  AND ej.input_kind='rendition_chunk' AND ej.binding_id IN (SELECT value FROM ` + d.arrayValues("$2") + `)
+			  AND ej.state='failed') AS embedding_failed
+		FROM nodes n JOIN live l ON l.id=n.id
+		JOIN content_versions v ON v.version_id=n.current_version_id
+		WHERE n.kind='file' AND n.trashed_at IS NULL` + mediaFilter
+	rows, err := s.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return report, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var renditionComplete, renditionBlocked, renditionFailed bool
+		var embeddingComplete, embeddingBlocked, embeddingFailed bool
+		if err := rows.Scan(&renditionComplete, &renditionBlocked, &renditionFailed,
+			&embeddingComplete, &embeddingBlocked, &embeddingFailed); err != nil {
+			return report, err
+		}
+		report.Documents++
+		switch {
+		case renditionComplete:
+			report.Rendition.Completed++
+		case renditionFailed:
+			report.Rendition.Failed++
+		case renditionBlocked:
+			report.Rendition.Blocked++
+		default:
+			// A file with no waiter is pending admission as soon as consent is
+			// available. The service adjusts this bucket for missing consent.
+			report.Rendition.Pending++
+		}
+		switch {
+		case embeddingComplete:
+			report.Embedding.Completed++
+		case embeddingFailed:
+			report.Embedding.Failed++
+		case embeddingBlocked || renditionFailed || renditionBlocked:
+			report.Embedding.Blocked++
+		default:
+			report.Embedding.Pending++
+		}
+	}
+	return report, rows.Err()
 }
 
 func (s *Store) documentSummaries(ctx context.Context, query string, args ...any) ([]DocumentSummary, error) {

@@ -34,7 +34,7 @@ func TestOpenAPIDocumentOffline(t *testing.T) {
 		"assignTagPath", "unassignTagPath",
 		"listSavedQueries", "createSavedQuery", "getSavedQuery", "updateSavedQuery", "deleteSavedQuery",
 		"previewAuditEnrollment", "enableAudit", "auditStatus", "auditNodeHistory", "verifyAudit",
-		"listDocumentProcessingProfiles", "planDocumentProcessing", "startDocumentProcessing",
+		"listDocumentProcessingProfiles", "planDocumentProcessing", "planProcessingFolder", "startDocumentProcessing",
 		"getDocumentProcessingJob", "grantDocumentProcessingConsent", "revokeDocumentProcessingConsent",
 		"planDerivativePurge", "runDerivativePurge", "getDocumentRendition",
 		"getDocumentProcessingCoverage", "validateDocumentSearch", "searchDocuments",

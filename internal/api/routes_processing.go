@@ -27,6 +27,7 @@ import (
 )
 
 func registerProcessingRoutes(api huma.API, d Deps) {
+	registerProcessingFolderRoutes(api, d)
 	registerLocalTextRoutes(api, d)
 	registerFaceSetupRoutes(api, d)
 	registerTextCitationRoute(api, d)
@@ -805,19 +806,23 @@ func fromProcessingPlan(plan processing.Plan) ProcessingPlan {
 		}
 	}
 	for index, hop := range plan.Flow {
-		result.Flow[index] = ProcessingFlowHop{Capability: hop.Capability,
-			ProviderID: hop.ProviderID, TrustBoundary: hop.TrustBoundary,
-			InputClasses: hop.InputClasses, DiscloseFilename: hop.DiscloseFilename, Filename: hop.Filename,
-			RuntimeDisclosure: ProcessingRuntimeDisclosure{
-				ImmediateProcessor: hop.RuntimeDisclosure.ImmediateProcessor,
-				UltimateProcessor:  hop.RuntimeDisclosure.UltimateProcessor,
-				Endpoint:           hop.RuntimeDisclosure.Endpoint, Deployment: hop.RuntimeDisclosure.Deployment,
-				Model: hop.RuntimeDisclosure.Model, ModelRevision: hop.RuntimeDisclosure.ModelRevision,
-				VectorSpace:           hop.RuntimeDisclosure.VectorSpace,
-				MetadataClasses:       hop.RuntimeDisclosure.MetadataClasses,
-				RetainedArtifactRoles: hop.RuntimeDisclosure.RetainedArtifactRoles}}
+		result.Flow[index] = fromProcessingFlowHop(hop)
 	}
 	return result
+}
+
+func fromProcessingFlowHop(hop processing.FlowHop) ProcessingFlowHop {
+	return ProcessingFlowHop{Capability: hop.Capability,
+		ProviderID: hop.ProviderID, TrustBoundary: hop.TrustBoundary,
+		InputClasses: hop.InputClasses, DiscloseFilename: hop.DiscloseFilename, Filename: hop.Filename,
+		RuntimeDisclosure: ProcessingRuntimeDisclosure{
+			ImmediateProcessor: hop.RuntimeDisclosure.ImmediateProcessor,
+			UltimateProcessor:  hop.RuntimeDisclosure.UltimateProcessor,
+			Endpoint:           hop.RuntimeDisclosure.Endpoint, Deployment: hop.RuntimeDisclosure.Deployment,
+			Model: hop.RuntimeDisclosure.Model, ModelRevision: hop.RuntimeDisclosure.ModelRevision,
+			VectorSpace:           hop.RuntimeDisclosure.VectorSpace,
+			MetadataClasses:       hop.RuntimeDisclosure.MetadataClasses,
+			RetainedArtifactRoles: hop.RuntimeDisclosure.RetainedArtifactRoles}}
 }
 
 func fromProcessingError(err error) error {
