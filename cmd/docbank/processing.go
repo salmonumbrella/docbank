@@ -20,6 +20,7 @@ var (
 	processingProfilesJSON     bool
 	processingPlanProfile      string
 	processingPlanJSON         bool
+	processingPlanFolder       bool
 	processingBuildProfile     string
 	processingBuildFingerprint string
 	processingBuildConsent     bool
@@ -57,9 +58,9 @@ var processingProfilesCmd = &cobra.Command{
 }
 
 var processingPlanCmd = &cobra.Command{
-	Example: `  docbank processing plan id:12 --profile <profile> --json`,
+	Example: `  docbank processing plan /scans --folder --profile <profile> --json`,
 	Use:     "plan <path-or-id>",
-	Short:   "Preview provider disclosure for one exact document version",
+	Short:   "Preview provider disclosure for one document or folder",
 	Args:    cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if processingPlanProfile == "" {
@@ -196,7 +197,39 @@ func runProcessingProfiles(cmd *cobra.Command, c *daemonconn.Connection, jsonOut
 }
 
 func runProcessingPlan(cmd *cobra.Command, c *daemonconn.Connection, rawSelector, profile string, jsonOutput bool) error {
-	selector, err := resolveProcessingSelector(cmd, c, rawSelector, profile)
+	if processingPlanFolder {
+		selector, err := parseNodeSelector(rawSelector)
+		if err != nil {
+			return err
+		}
+		if selector.isID() {
+			node, err := selector.resolve(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			if node.Kind != "dir" {
+				return fmt.Errorf("processing folder %q: %w", rawSelector, store.ErrNotDir)
+			}
+			return runProcessingFolderPlan(cmd, c, node.Path, profile, jsonOutput)
+		}
+		return runProcessingFolderPlan(cmd, c, selector.path, profile, jsonOutput)
+	}
+	nodeSelector, err := parseNodeSelector(rawSelector)
+	if err != nil {
+		return err
+	}
+	node, err := nodeSelector.resolve(cmd.Context(), c)
+	if err != nil {
+		return err
+	}
+	if node.Kind == "dir" {
+		folderPath := node.Path
+		if folderPath == "" {
+			folderPath = rawSelector
+		}
+		return runProcessingFolderPlan(cmd, c, folderPath, profile, jsonOutput)
+	}
+	selector, err := processingSelectorFromNode(rawSelector, node, profile)
 	if err != nil {
 		return err
 	}
@@ -209,6 +242,42 @@ func runProcessingPlan(cmd *cobra.Command, c *daemonconn.Connection, rawSelector
 		return writeCLIJSON(cmd.OutOrStdout(), plan)
 	}
 	return writeProcessingPlan(cmd, *plan)
+}
+
+func runProcessingFolderPlan(cmd *cobra.Command, c *daemonconn.Connection, folderPath, profile string, jsonOutput bool) error {
+	plan, err := c.API().PlanProcessingFolder(cmd.Context(), &apiclient.PlanProcessingFolderRequestOptions{Body: &api.ProcessingFolderPlanRequest{Path: folderPath, Profile: profile}})
+	if err != nil {
+		return err
+	}
+	if jsonOutput {
+		return writeCLIJSON(cmd.OutOrStdout(), plan)
+	}
+	return writeProcessingFolderPlan(cmd, *plan)
+}
+
+func writeProcessingFolderPlan(cmd *cobra.Command, plan api.ProcessingFolderPlan) error {
+	w := tabwriter.NewWriter(cmd.OutOrStdout(), 2, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintf(w, "vault:\t%s\n", plan.VaultUID)
+	_, _ = fmt.Fprintf(w, "folder:\t%s (node %d)\n", plan.Path, plan.NodeID)
+	_, _ = fmt.Fprintf(w, "profile:\t%s (%s)\n", plan.Profile, plan.ProfileFingerprint)
+	_, _ = fmt.Fprintf(w, "routed folders:\t%s\n", displayList(plan.RoutedFolders))
+	_, _ = fmt.Fprintf(w, "eligible media types:\t%s\n", displayList(plan.EligibleMediaTypes))
+	_, _ = fmt.Fprintf(w, "consent:\t%s\n", plan.ConsentState)
+	_, _ = fmt.Fprintf(w, "pending documents:\t%d\n", plan.PendingDocuments)
+	if plan.ConsentState != "active" {
+		_, _ = fmt.Fprintf(w, "uninspected candidates:\t%d (waiting on consent; content eligibility unknown)\n", plan.UninspectedDocuments)
+	} else {
+		_, _ = fmt.Fprintf(w, "uninspected candidates:\t%d (content eligibility unknown)\n", plan.UninspectedDocuments)
+	}
+	for _, stage := range plan.Stages {
+		_, _ = fmt.Fprintf(w, "%s:\t%d pending, %d blocked, %d failed, %d completed\n",
+			stage.Name, stage.Pending, stage.Blocked, stage.Failed, stage.Completed)
+	}
+	_, _ = fmt.Fprintf(w, "retains:\t%s\n", displayList(plan.RetainedClasses))
+	if err := w.Flush(); err != nil {
+		return fmt.Errorf("writing processing folder plan: %w", err)
+	}
+	return writeProcessingFlow(cmd, plan.Flow)
 }
 
 func writeProcessingPlan(cmd *cobra.Command, plan api.ProcessingPlan) error {
@@ -382,6 +451,10 @@ func resolveProcessingSelector(cmd *cobra.Command, c *daemonconn.Connection, raw
 	if err != nil {
 		return api.ProcessingSelector{}, err
 	}
+	return processingSelectorFromNode(rawSelector, node, profile)
+}
+
+func processingSelectorFromNode(rawSelector string, node api.Node, profile string) (api.ProcessingSelector, error) {
 	if node.Kind != "file" {
 		return api.ProcessingSelector{}, fmt.Errorf("processing %q: %w", rawSelector, store.ErrNotFile)
 	}
@@ -411,6 +484,7 @@ func init() {
 	processingProfilesCmd.Flags().BoolVar(&processingProfilesJSON, "json", false, "print JSON to stdout")
 	processingPlanCmd.Flags().StringVar(&processingPlanProfile, "profile", "", "named executable processing profile")
 	processingPlanCmd.Flags().BoolVar(&processingPlanJSON, "json", false, "print JSON to stdout")
+	processingPlanCmd.Flags().BoolVar(&processingPlanFolder, "folder", false, "treat the selector as a folder, even when it does not exist yet")
 	processingBuildCmd.Flags().StringVar(&processingBuildProfile, "profile", "", "named executable processing profile")
 	processingBuildCmd.Flags().StringVar(&processingBuildFingerprint, "plan-fingerprint", "", "exact reviewed plan fingerprint")
 	processingBuildCmd.Flags().BoolVar(&processingBuildConsent, "consent", false, "consent to the exact reviewed provider flow")

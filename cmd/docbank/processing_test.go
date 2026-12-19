@@ -64,6 +64,58 @@ func TestProcessingCLIWatchEmbeddingConsent(t *testing.T) {
 	require.Contains(t, out, "Automatic watch text-chunk embedding consent granted for asr")
 }
 
+func TestProcessingCLIPlanFolderReportsStages(t *testing.T) {
+	profileFingerprint := strings.Repeat("a", 64)
+	vaultUID := "123e4567-e89b-42d3-a456-426614174001"
+	var resolveCalls int
+	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.Method + " " + r.URL.Path {
+		case "GET /api/v1/path":
+			resolveCalls++
+			assert.Equal(t, "/scans", r.URL.Query().Get("path"))
+			assert.NoError(t, json.MarshalWrite(w, api.Node{ID: 42, Kind: "dir", Path: "/scans"}))
+		case "GET /api/v1/nodes/42":
+			assert.NoError(t, json.MarshalWrite(w, api.Node{ID: 42, Kind: "dir", Path: "/scans"}))
+		case "POST /api/v1/processing/folder-plans":
+			var request api.ProcessingFolderPlanRequest
+			assert.NoError(t, json.UnmarshalRead(r.Body, &request))
+			assert.Contains(t, []string{"/scans", "/new-scans"}, request.Path)
+			assert.Equal(t, "private", request.Profile)
+			assert.NoError(t, json.MarshalWrite(w, api.ProcessingFolderPlan{
+				VaultUID: vaultUID, Path: request.Path, NodeID: 42, Profile: "private",
+				ProfileFingerprint: profileFingerprint, EligibleMediaTypes: []string{"application/pdf"},
+				ConsentState: "required", PendingDocuments: 2,
+				Stages: []api.ProcessingFolderStage{
+					{Name: "conversion", Blocked: 2}, {Name: "embedding", Blocked: 2},
+				},
+			}))
+		default:
+			t.Errorf("unexpected CLI request %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+		}
+	})
+
+	out, err := runCLI(t, "processing", "plan", "/scans", "--profile", "private")
+	require.NoError(t, err)
+	assert.Equal(t, 1, resolveCalls, "a folder plan should reuse the resolved directory")
+	assert.Contains(t, out, "folder:")
+	assert.Contains(t, out, "/scans (node 42)")
+	assert.Contains(t, out, "consent:")
+	assert.Contains(t, out, "required")
+	assert.Contains(t, out, "pending documents:")
+	assert.Contains(t, out, "conversion:")
+	assert.Contains(t, out, "embedding:")
+	assert.Contains(t, out, "0 pending, 2 blocked, 0 failed, 0 completed")
+	assert.Contains(t, out, "waiting on consent")
+	out, err = runCLI(t, "processing", "plan", "/new-scans", "--folder", "--profile", "private")
+	require.NoError(t, err)
+	assert.Contains(t, out, "/new-scans")
+	out, err = runCLI(t, "processing", "plan", "id:42", "--folder", "--profile", "private")
+	require.NoError(t, err)
+	assert.Contains(t, out, "/scans (node 42)")
+}
+
 func TestProcessingCLIProfilesPlanBuildAndStatus(t *testing.T) {
 	jobID := strings.Repeat("a", 64)
 	profileFingerprint := strings.Repeat("b", 64)

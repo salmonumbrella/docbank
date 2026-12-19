@@ -113,6 +113,37 @@ type ProcessingPlan struct {
 	WatchEmbeddingConsent     *WatchEmbeddingConsentPlan `json:"watch_embedding_consent,omitzero"`
 }
 
+// ProcessingFolderPlanRequest previews one folder/profile route without
+// changing config or granting consent.
+type ProcessingFolderPlanRequest struct {
+	Path    string `json:"path" minLength:"2" maxLength:"4096" pattern:"^/[^/].*"`
+	Profile string `json:"profile" minLength:"1" maxLength:"128" pattern:"^[a-z][a-z0-9_-]*$"`
+}
+
+type ProcessingFolderStage struct {
+	Name      string `json:"name" enum:"conversion,embedding"`
+	Pending   int    `json:"pending" minimum:"0"`
+	Blocked   int    `json:"blocked" minimum:"0"`
+	Failed    int    `json:"failed" minimum:"0"`
+	Completed int    `json:"completed" minimum:"0"`
+}
+
+type ProcessingFolderPlan struct {
+	VaultUID             string                  `json:"vault_uid" format:"uuid"`
+	Path                 string                  `json:"path"`
+	NodeID               int64                   `json:"node_id" minimum:"0"`
+	Profile              string                  `json:"profile"`
+	ProfileFingerprint   string                  `json:"profile_fingerprint" pattern:"^[0-9a-f]{64}$"`
+	RoutedFolders        []string                `json:"routed_folders" uniqueItems:"true"`
+	EligibleMediaTypes   []string                `json:"eligible_media_types" uniqueItems:"true"`
+	Flow                 []ProcessingFlowHop     `json:"flow"`
+	RetainedClasses      []string                `json:"retained_classes"`
+	ConsentState         string                  `json:"consent_state" enum:"active,required,expired,revoked"`
+	PendingDocuments     int                     `json:"pending_documents" minimum:"0"`
+	UninspectedDocuments int                     `json:"uninspected_documents" minimum:"0" doc:"MIME-matched candidates not yet admitted to conversion; content eligibility is unknown."`
+	Stages               []ProcessingFolderStage `json:"stages"`
+}
+
 type WatchEmbeddingConsentPlan struct {
 	Fingerprint string `json:"fingerprint" pattern:"^[0-9a-f]{64}$"`
 	State       string `json:"state" enum:"active,required,expired,revoked"`

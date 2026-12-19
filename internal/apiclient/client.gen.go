@@ -12763,6 +12763,53 @@ func (c *Client) ApplyFaces(ctx context.Context, options *ApplyFacesRequestOptio
 	return responseParser(ctx, resp)
 }
 
+// PlanProcessingFolder Preview automatic processing for one folder
+func (c *Client) PlanProcessingFolder(ctx context.Context, options *PlanProcessingFolderRequestOptions, reqEditors ...runtime.RequestEditorFn) (*PlanProcessingFolderResponse, error) {
+	var err error
+	reqParams := runtime.RequestOptionsParameters{
+		RequestURL:  c.apiClient.GetBaseURL() + "/api/v1/processing/folder-plans",
+		Method:      "POST",
+		Options:     options,
+		ContentType: "application/json",
+	}
+
+	req, err := c.apiClient.CreateRequest(ctx, reqParams, reqEditors...)
+	if err != nil {
+		return nil, fmt.Errorf("error creating request: %w", err)
+	}
+
+	responseParser := func(_ context.Context, resp *runtime.Response) (*PlanProcessingFolderResponse, error) {
+		switch resp.StatusCode {
+
+		case 200:
+
+			target := new(PlanProcessingFolderResponse)
+			if err := json.Unmarshal(resp.Content, target); err != nil {
+				return nil, &runtime.ResponseDecodeError{
+					StatusCode: resp.StatusCode, ContentType: resp.Headers.Get("Content-Type"),
+					ContentLength: len(resp.Content), TargetType: "PlanProcessingFolderResponse", Body: resp.Content, Err: err,
+				}
+			}
+
+			return target, nil
+
+		default:
+
+			return nil, decodeAPIError[PlanProcessingFolderErrorResponse](resp, "PlanProcessingFolderErrorResponse")
+
+		}
+	}
+
+	resp, err := c.apiClient.ExecuteRequest(ctx, req, "/api/v1/processing/folder-plans")
+	if err != nil {
+		return nil, fmt.Errorf("error executing request: %w", err)
+	}
+	if resp.Streaming {
+		return nil, c.acceptStream(resp, 200)
+	}
+	return responseParser(ctx, resp)
+}
+
 // StartDocumentProcessing Start the exact reviewed document-processing plan
 func (c *Client) StartDocumentProcessing(ctx context.Context, options *StartDocumentProcessingRequestOptions, reqEditors ...runtime.RequestEditorFn) (*StartDocumentProcessingResponse, error) {
 	var err error
@@ -26123,6 +26170,34 @@ func (o *ApplyFacesRequestOptions) GetHeader() (map[string]string, error) {
 	return nil, nil
 }
 
+// PlanProcessingFolderRequestOptions is the options needed to make a request to PlanProcessingFolder.
+type PlanProcessingFolderRequestOptions struct {
+	Body *PlanProcessingFolderBody
+}
+
+// GetPathParams returns the path params as a map.
+func (o *PlanProcessingFolderRequestOptions) GetPathParams() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetQuery returns the query params as a map.
+func (o *PlanProcessingFolderRequestOptions) GetQuery() (map[string]any, error) {
+	return nil, nil
+}
+
+// GetBody returns the payload in any type that can be marshalled to JSON by the client.
+func (o *PlanProcessingFolderRequestOptions) GetBody() any {
+	if o.Body == nil {
+		return nil
+	}
+	return o.Body
+}
+
+// GetHeader returns the headers as a map.
+func (o *PlanProcessingFolderRequestOptions) GetHeader() (map[string]string, error) {
+	return nil, nil
+}
+
 // StartDocumentProcessingRequestOptions is the options needed to make a request to StartDocumentProcessing.
 type StartDocumentProcessingRequestOptions struct {
 	Body *StartDocumentProcessingBody
@@ -30696,6 +30771,8 @@ type RevokeProcessingConsentBody = ProcessingConsentRevocationRequest
 
 type ApplyFacesBody = FaceSetupApplyRequest
 
+type PlanProcessingFolderBody = ProcessingFolderPlanRequest
+
 type StartDocumentProcessingBody = StartProcessingRequest
 
 type ReportLocalTextLanesBody = LocalTextPlanRequest
@@ -32463,6 +32540,10 @@ type PlanFacesErrorResponse = Error
 type ApplyFacesResponse = api.LocalTextPlan
 
 type ApplyFacesErrorResponse = Error
+
+type PlanProcessingFolderResponse = api.ProcessingFolderPlan
+
+type PlanProcessingFolderErrorResponse = Error
 
 type StartDocumentProcessingResponse = []byte
 
@@ -34272,6 +34353,12 @@ type ProcessingConsentRevocationRequest = document.ProcessingConsentRevocationRe
 type ProcessingEstimate = api.ProcessingEstimate
 
 type ProcessingFlowHop = api.ProcessingFlowHop
+
+type ProcessingFolderPlan = api.ProcessingFolderPlan
+
+type ProcessingFolderPlanRequest = api.ProcessingFolderPlanRequest
+
+type ProcessingFolderStage = api.ProcessingFolderStage
 
 type ProcessingJob = api.ProcessingJob
 

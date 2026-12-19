@@ -227,7 +227,7 @@ func (service *Service) mediaOperationState(
 	case statusFailed, statusAbandoned:
 		// The backfill can reopen an abandoned or authorization-failed embedding
 		// job, so it records embedding outcomes.
-		if status.Phase == "embedding" {
+		if status.Phase == processingEmbedding {
 			derived.OperationState, derived.CoverageState = "queued", "pending"
 		}
 		return derived, nil
@@ -323,7 +323,7 @@ func (service *Service) ContinueMediaProcessing(ctx context.Context, continuatio
 			return service.failMediaProcessing(ctx, continuation, err)
 		}
 		return errEmbeddingProviderWaiting
-	case status.State == statusCompleted || status.Phase == "embedding":
+	case status.State == statusCompleted || status.Phase == processingEmbedding:
 		if len(profile.portable.Embeddings) != 0 {
 			if _, runErr := service.runEmbeddings(ctx, version, profile,
 				continuation.ProcessingPrincipal, continuation.ProcessingScope,

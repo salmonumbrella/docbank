@@ -30,6 +30,7 @@ import (
 	"go.kenn.io/docbank/document/plaintext"
 	"go.kenn.io/docbank/internal/api"
 	"go.kenn.io/docbank/internal/apiclient"
+	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/daemonconn"
 	"go.kenn.io/docbank/internal/jobs"
 	"go.kenn.io/docbank/internal/processing"
@@ -78,6 +79,46 @@ func TestProcessingPlanRouteIsAuthenticatedAndReturnsReviewedDisclosure(t *testi
 	assert.Equal(t, []any{"normalized_evidence", "sanitized_markdown"}, runtime["retained_artifact_roles"])
 	assert.NotContains(t, responseBody, catalog.BlobsDir)
 	assert.NotContains(t, responseBody, "credential:")
+}
+
+func TestProcessingFolderPlanRouteReportsReadOnlyScopeAndStages(t *testing.T) {
+	t.Parallel()
+	embedding := newProcessingTestChunkEmbeddingProvider(t)
+	ts, catalog := newTestServer(t, configureProcessingTestServiceWithEmbeddingProvider(t, embedding, true))
+	scans, err := catalog.Mkdir(t.Context(), catalog.RootID(), "scans")
+	require.NoError(t, err)
+	hash, size, err := catalog.Blobs.WriteContext(t.Context(), strings.NewReader("synthetic report\n"))
+	require.NoError(t, err)
+	_, err = catalog.CreateFile(t.Context(), scans.ID, "report.txt", hash, size, "text/plain")
+	require.NoError(t, err)
+
+	response, body := do(t, ts, http.MethodPost, "/api/v1/processing/folder-plans", nil,
+		map[string]any{"path": "/scans", "profile": "private"})
+	require.Equal(t, http.StatusOK, response.StatusCode, body)
+	var plan api.ProcessingFolderPlan
+	require.NoError(t, json.Unmarshal([]byte(body), &plan))
+	assert.Equal(t, "/scans", plan.Path)
+	assert.Equal(t, "private", plan.Profile)
+	assert.Equal(t, "required", plan.ConsentState)
+	assert.Zero(t, plan.PendingDocuments)
+	assert.Equal(t, 1, plan.UninspectedDocuments)
+	require.Len(t, plan.Stages, 2)
+	assert.Equal(t, api.ProcessingFolderStage{Name: "conversion"}, plan.Stages[0])
+	assert.Equal(t, api.ProcessingFolderStage{Name: "embedding"}, plan.Stages[1])
+	assert.Len(t, plan.Flow, 2)
+	assert.NotContains(t, body, "report.txt", "a folder preview does not disclose source filenames")
+	t.Run("conflicting route", func(t *testing.T) {
+		embedding := newProcessingTestChunkEmbeddingProvider(t)
+		ts, _ := newTestServer(t, func(d *api.Deps) {
+			configureProcessingTestServiceWithEmbeddingProvider(t, embedding, true)(d)
+			d.Cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans", Profile: "other"}}
+		})
+
+		response, body := do(t, ts, http.MethodPost, "/api/v1/processing/folder-plans", nil,
+			map[string]any{"path": "/scans", "profile": "private"})
+		require.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, body)
+		assert.Contains(t, body, "already routed to profile other")
+	})
 }
 
 func TestProcessingProfilesRouteListsExecutableProfilesDeterministically(t *testing.T) {
@@ -1561,6 +1602,26 @@ func TestProcessingStartReturnsUnavailableForHeldRequiredEmbedding(t *testing.T)
 func newProcessingTestEmbeddingProvider(t *testing.T) processingTestEmbeddingProvider {
 	t.Helper()
 	return newProcessingTestEmbeddingProviderWithQuerySupport(t, true)
+}
+
+func newProcessingTestChunkEmbeddingProvider(t *testing.T) processingTestEmbeddingProvider {
+	t.Helper()
+	contract, err := document.NewModelInputContract(document.ModelInputContractConfig{
+		Profile: document.ModelInputProfileNomic,
+	})
+	require.NoError(t, err)
+	descriptor, err := document.NewEmbeddingDescriptor(document.EmbeddingDescriptor{
+		ID: "synthetic.embedding-v1", ContractVersion: document.EmbeddingProviderContractVersion,
+		PolicyFingerprint: processingTestHash("embedding-policy"), TrustBoundary: document.EmbeddingTrustLocalProcess,
+		Model: "synthetic-model", ModelRevision: "v1", Dimension: 2,
+		Metric: document.VectorMetricCosine, Normalization: document.VectorNormalizationNone,
+		ScalarEncoding: "float32", DocumentFormatter: "synthetic/document-v1",
+		QueryFormatter: "synthetic/query-v1", InputKinds: []document.EmbeddingInputKind{document.EmbeddingInputRenditionChunk},
+		CompatibilityID: contract.CompatibilityID, SupportsTextQuery: true, ModelInput: contract,
+		SupportedRequestModes: []document.ModelInputMode{contract.Document.Mode},
+	})
+	require.NoError(t, err)
+	return processingTestEmbeddingProvider{descriptor: descriptor}
 }
 
 func newProcessingTestEmbeddingProviderWithoutQuery(t *testing.T) processingTestEmbeddingProvider {

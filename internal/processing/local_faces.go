@@ -74,7 +74,7 @@ func (setup *FaceSetup) IsEnabled(ctx context.Context) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		if state != "active" {
+		if state != consentStateActive {
 			return false, nil
 		}
 	}

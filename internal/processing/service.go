@@ -855,18 +855,11 @@ func (service *Service) Plan(ctx context.Context, selector Selector) (Plan, erro
 	plan.RenditionIneligibleReason = ineligibleReason
 	// Current grants are advisory; execution checks them again. Grant changes
 	// do not change the reviewed source, disclosure, or plan fingerprint.
-	plan.ConsentState = "active"
-	for _, request := range service.profileConsentRequests(profile) {
-		_, err := service.catalog.AuthorizeProviderOperation(ctx, request)
-		state, err := processingConsentState(err)
-		if err != nil {
-			return Plan{}, err
-		}
-		if state == "revoked" || state == "expired" && plan.ConsentState != "revoked" || plan.ConsentState == "active" {
-			plan.ConsentState = state
-		}
+	plan.ConsentState, err = service.profileConsentState(ctx, profile)
+	if err != nil {
+		return Plan{}, err
 	}
-	plan.ConsentRequired = plan.ConsentState != "active"
+	plan.ConsentRequired = plan.ConsentState != consentStateActive
 	if service.canGrantWatchEmbeddingConsent(profile) {
 		_, err := service.authorizeWatchEmbeddings(ctx, profile)
 		state, err := processingConsentState(err)
@@ -935,13 +928,13 @@ func (service *Service) planForSource(ctx context.Context, selector Selector, no
 	hasAutomaticVideo := false
 	for _, binding := range profile.portable.Embeddings {
 		disclosure := profile.embedDisclosures[binding.Name]
-		plan.Flow = append(plan.Flow, FlowHop{Capability: "embedding", ProviderID: binding.Descriptor.ID,
+		plan.Flow = append(plan.Flow, FlowHop{Capability: processingEmbedding, ProviderID: binding.Descriptor.ID,
 			TrustBoundary: binding.TrustBoundary, InputClasses: []string{string(binding.InputKind)},
 			RuntimeDisclosure: disclosure})
 		plan.DisclosedClasses = append(plan.DisclosedClasses, string(binding.InputKind))
 		if service.embeddings.hasAutomaticVideo(profile.record.Fingerprint, binding.Name) {
 			hasAutomaticVideo = true
-			plan.Flow = append(plan.Flow, FlowHop{Capability: "embedding",
+			plan.Flow = append(plan.Flow, FlowHop{Capability: processingEmbedding,
 				ProviderID: binding.Descriptor.ID, TrustBoundary: binding.TrustBoundary,
 				InputClasses: []string{store.AutomaticOriginalFileConsentClass}, RuntimeDisclosure: disclosure})
 			plan.DisclosedClasses = append(plan.DisclosedClasses, store.AutomaticOriginalFileConsentClass)
@@ -1143,7 +1136,7 @@ func resultAttachmentID(photo bool, run renditionRun) string {
 func processingConsentState(err error) (string, error) {
 	switch {
 	case err == nil:
-		return "active", nil
+		return consentStateActive, nil
 	case errors.Is(err, store.ErrProcessingConsentRevoked):
 		return "revoked", nil
 	case errors.Is(err, store.ErrProcessingConsentExpired):
@@ -1586,7 +1579,7 @@ func (service *Service) profileStatus(ctx context.Context, jobID, profileFingerp
 	embeddings = selectBindingJobs(jobID, selectedMediaJobs(profile, jobID, embeddings))
 	status := aggregateStatus(jobID, rendition, embeddings)
 	if status.State == "completed" && missingRequiredEmbedding(profile, embeddings) {
-		status.State, status.Phase = "partial", "embedding"
+		status.State, status.Phase = "partial", processingEmbedding
 	}
 	return status, nil
 }
@@ -1685,7 +1678,7 @@ func missingRequiredEmbedding(profile document.ProcessingProfileV1, embeddings [
 func aggregateStatus(jobID string, rendition *store.RenditionJob,
 	embeddings []store.EmbeddingJobStatus,
 ) Status {
-	status := Status{JobID: jobID, State: "completed", Phase: "embedding",
+	status := Status{JobID: jobID, State: "completed", Phase: processingEmbedding,
 		EmbeddingJobIDs: make([]string, len(embeddings))}
 	if rendition != nil {
 		status.State, status.Phase, status.FailureCode = string(rendition.State),
@@ -1710,7 +1703,7 @@ func aggregateStatus(jobID string, rendition *store.RenditionJob,
 				state = statusPartial
 			}
 			if state == wanted {
-				status.State, status.Phase = state, "embedding"
+				status.State, status.Phase = state, processingEmbedding
 				status.FailureCode = string(embedding.FailureCode)
 				return status
 			}
@@ -1718,13 +1711,13 @@ func aggregateStatus(jobID string, rendition *store.RenditionJob,
 	}
 	for _, embedding := range embeddings {
 		if embedding.State != statusCompleted && !embeddingJobSatisfied(embedding) {
-			status.State, status.Phase = embedding.State, "embedding"
+			status.State, status.Phase = embedding.State, processingEmbedding
 			status.FailureCode = string(embedding.FailureCode)
 			return status
 		}
 	}
 	if len(embeddings) != 0 {
-		status.State, status.Phase, status.FailureCode = "completed", "embedding", ""
+		status.State, status.Phase, status.FailureCode = "completed", processingEmbedding, ""
 	}
 	return status
 }
