@@ -240,6 +240,7 @@ func TestPlanFolderExcludesSuppressedEmbeddingVersion(t *testing.T) {
 	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
 	require.NoError(t, err)
 	require.Zero(t, plan.PendingDocuments)
+	require.Zero(t, plan.UninspectedDocuments)
 	require.Equal(t, []FolderStage{{Name: "conversion"}, {Name: "embedding"}}, plan.Stages)
 }
 
@@ -256,17 +257,23 @@ func TestFolderReportUninspectedAfterWorkerSkipAndRestart(t *testing.T) {
 	lane := local.Service.FolderProcessing("pdf", scansFolder)
 	items, err := lane.targets(ctx, "", 100)
 	require.NoError(t, err)
+	found := false
 	for _, item := range items {
 		if item.ContentVersionID == bad.CurrentVersionID {
+			found = true
 			require.NoError(t, lane.process(ctx, item))
 		}
 	}
-	for range 2 {
-		plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.True(t, found, "malformed file must reach the skip path")
+	source := local.Service.profiles["pdf"]
+	restarted, err := NewService(ctx, ServiceConfig{Catalog: fixture.catalog, Blobs: fixture.blobs, Gate: newWorkerTestGate(), SpoolDirectory: t.TempDir(), Principal: local.Service.principal, Scope: local.Service.scope, Profiles: map[string]ProfileConfig{"pdf": {Profile: source.portable, RenditionProvider: source.provider, EmbeddingProviders: source.embedders, Tokenizers: source.tokenizers}}})
+	require.NoError(t, err)
+	t.Cleanup(restarted.Stop)
+	for _, service := range []*Service{local.Service, restarted} {
+		plan, err := service.PlanFolder(ctx, "/scans", "pdf")
 		require.NoError(t, err)
 		require.Equal(t, 2, plan.UninspectedDocuments)
 		require.Zero(t, plan.PendingDocuments)
 		require.Zero(t, plan.Stages[0].Pending)
-		lane = local.Service.FolderProcessing("pdf", scansFolder)
 	}
 }

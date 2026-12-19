@@ -198,7 +198,21 @@ func runProcessingProfiles(cmd *cobra.Command, c *daemonconn.Connection, jsonOut
 
 func runProcessingPlan(cmd *cobra.Command, c *daemonconn.Connection, rawSelector, profile string, jsonOutput bool) error {
 	if processingPlanFolder {
-		return runProcessingFolderPlan(cmd, c, rawSelector, profile, jsonOutput)
+		selector, err := parseNodeSelector(rawSelector)
+		if err != nil {
+			return err
+		}
+		if selector.isID() {
+			node, err := selector.resolve(cmd.Context(), c)
+			if err != nil {
+				return err
+			}
+			if node.Kind != "dir" {
+				return fmt.Errorf("processing folder %q: %w", rawSelector, store.ErrNotDir)
+			}
+			return runProcessingFolderPlan(cmd, c, node.Path, profile, jsonOutput)
+		}
+		return runProcessingFolderPlan(cmd, c, selector.path, profile, jsonOutput)
 	}
 	nodeSelector, err := parseNodeSelector(rawSelector)
 	if err != nil {
@@ -250,7 +264,11 @@ func writeProcessingFolderPlan(cmd *cobra.Command, plan api.ProcessingFolderPlan
 	_, _ = fmt.Fprintf(w, "eligible media types:\t%s\n", displayList(plan.EligibleMediaTypes))
 	_, _ = fmt.Fprintf(w, "consent:\t%s\n", plan.ConsentState)
 	_, _ = fmt.Fprintf(w, "pending documents:\t%d\n", plan.PendingDocuments)
-	_, _ = fmt.Fprintf(w, "uninspected candidates:\t%d (content eligibility unknown)\n", plan.UninspectedDocuments)
+	if plan.ConsentState != "active" {
+		_, _ = fmt.Fprintf(w, "uninspected candidates:\t%d (waiting on consent; content eligibility unknown)\n", plan.UninspectedDocuments)
+	} else {
+		_, _ = fmt.Fprintf(w, "uninspected candidates:\t%d (content eligibility unknown)\n", plan.UninspectedDocuments)
+	}
 	for _, stage := range plan.Stages {
 		_, _ = fmt.Fprintf(w, "%s:\t%d pending, %d blocked, %d failed, %d completed\n",
 			stage.Name, stage.Pending, stage.Blocked, stage.Failed, stage.Completed)

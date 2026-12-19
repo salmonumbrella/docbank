@@ -75,12 +75,15 @@ func TestProcessingCLIPlanFolderReportsStages(t *testing.T) {
 			resolveCalls++
 			assert.Equal(t, "/scans", r.URL.Query().Get("path"))
 			assert.NoError(t, json.MarshalWrite(w, api.Node{ID: 42, Kind: "dir", Path: "/scans"}))
+		case "GET /api/v1/nodes/42":
+			assert.NoError(t, json.MarshalWrite(w, api.Node{ID: 42, Kind: "dir", Path: "/scans"}))
 		case "POST /api/v1/processing/folder-plans":
 			var request api.ProcessingFolderPlanRequest
 			assert.NoError(t, json.UnmarshalRead(r.Body, &request))
-			assert.Equal(t, api.ProcessingFolderPlanRequest{Path: "/scans", Profile: "private"}, request)
+			assert.Contains(t, []string{"/scans", "/new-scans"}, request.Path)
+			assert.Equal(t, "private", request.Profile)
 			assert.NoError(t, json.MarshalWrite(w, api.ProcessingFolderPlan{
-				VaultUID: vaultUID, Path: "/scans", NodeID: 42, Profile: "private",
+				VaultUID: vaultUID, Path: request.Path, NodeID: 42, Profile: "private",
 				ProfileFingerprint: profileFingerprint, EligibleMediaTypes: []string{"application/pdf"},
 				ConsentState: "required", PendingDocuments: 2,
 				Stages: []api.ProcessingFolderStage{
@@ -104,28 +107,13 @@ func TestProcessingCLIPlanFolderReportsStages(t *testing.T) {
 	assert.Contains(t, out, "conversion:")
 	assert.Contains(t, out, "embedding:")
 	assert.Contains(t, out, "0 pending, 2 blocked, 0 failed, 0 completed")
-}
-
-func TestProcessingCLIPlanMissingFolderUsesExplicitFolderFlag(t *testing.T) {
-	setupFakeDaemon(t, func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		if r.Method != http.MethodPost || r.URL.Path != "/api/v1/processing/folder-plans" {
-			t.Errorf("unexpected CLI request %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		var request api.ProcessingFolderPlanRequest
-		assert.NoError(t, json.UnmarshalRead(r.Body, &request))
-		assert.Equal(t, api.ProcessingFolderPlanRequest{Path: "/new-scans", Profile: "private"}, request)
-		assert.NoError(t, json.MarshalWrite(w, api.ProcessingFolderPlan{
-			VaultUID: "123e4567-e89b-42d3-a456-426614174001", Path: "/new-scans", Profile: "private",
-			ConsentState: "required", Stages: []api.ProcessingFolderStage{{Name: "conversion"}, {Name: "embedding"}},
-		}))
-	})
-
-	out, err := runCLI(t, "processing", "plan", "/new-scans", "--folder", "--profile", "private")
+	assert.Contains(t, out, "waiting on consent")
+	out, err = runCLI(t, "processing", "plan", "/new-scans", "--folder", "--profile", "private")
 	require.NoError(t, err)
 	assert.Contains(t, out, "/new-scans")
+	out, err = runCLI(t, "processing", "plan", "id:42", "--folder", "--profile", "private")
+	require.NoError(t, err)
+	assert.Contains(t, out, "/scans (node 42)")
 }
 
 func TestProcessingCLIProfilesPlanBuildAndStatus(t *testing.T) {

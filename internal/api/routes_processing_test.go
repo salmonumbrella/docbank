@@ -107,20 +107,18 @@ func TestProcessingFolderPlanRouteReportsReadOnlyScopeAndStages(t *testing.T) {
 	assert.Equal(t, api.ProcessingFolderStage{Name: "embedding"}, plan.Stages[1])
 	assert.Len(t, plan.Flow, 2)
 	assert.NotContains(t, body, "report.txt", "a folder preview does not disclose source filenames")
-}
+	t.Run("conflicting route", func(t *testing.T) {
+		embedding := newProcessingTestChunkEmbeddingProvider(t)
+		ts, _ := newTestServer(t, func(d *api.Deps) {
+			configureProcessingTestServiceWithEmbeddingProvider(t, embedding, true)(d)
+			d.Cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans", Profile: "other"}}
+		})
 
-func TestProcessingFolderPlanRouteRejectsConflictingRoute(t *testing.T) {
-	t.Parallel()
-	embedding := newProcessingTestChunkEmbeddingProvider(t)
-	ts, _ := newTestServer(t, func(d *api.Deps) {
-		configureProcessingTestServiceWithEmbeddingProvider(t, embedding, true)(d)
-		d.Cfg.ProcessingFolders = []config.ProcessingFolderConfig{{Path: "/scans", Profile: "other"}}
+		response, body := do(t, ts, http.MethodPost, "/api/v1/processing/folder-plans", nil,
+			map[string]any{"path": "/scans", "profile": "private"})
+		require.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, body)
+		assert.Contains(t, body, "already routed to profile other")
 	})
-
-	response, body := do(t, ts, http.MethodPost, "/api/v1/processing/folder-plans", nil,
-		map[string]any{"path": "/scans", "profile": "private"})
-	require.Equal(t, http.StatusUnprocessableEntity, response.StatusCode, body)
-	assert.Contains(t, body, "already routed to profile other")
 }
 
 func TestProcessingProfilesRouteListsExecutableProfilesDeterministically(t *testing.T) {

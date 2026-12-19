@@ -194,7 +194,7 @@ the destination has not been created yet. It reports eligible media types, both
 sanitized provider endpoints, the ordinary profile consent state, the pending
 document count, uninspected candidates, and durable
 conversion/embedding stage counts (`pending`, `blocked`, `failed`, and
-`completed`). Uninspected candidates match a media type but have no conversion job or output; content eligibility is unknown, even after a worker skip or restart. They are excluded from pending counts. It does not grant consent or start provider work. Folder routes
+`completed`). Uninspected candidates match a media type but have no conversion job or output; content eligibility is unknown, even after a worker skip or restart. They are excluded from pending counts. When consent is missing, they are waiting on consent before the worker can inspect them. It does not grant consent or start provider work. Folder routes
 use the ordinary profile build consent for both stages; a watch-only embedding
 grant is not sufficient. The stage counts are aggregate and path-free, so they
 remain safe to share and continue to describe work after a daemon restart.

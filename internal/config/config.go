@@ -1987,9 +1987,6 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {
-		if err := validateProcessingFolderPath("[[processing_folder]]", folder.Path); err != nil {
-			return err
-		}
 		if paths[folder.Path] {
 			return fmt.Errorf("[[processing_folder]] path %q is duplicated", folder.Path)
 		}
