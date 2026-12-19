@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"go.kenn.io/docbank/internal/sentenceboundary"
 )
 
 const (
@@ -18,6 +21,16 @@ const (
 
 // RenditionChunkHeadingsFormatter includes evidence headings in each model input.
 const RenditionChunkHeadingsFormatter = "rendition-chunk-headings/v1"
+
+// SentenceContextFormatter embeds adjacent parts of cut sentences with the passage.
+const SentenceContextFormatter = "rendition-chunk-sentence-context/v1"
+
+func (chunk EmbeddingChunkPolicyV1) sentenceContextLimit() int {
+	if chunk.Formatter == SentenceContextFormatter {
+		return chunk.MaxTokens / 16
+	}
+	return 0
+}
 
 // InputPolicy is the resolved runtime form of one rendition-chunk binding: the
 // operator's identity-bearing chunk policy, the tokenizer implementation that
@@ -139,13 +152,10 @@ func BuildEmbeddingInputs(evidence NormalizedEvidenceV1, policy InputPolicy, lim
 		return EmbeddingInputGeneration{}, err
 	}
 	result := EmbeddingInputGeneration{
-		Version: EmbeddingInputGenerationVersion, EvidenceChecksum: evidence.Checksum, Chunk: policy.Chunk,
+		Version: policy.Chunk.generationVersion(), EvidenceChecksum: evidence.Checksum, Chunk: policy.Chunk,
 		ModelInputFingerprint: policy.ModelInput.Fingerprint, LexicalEvidenceFingerprint: policy.LexicalEvidenceFingerprint,
 		MaxInputTokens: policy.MaxInputTokens, MaxInputBytes: policy.MaxInputBytes,
 		Inputs: make([]GeneratedEmbeddingInput, 0, min(limits.MaxInputs, len(tokens))),
-	}
-	if policy.Chunk.Formatter == RenditionChunkHeadingsFormatter {
-		result.Version = EmbeddingInputGenerationHeadingsVersion
 	}
 	if policy.AttachmentContext != nil {
 		attachment := *policy.AttachmentContext
@@ -156,16 +166,26 @@ func BuildEmbeddingInputs(evidence NormalizedEvidenceV1, policy InputPolicy, lim
 		return EmbeddingInputGeneration{}, err
 	}
 	fitter := newInputFitter(evidence, tokens, naturalEnds, policy, limits)
-	chunk := policyChunkLimits(policy)
+	passage := policyChunkLimits(policy)
+	// The provider budget includes the model envelope. Reserve space for
+	// both fragments there as well as in the content budget.
+	reserve := 2 * policy.Chunk.sentenceContextLimit()
+	passage.contentTokens -= reserve
+	passage.renderedTokens = max(1, passage.renderedTokens-reserve)
 	var totals generationTotals
 	for start := 0; start < len(tokens); {
 		if len(result.Inputs) == limits.MaxInputs {
 			return EmbeddingInputGeneration{}, errors.New("embedding generated input limit exceeded")
 		}
-		end := chooseChunkEnd(start, tokens[start].unitEnd, policy.Chunk.MaxTokens, policy.Chunk.OverlapTokens, naturalEnds)
-		fitted, err := fitter.fit(start, end, chunk, len(result.Inputs))
+		end := chooseChunkEnd(start, tokens[start].unitEnd, passage.contentTokens, policy.Chunk.OverlapTokens, naturalEnds)
+		fitted, err := fitter.fit(start, end, passage, len(result.Inputs))
 		if err != nil {
 			return EmbeddingInputGeneration{}, err
+		}
+		if reserve > 0 {
+			if err := fitter.addSentenceContext(&fitted.input, start, fitted.end, len(result.Inputs)); err != nil {
+				return EmbeddingInputGeneration{}, err
+			}
 		}
 		if !totals.add(fitted.input, limits.totals()) {
 			return EmbeddingInputGeneration{}, errors.New("embedding generation exceeds aggregate limits")
@@ -316,6 +336,8 @@ type inputFitter struct {
 	attachment  AttachmentContextSnapshot
 	monotonic   bool
 	work        fittingWorkBudget
+	sentences   []sentenceboundary.Span
+	unitStart   int
 }
 
 type fittingWorkBudget struct {
@@ -355,6 +377,8 @@ func (fitter *inputFitter) fit(start, end int, limits chunkLimits, ordinal int) 
 		return fittedInput{}, err
 	}
 	if byteEnd == 0 {
+		// Truncated passages cannot carry context, so use the full token budget.
+		limits.renderedTokens = fitter.policy.MaxInputTokens
 		return fitter.truncateOrReject(start, limits, ordinal)
 	}
 	candidates := []int{preferNaturalFitEnd(start, byteEnd, fitter.policy.Chunk.OverlapTokens, fitter.naturalEnds)}
@@ -375,6 +399,12 @@ func (fitter *inputFitter) fit(start, end int, limits chunkLimits, ordinal int) 
 		return fittedInput{}, err
 	}
 	if bestEnd == 0 {
+		// A tight provider limit can leave no room for even one token
+		// after reserving context. Prefer a plain passage to truncation.
+		if limits.renderedTokens < fitter.policy.MaxInputTokens {
+			limits.renderedTokens = fitter.policy.MaxInputTokens
+			return fitter.fit(start, end, limits, ordinal)
+		}
 		return fitter.truncateOrReject(start, limits, ordinal)
 	}
 	input, contentBoundaries, err := fitter.make(fitter.tokens[start:bestEnd], limits, ordinal)
@@ -615,6 +645,10 @@ func (fitter *inputFitter) make(tokens []embeddingToken, limits chunkLimits, ord
 	if err != nil {
 		return GeneratedEmbeddingInput{}, nil, err
 	}
+	return fitter.makeText(span, content, heading, limits, ordinal)
+}
+
+func (fitter *inputFitter) makeText(span ChunkSpan, content string, heading []string, limits chunkLimits, ordinal int) (GeneratedEmbeddingInput, []TokenBoundary, error) {
 	encoder := fitter.policy.ModelInput.Document
 	contentBytes := int64(len(content))
 	prefix := fitter.headingContext(heading, "")
@@ -622,7 +656,7 @@ func (fitter *inputFitter) make(tokens []embeddingToken, limits chunkLimits, ord
 	if contentBytes > limits.contentBytes || renderedDocumentByteLength(encoder, fitter.attachment, renderedBytes) > limits.renderedBytes {
 		return GeneratedEmbeddingInput{}, nil, errProviderInputLimit
 	}
-	contentRunes := int64(tokens[len(tokens)-1].end - tokens[0].start)
+	contentRunes := int64(utf8.RuneCountInString(content))
 	renderedRunes := contentRunes + int64(utf8.RuneCountInString(prefix))
 	if err := fitter.work.consume(
 		[]int64{contentBytes, contextualizedDocumentByteLength(fitter.attachment, renderedBytes), renderedDocumentByteLength(encoder, fitter.attachment, renderedBytes)},
@@ -637,7 +671,7 @@ func (fitter *inputFitter) make(tokens []embeddingToken, limits chunkLimits, ord
 	if err != nil {
 		return GeneratedEmbeddingInput{}, nil, fmt.Errorf("tokenize exact embedding content: %w", err)
 	}
-	if err := validateTokenBoundaries(contentBoundaries, utf8.RuneCountInString(content), limits.contentTokens); err != nil {
+	if err := validateTokenBoundaries(contentBoundaries, int(contentRunes), limits.contentTokens); err != nil {
 		if errors.Is(err, ErrTokenizerLimit) {
 			return GeneratedEmbeddingInput{}, nil, errContentTokenLimit
 		}
@@ -767,4 +801,55 @@ func countRenderedTokens(tokenizer Tokenizer, rendered string, limit int) (int, 
 		return 0, err
 	}
 	return len(tokens), nil
+}
+
+// sentenceBounds returns the trimmed sentence containing a cut, or the cut
+// itself when it lies between sentences. Spans are sorted within one unit.
+func sentenceBounds(spans []sentenceboundary.Span, pos int) (int, int) {
+	i := sort.Search(len(spans), func(i int) bool { return spans[i].End > pos })
+	if i == len(spans) || spans[i].Start >= pos {
+		return pos, pos
+	}
+	return spans[i].Start, spans[i].End
+}
+
+func (fitter *inputFitter) addSentenceContext(input *GeneratedEmbeddingInput, start, end, ordinal int) error {
+	first, last := fitter.tokens[start], fitter.tokens[end-1]
+	text := fitter.evidence.Units[first.unitIndex].Text
+	if first.start == 0 && end == first.unitEnd {
+		return nil
+	}
+	if first.start == 0 {
+		fitter.unitStart = start
+		fitter.sentences = sentenceboundary.Spans(text)
+		for i, span := range fitter.sentences {
+			sentence := text[span.Start:span.End]
+			trimmed := strings.TrimSpace(sentence)
+			fitter.sentences[i].Start += strings.Index(sentence, trimmed)
+			fitter.sentences[i].End = fitter.sentences[i].Start + len(trimmed)
+		}
+	}
+	if input.Truncated {
+		return nil
+	}
+	side := fitter.policy.Chunk.sentenceContextLimit()
+	// Clip at sentence boundaries even if a token straddles one.
+	left, _ := sentenceBounds(fitter.sentences, first.byteStart)
+	_, right := sentenceBounds(fitter.sentences, last.byteEnd)
+	left = max(left, fitter.tokens[max(fitter.unitStart, start-side)].byteStart)
+	right = min(right, fitter.tokens[min(last.unitEnd, end+side)-1].byteEnd)
+	if left == first.byteStart && right == last.byteEnd {
+		return nil
+	}
+	expanded, _, err := fitter.makeText(input.SourceSpan, text[left:right], input.HeadingPath, policyChunkLimits(fitter.policy), ordinal)
+	if fittingLimitError(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	expanded.ContextBefore, expanded.ContextAfter = text[left:first.byteStart], text[last.byteEnd:right]
+	expanded.Content, expanded.ContentTokens = input.Content, input.ContentTokens
+	*input = expanded
+	return nil
 }

@@ -16,6 +16,8 @@ const (
 	EmbeddingInputGenerationVersion = 1
 	// EmbeddingInputGenerationHeadingsVersion identifies generations with heading context.
 	EmbeddingInputGenerationHeadingsVersion = 2
+	// EmbeddingInputGenerationSentenceContextVersion embeds adjacent sentence fragments.
+	EmbeddingInputGenerationSentenceContextVersion = 3
 
 	maxAttachmentTitleBytes   = 512
 	maxAttachmentContextBytes = 4096
@@ -64,6 +66,8 @@ func validateAttachmentContextSnapshot(snapshot AttachmentContextSnapshot) error
 type GeneratedEmbeddingInput struct {
 	Key            string
 	Content        string
+	ContextBefore  string
+	ContextAfter   string
 	Rendered       string
 	ContentTokens  int
 	RenderedTokens int
@@ -78,6 +82,8 @@ type GeneratedEmbeddingInput struct {
 type generatedEmbeddingInputJSON struct {
 	Key            string                  `json:"key"`
 	Content        string                  `json:"content"`
+	ContextBefore  string                  `json:"context_before,omitempty"`
+	ContextAfter   string                  `json:"context_after,omitempty"`
 	Rendered       string                  `json:"rendered"`
 	ContentTokens  int                     `json:"content_tokens"`
 	RenderedTokens int                     `json:"rendered_tokens"`
@@ -96,6 +102,7 @@ type generatedSourceSpanJSON struct {
 func (input GeneratedEmbeddingInput) MarshalJSON() ([]byte, error) {
 	return json.Marshal(generatedEmbeddingInputJSON{
 		Key: input.Key, Content: input.Content, Rendered: input.Rendered,
+		ContextBefore: input.ContextBefore, ContextAfter: input.ContextAfter,
 		ContentTokens: input.ContentTokens, RenderedTokens: input.RenderedTokens,
 		Checksum: input.Checksum, HeadingPath: input.HeadingPath,
 		SourceSpan: generatedSourceSpanJSON(input.SourceSpan), Truncated: input.Truncated,
@@ -109,6 +116,7 @@ func (input *GeneratedEmbeddingInput) UnmarshalJSON(data []byte) error {
 	}
 	*input = GeneratedEmbeddingInput{
 		Key: encoded.Key, Content: encoded.Content, Rendered: encoded.Rendered,
+		ContextBefore: encoded.ContextBefore, ContextAfter: encoded.ContextAfter,
 		ContentTokens: encoded.ContentTokens, RenderedTokens: encoded.RenderedTokens,
 		Checksum: encoded.Checksum, HeadingPath: encoded.HeadingPath,
 		SourceSpan: ChunkSpan(encoded.SourceSpan), Truncated: encoded.Truncated,
@@ -246,6 +254,12 @@ func (generation EmbeddingInputGeneration) ValidateEvidence(evidence NormalizedE
 			string(runes[span.CharStart:span.CharEnd]) != input.Content {
 			return fmt.Errorf("embedding input %d content does not match evidence source span", index)
 		}
+		before := span.CharStart - utf8.RuneCountInString(input.ContextBefore)
+		after := span.CharEnd + utf8.RuneCountInString(input.ContextAfter)
+		if before < 0 || after > len(runes) || string(runes[before:span.CharStart]) != input.ContextBefore ||
+			string(runes[span.CharEnd:after]) != input.ContextAfter {
+			return fmt.Errorf("embedding input %d sentence context does not match evidence source span", index)
+		}
 		if !slices.Equal(input.HeadingPath, unit.HeadingPath) {
 			return fmt.Errorf("embedding input %d headings do not match evidence source span", index)
 		}
@@ -273,8 +287,11 @@ func (generation EmbeddingInputGeneration) ToEmbeddingInputs(contract ModelInput
 	result := make([]EmbeddingInput, len(generation.Inputs))
 	for index, input := range generation.Inputs {
 		content := input.Content
-		if generation.Version == EmbeddingInputGenerationHeadingsVersion {
+		switch generation.Version {
+		case EmbeddingInputGenerationHeadingsVersion:
 			content = FormatRenditionHeadingContext(input.HeadingPath, content)
+		case EmbeddingInputGenerationSentenceContextVersion:
+			content = input.ContextBefore + content + input.ContextAfter
 		}
 		contextualized := contextualizeDocumentInput(attachment, content)
 		if contract.EncodeDocument(contextualized) != input.Rendered || sha256Hex([]byte(input.Rendered)) != input.Checksum {
@@ -292,8 +309,24 @@ func generatedInputKey(ordinal int, checksum string) string {
 	return fmt.Sprintf("chunk-%06d-%s", ordinal, checksum[:min(12, len(checksum))])
 }
 
+func (chunk EmbeddingChunkPolicyV1) generationVersion() int {
+	switch chunk.Formatter {
+	case RenditionChunkHeadingsFormatter:
+		return EmbeddingInputGenerationHeadingsVersion
+	case SentenceContextFormatter:
+		return EmbeddingInputGenerationSentenceContextVersion
+	default:
+		return EmbeddingInputGenerationVersion
+	}
+}
+
 func validateEmbeddingInputGeneration(generation EmbeddingInputGeneration) error {
-	if generation.Version != EmbeddingInputGenerationVersion && (generation.Version != EmbeddingInputGenerationHeadingsVersion || generation.Chunk.Formatter != RenditionChunkHeadingsFormatter) {
+	validatePolicy := validateChunkPolicy
+	if generation.Version == EmbeddingInputGenerationVersion {
+		// Version one treated all formatter names as opaque identities, including
+		// names later assigned to other generations. Preserve their decoding.
+		validatePolicy = validateBaseChunkPolicy
+	} else if generation.Version != generation.Chunk.generationVersion() {
 		return errors.New("unsupported embedding input generation version or formatter")
 	}
 	for _, fingerprint := range []struct{ value, name string }{
@@ -307,7 +340,7 @@ func validateEmbeddingInputGeneration(generation EmbeddingInputGeneration) error
 			return err
 		}
 	}
-	if err := validateChunkPolicy(generation.Chunk); err != nil {
+	if err := validatePolicy(generation.Chunk); err != nil {
 		return fmt.Errorf("embedding generation %w", err)
 	}
 	if err := validateProviderInputLimits(generation.MaxInputTokens, generation.MaxInputBytes); err != nil {
@@ -354,7 +387,14 @@ func validateGeneratedInput(generation EmbeddingInputGeneration, index int, inpu
 	if input.Content == "" || input.Rendered == "" || !utf8.ValidString(input.Content) || !utf8.ValidString(input.Rendered) {
 		return errors.New("generated embedding input text is invalid")
 	}
-	if input.ContentTokens < 1 || input.ContentTokens > generation.Chunk.MaxTokens || input.RenderedTokens < 1 || input.RenderedTokens > generation.MaxInputTokens {
+	maxContent := generation.Chunk.MaxTokens
+	if generation.Version == EmbeddingInputGenerationSentenceContextVersion {
+		maxContent -= 2 * generation.Chunk.sentenceContextLimit()
+	}
+	if (input.ContextBefore != "" || input.ContextAfter != "") && generation.Version != EmbeddingInputGenerationSentenceContextVersion {
+		return errors.New("generated embedding input sentence context is invalid")
+	}
+	if input.ContentTokens < 1 || input.ContentTokens > maxContent || input.RenderedTokens < 1 || input.RenderedTokens > generation.MaxInputTokens {
 		return errors.New("generated embedding input token counts exceed the sealed limits")
 	}
 	if int64(len(input.Rendered)) > generation.MaxInputBytes {

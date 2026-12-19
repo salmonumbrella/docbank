@@ -656,6 +656,13 @@ func validateEmbeddingBinding(binding EmbeddingBindingV1, hasRendition bool) err
 }
 
 func validateChunkPolicy(policy EmbeddingChunkPolicyV1) error {
+	if policy.Formatter == SentenceContextFormatter && (policy.OverlapTokens != 0 || policy.MaxTokens < 16) {
+		return errors.New("sentence context requires zero overlap and at least 16 chunk tokens")
+	}
+	return validateBaseChunkPolicy(policy)
+}
+
+func validateBaseChunkPolicy(policy EmbeddingChunkPolicyV1) error {
 	if policy.MaxTokens <= 0 || policy.MaxTokens > maxEmbeddingChunkTokens {
 		return fmt.Errorf("chunk max tokens must be between 1 and %d", maxEmbeddingChunkTokens)
 	}
