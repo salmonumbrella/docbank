@@ -1987,8 +1987,8 @@ func (c Config) validateRoutedProfile(owner, name string) (ResolvedProcessingPro
 func (c Config) validateProcessingFolders() error {
 	paths := make(map[string]bool, len(c.ProcessingFolders))
 	for _, folder := range c.ProcessingFolders {
-		if !strings.HasPrefix(folder.Path, "/") || folder.Path == "/" || path.Clean(folder.Path) != folder.Path {
-			return fmt.Errorf("[[processing_folder]] path %q must be a clean absolute virtual path below /", folder.Path)
+		if err := validateProcessingFolderPath("[[processing_folder]]", folder.Path); err != nil {
+			return err
 		}
 		if paths[folder.Path] {
 			return fmt.Errorf("[[processing_folder]] path %q is duplicated", folder.Path)
@@ -2005,8 +2005,8 @@ func (c Config) validateProcessingFolders() error {
 // requiring that it already be present in ProcessingFolders. The API uses this
 // for read-only previews before a route is added to config.toml.
 func (c Config) ValidateProcessingFolder(folder ProcessingFolderConfig) error {
-	if !strings.HasPrefix(folder.Path, "/") || folder.Path == "/" || path.Clean(folder.Path) != folder.Path {
-		return fmt.Errorf("processing folder path %q must be a clean absolute virtual path below /", folder.Path)
+	if err := validateProcessingFolderPath("processing folder", folder.Path); err != nil {
+		return err
 	}
 	owner := fmt.Sprintf("processing folder %q", folder.Path)
 	profile, err := c.validateRoutedProfile(owner, folder.Profile)
@@ -2020,6 +2020,13 @@ func (c Config) ValidateProcessingFolder(folder ProcessingFolderConfig) error {
 	}
 	if !profile.Document.RetentionDisclosure.RetainSanitizedMarkdown {
 		return fmt.Errorf("%s profile %q requires retain_sanitized_markdown = true", owner, folder.Profile)
+	}
+	return nil
+}
+
+func validateProcessingFolderPath(owner, folderPath string) error {
+	if !strings.HasPrefix(folderPath, "/") || folderPath == "/" || path.Clean(folderPath) != folderPath {
+		return fmt.Errorf("%s path %q must be a clean absolute virtual path below /", owner, folderPath)
 	}
 	return nil
 }

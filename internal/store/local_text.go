@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"go.kenn.io/docbank/document"
 )
 
 // HasEmbeddingHeads reports retained vectors for a binding, including trashed documents.
@@ -79,9 +81,10 @@ type FolderProcessingStageCounts struct {
 // rendition formats and rendition-chunk bindings; an empty mediaTypes slice
 // means no media-type filter.
 type FolderProcessingReport struct {
-	Documents int
-	Rendition FolderProcessingStageCounts
-	Embedding FolderProcessingStageCounts
+	Documents        int
+	PendingDocuments int
+	Rendition        FolderProcessingStageCounts
+	Embedding        FolderProcessingStageCounts
 }
 
 // FolderProcessingReport reads durable stage state without changing worker
@@ -115,10 +118,11 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 	mediaFilter := ""
 	args := []any{profile, string(bindingsJSON), len(bindings)}
 	if len(mediaTypes) > 0 {
-		mediaFilter = ` AND v.mime_type IN (SELECT value FROM ` + d.arrayValues("$4") + `)`
+		mediaFilter = ` AND ` + mimeBaseSQL(s.postgresSchema != "", "v.mime_type") +
+			` IN (SELECT lower(trim(value)) FROM ` + d.arrayValues("$4") + `)`
 		args = append(args, string(mediaJSON))
 	}
-	query := rootScope + `SELECT
+	query := rootScope + `SELECT v.version_id,
 		EXISTS(SELECT 1 FROM rendition_heads rh
 			WHERE rh.content_version_id=v.version_id AND rh.profile_fingerprint=$1) AS rendition_complete,
 		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
@@ -140,7 +144,8 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 		EXISTS(SELECT 1 FROM embedding_jobs ej
 			WHERE ej.content_version_id=v.version_id AND ej.profile_fingerprint=$1
 			  AND ej.input_kind='rendition_chunk' AND ej.binding_id IN (SELECT value FROM ` + d.arrayValues("$2") + `)
-			  AND ej.state='failed') AS embedding_failed
+			  AND ej.state='failed') AS embedding_failed,
+		` + emptyRenditionChunkSQL("v.version_id", "$1") + ` AS rendition_omission
 		FROM nodes n JOIN live l ON l.id=n.id
 		JOIN content_versions v ON v.version_id=n.current_version_id
 		WHERE n.kind='file' AND n.trashed_at IS NULL` + mediaFilter
@@ -149,20 +154,51 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 		return report, err
 	}
 	defer func() { _ = rows.Close() }()
+	type folderProcessingRow struct {
+		versionID                                                               string
+		renditionComplete, renditionBlocked, renditionFailed                    bool
+		embeddingComplete, embeddingBlocked, embeddingFailed, renditionOmission bool
+	}
+	var sourceRows []folderProcessingRow
 	for rows.Next() {
-		var renditionComplete, renditionBlocked, renditionFailed bool
-		var embeddingComplete, embeddingBlocked, embeddingFailed bool
-		if err := rows.Scan(&renditionComplete, &renditionBlocked, &renditionFailed,
-			&embeddingComplete, &embeddingBlocked, &embeddingFailed); err != nil {
+		var item folderProcessingRow
+		if err := rows.Scan(&item.versionID, &item.renditionComplete, &item.renditionBlocked, &item.renditionFailed,
+			&item.embeddingComplete, &item.embeddingBlocked, &item.embeddingFailed, &item.renditionOmission); err != nil {
 			return report, err
+		}
+		sourceRows = append(sourceRows, item)
+	}
+	if err := rows.Err(); err != nil {
+		return report, err
+	}
+	keys := make([]EmbeddingHeadKey, 0, len(sourceRows)*len(bindings))
+	for _, item := range sourceRows {
+		for _, binding := range bindings {
+			keys = append(keys, EmbeddingHeadKey{ContentVersionID: item.versionID, BindingID: binding, InputKind: document.EmbeddingInputRenditionChunk})
+		}
+	}
+	suppressed := make(map[string]bool)
+	for start := 0; start < len(keys); start += 1000 {
+		end := min(start+1000, len(keys))
+		batch, suppressionErr := s.EmbeddingPurgeSuppressedVersions(ctx, profile, keys[start:end])
+		if suppressionErr != nil {
+			return report, suppressionErr
+		}
+		for versionID := range batch {
+			suppressed[versionID] = true
+		}
+	}
+	for _, item := range sourceRows {
+		if suppressed[item.versionID] {
+			continue
 		}
 		report.Documents++
 		switch {
-		case renditionComplete:
+		case item.renditionComplete:
 			report.Rendition.Completed++
-		case renditionFailed:
+		case item.renditionFailed:
 			report.Rendition.Failed++
-		case renditionBlocked:
+		case item.renditionBlocked:
 			report.Rendition.Blocked++
 		default:
 			// A file with no waiter is pending admission as soon as consent is
@@ -170,17 +206,20 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 			report.Rendition.Pending++
 		}
 		switch {
-		case embeddingComplete:
+		case item.embeddingComplete || item.renditionOmission:
 			report.Embedding.Completed++
-		case embeddingFailed:
+		case item.embeddingFailed:
 			report.Embedding.Failed++
-		case embeddingBlocked || renditionFailed || renditionBlocked:
+		case item.embeddingBlocked || item.renditionFailed || item.renditionBlocked:
 			report.Embedding.Blocked++
 		default:
 			report.Embedding.Pending++
 		}
+		if !item.renditionComplete || (!item.embeddingComplete && !item.renditionOmission) {
+			report.PendingDocuments++
+		}
 	}
-	return report, rows.Err()
+	return report, nil
 }
 
 func (s *Store) documentSummaries(ctx context.Context, query string, args ...any) ([]DocumentSummary, error) {

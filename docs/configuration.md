@@ -702,14 +702,16 @@ The profile's ordinary build consent authorizes both stages; a watch embedding
 grant does not. Preview the folder directly, even before adding the TOML route:
 
 ```bash
-docbank processing plan /scans --profile <name>
+docbank processing plan /scans --folder --profile <name>
 ```
 
 The folder preview is read-only. It shows the sanitized rendition and embedding
 endpoints, eligible media types, the profile's current consent state, the
 pending document count, and durable conversion/embedding counts split into
 pending, blocked, failed, and completed. It never grants consent or calls a
-provider. Review the same profile with a file plan, then grant ordinary build
+provider. Existing directories are recognized automatically; `--folder` is
+required for a destination that has not been created yet. Review the same
+profile with a file plan, then grant ordinary build
 consent once with `docbank processing build <path> --profile <name>
 --plan-fingerprint <fingerprint> --consent`. The `process:folder:<profile>`
 worker then processes files already in the folder as well as new ones. If build

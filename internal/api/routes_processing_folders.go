@@ -23,6 +23,12 @@ func registerProcessingFolderRoutes(api huma.API, d Deps) {
 		if d.Processing == nil {
 			return nil, processingUnavailable()
 		}
+		for _, folder := range d.Cfg.ProcessingFolders {
+			if folder.Path == in.Body.Path && folder.Profile != in.Body.Profile {
+				return nil, NewError(http.StatusUnprocessableEntity, "invalid_processing_folder",
+					"processing folder path is already routed to profile "+folder.Profile)
+			}
+		}
 		// A production daemon has the profile in Config, so validate the same
 		// route constraints startup uses. Embedded callers may supply an
 		// executable Service without a TOML profile map; PlanFolder still

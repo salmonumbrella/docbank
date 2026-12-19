@@ -185,12 +185,14 @@ checks consent again.
 For a folder route, the same command accepts a directory path:
 
 ```bash
-docbank processing plan /scans --profile <configured-profile>
+docbank processing plan /scans --folder --profile <configured-profile>
 ```
 
 This read-only folder preview works before the `[[processing_folder]]` entry is
-added. It reports eligible media types, both sanitized provider endpoints, the
-ordinary profile consent state, the pending document count, and durable
+added. Existing directories are detected automatically; use `--folder` when
+the destination has not been created yet. It reports eligible media types, both
+sanitized provider endpoints, the ordinary profile consent state, the pending
+document count, and durable
 conversion/embedding stage counts (`pending`, `blocked`, `failed`, and
 `completed`). It does not grant consent or start provider work. Folder routes
 use the ordinary profile build consent for both stages; a watch-only embedding

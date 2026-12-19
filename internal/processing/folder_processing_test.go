@@ -29,6 +29,17 @@ func folderFile(t *testing.T, fixture publicationFixture, directory, name string
 	return node
 }
 
+func folderTextFile(t *testing.T, fixture publicationFixture, directory, name string) store.Node {
+	t.Helper()
+	written, err := fixture.blobs.WriteDetailedContext(t.Context(), bytes.NewReader([]byte("synthetic text\n")))
+	require.NoError(t, err)
+	parent, err := fixture.catalog.MkdirAll(t.Context(), directory)
+	require.NoError(t, err)
+	node, err := fixture.catalog.CreateFile(t.Context(), parent.ID, name, written.Hash, written.Size, "text/plain", processingBlobPhysical(t, written))
+	require.NoError(t, err)
+	return node
+}
+
 func targetVersions(t *testing.T, lane *LocalTextSetup) []string {
 	t.Helper()
 	items, err := lane.targets(t.Context(), "", 100)
@@ -186,6 +197,7 @@ func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
 	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
 	folderFile(t, fixture, "/scans", "first.pdf")
 	folderFile(t, fixture, "/scans/nested", "second.pdf")
+	folderTextFile(t, fixture, "/scans", "unsupported.txt")
 	folderFile(t, fixture, "/other", "outside.pdf")
 
 	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
@@ -194,6 +206,7 @@ func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
 	require.Equal(t, "pdf", plan.Profile)
 	require.Equal(t, "active", plan.ConsentState)
 	require.Equal(t, 2, plan.PendingDocuments)
+	require.Equal(t, 2, plan.Stages[0].Pending, "unsupported media is not an actionable conversion target")
 	require.Contains(t, plan.EligibleMediaTypes, "application/pdf")
 	require.Len(t, plan.Flow, 2, "folder preview exposes conversion and rendition-chunk embedding")
 	require.Equal(t, []FolderStage{
@@ -209,4 +222,23 @@ func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
 		{Name: "conversion", Blocked: 2},
 		{Name: "embedding", Blocked: 2},
 	}, blocked.Stages)
+}
+
+func TestPlanFolderExcludesSuppressedEmbeddingVersion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	node := folderFile(t, fixture, "/scans", "purged.pdf")
+	lane := local.Service.FolderProcessing("pdf", scansFolder)
+	items, err := lane.targets(ctx, "", 100)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.NoError(t, lane.process(ctx, items[0]))
+	_, err = fixture.catalog.PurgeDerivatives(ctx, store.PurgeRequest{ContentVersionIDs: []string{node.CurrentVersionID}})
+	require.NoError(t, err)
+
+	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Zero(t, plan.PendingDocuments)
+	require.Equal(t, []FolderStage{{Name: "conversion"}, {Name: "embedding"}}, plan.Stages)
 }

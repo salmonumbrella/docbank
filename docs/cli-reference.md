@@ -1574,7 +1574,7 @@ docbank processing faces
 docbank processing profiles [--json]
 docbank processing probe --profile <name> --seeds <dir> [--overwrite]
 docbank processing coverage <version-uuid> --profile <name> [--json]
-docbank processing plan <path-or-id> --profile <name> [--json]
+docbank processing plan <path-or-id> --profile <name> [--folder] [--json]
 docbank processing build <path-or-id> --profile <name> --plan-fingerprint <sha256> --consent [--json | --ndjson]
 docbank processing consent-watch-embeddings <path-or-id> --profile <name> --plan-fingerprint <watch-sha256> --consent
 docbank processing status <job-id> [--json]
@@ -1650,9 +1650,11 @@ the selector is a directory, it instead previews the folder route without
 changing config or granting consent: eligible media types, both sanitized
 endpoints, routed folders, pending documents, and durable conversion/embedding
 counts split into pending, blocked, failed, and completed. Folder previews work
-before the `[[processing_folder]]` route is added. Review the complete plan
-before running `build`. If the source or profile changes, run a new preview and
-use its lowercase SHA-256 `--plan-fingerprint`.
+before the `[[processing_folder]]` route is added. Existing directories are
+detected automatically; use `--folder` for a prospective path that does not
+exist yet. Review the complete plan before running `build`. If the source or
+profile changes, run a new preview and use its lowercase SHA-256
+`--plan-fingerprint`.
 
 `build` requires `--consent`, even when consent is already active. It grants
 ongoing permission with no expiry for this profile's document and query

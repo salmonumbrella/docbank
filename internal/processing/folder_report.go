@@ -7,7 +7,6 @@ import (
 	"slices"
 
 	"go.kenn.io/docbank/document"
-	"go.kenn.io/docbank/internal/config"
 	"go.kenn.io/docbank/internal/store"
 )
 
@@ -45,11 +44,8 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 	if !ok {
 		return FolderPlan{}, ErrProfileNotConfigured
 	}
-	if profile.portable.Rendition == nil || !profile.portable.RetentionDisclosure.RetainSanitizedMarkdown ||
-		len(profile.portable.Embeddings) == 0 || slices.ContainsFunc(profile.portable.Embeddings, func(binding document.EmbeddingBindingV1) bool {
-		return binding.InputKind != document.EmbeddingInputRenditionChunk
-	}) {
-		return FolderPlan{}, fmt.Errorf("%w: folder processing requires a rendition and rendition_chunk embeddings", ErrProfileNotConfigured)
+	if profile.provider == nil || profile.portable.Rendition == nil {
+		return FolderPlan{}, fmt.Errorf("%w: folder processing requires an executable rendition provider", ErrProfileNotConfigured)
 	}
 	plan := FolderPlan{VaultUID: service.catalog.VaultID(), Path: folderPath, Profile: name,
 		ProfileFingerprint: profile.record.Fingerprint}
@@ -88,16 +84,6 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		return FolderPlan{}, err
 	}
 
-	// Keep the pending count identical to the existing folder worker. This is
-	// deliberately advisory and uses the same ordinary profile lane as startup.
-	lane := service.FolderProcessing(name, []config.ProcessingFolderConfig{{Path: folderPath, Profile: name}})
-	if lane != nil {
-		plan.PendingDocuments, err = lane.pendingTargetCount(ctx)
-		if err != nil {
-			return FolderPlan{}, err
-		}
-	}
-
 	if plan.NodeID != 0 {
 		bindings := make([]string, 0, len(profile.portable.Embeddings))
 		for _, binding := range profile.portable.Embeddings {
@@ -110,6 +96,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		if reportErr != nil {
 			return FolderPlan{}, reportErr
 		}
+		plan.PendingDocuments = report.PendingDocuments
 		if plan.ConsentState != "active" {
 			// The ordinary profile grant covers both provider stages. Existing
 			// retained outputs remain completed; work without output is blocked
