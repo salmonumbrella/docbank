@@ -701,6 +701,8 @@ policy from [Text-service configuration](#text-service-configuration). For
 The profile's ordinary build consent authorizes both stages; a watch embedding
 grant does not. Preview the folder directly, even before adding the TOML route:
 
+Not in the latest release yet:
+
 ```bash
 docbank processing plan /scans --folder --profile <name>
 ```

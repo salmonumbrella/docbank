@@ -184,6 +184,8 @@ checks consent again.
 
 For a folder route, the same command accepts a directory path:
 
+Not in the latest release yet:
+
 ```bash
 docbank processing plan /scans --folder --profile <configured-profile>
 ```
