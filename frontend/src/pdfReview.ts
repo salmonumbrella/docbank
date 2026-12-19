@@ -1,5 +1,6 @@
 import type {
   PluginRegistry,
+  AnnotationPlugin,
   DocumentManagerPlugin,
   RedactionPlugin,
   ScrollPlugin,
@@ -11,6 +12,7 @@ import type {
   SelectionPlugin,
   ZoomLevel,
 } from "@embedpdf/svelte-pdf-viewer";
+import type { PdfDocumentObject } from "@embedpdf/models";
 import { ZoomMode } from "@embedpdf/svelte-pdf-viewer";
 import type {
   RedactionPreparation,
@@ -69,6 +71,12 @@ interface Layer {
   remove: () => void;
 }
 const svgNS = "http://www.w3.org/2000/svg";
+type EngineTask = { wait(done: () => void, failed: () => void): void };
+type FormEngine = {
+  setFormFieldState: (...args: never[]) => EngineTask;
+  getPageAnnoWidgets: (...args: never[]) => EngineTask;
+};
+
 export class PDFReviewBridge {
   private registry?: PluginRegistry;
   private images = new Map<object, ImageEvent>();
@@ -106,7 +114,15 @@ export class PDFReviewBridge {
     host.addEventListener("embedpdf:page-render", this.renderEvent);
     host.addEventListener("embedpdf:page-layer", this.layerEvent);
     host.addEventListener("keydown", this.key, true);
+    host.addEventListener("pointerup", this.pointerUp, true);
   }
+  // Ink strokes join a single mark that the viewer only creates once the pen
+  // has been up for this long, so a save must not run sooner.
+  private static inkSettleMs = 900;
+  private lastPointerUp = Number.NEGATIVE_INFINITY;
+  private pointerUp = () => {
+    this.lastPointerUp = performance.now();
+  };
   private manager() {
     return this.registry?.getPlugin<DocumentManagerPlugin>("document-manager")?.provides();
   }
@@ -230,8 +246,94 @@ export class PDFReviewBridge {
       }
     })();
   }
+  private editChanged?: () => void;
+  onchange(callback: () => void) {
+    this.editChanged = callback;
+    return () => {
+      if (this.editChanged === callback) this.editChanged = undefined;
+    };
+  }
+  // Every edit the person has made must reach the document before it is saved
+  // or discarded: ink waits for the viewer to create the stroke, and a form
+  // change is a chain of engine calls that ends only once the value is read back.
+  async settled(): Promise<void> {
+    const ink = this.lastPointerUp + PDFReviewBridge.inkSettleMs - performance.now();
+    if (ink > 0) await new Promise((resolve) => setTimeout(resolve, ink));
+    // The chain's next call starts in a microtask, so look again after a turn.
+    while (this.formWork.size) {
+      await Promise.all(this.formWork);
+      await new Promise((resolve) => setTimeout(resolve));
+    }
+  }
+  // Editing only: the form plugin offers no way to see an update in flight, so
+  // follow the two engine calls every field change makes and restore them on dispose.
+  private trackFormWork(engine: FormEngine) {
+    const follow = (name: keyof FormEngine, edit: boolean) => {
+      const original = engine[name],
+        own = Object.hasOwn(engine, name);
+      engine[name] = ((...args: unknown[]) => {
+        const task = (original as (...args: unknown[]) => EngineTask).apply(engine, args);
+        if (edit && !this.disposed) this.editChanged?.();
+        const work = new Promise<void>((resolve) =>
+          task.wait(
+            () => resolve(),
+            () => resolve(),
+          ),
+        );
+        this.formWork.add(work);
+        void work.then(() => this.formWork.delete(work));
+        return task;
+      }) as never;
+      this.subscriptions.push(() => {
+        if (own) engine[name] = original;
+        else delete engine[name];
+      });
+    };
+    follow("setFormFieldState", true);
+    follow("getPageAnnoWidgets", false);
+  }
+  private formWork = new Set<Promise<void>>();
+  async saveIncremental(): Promise<ArrayBuffer> {
+    const registry = this.registry,
+      doc = this.document();
+    const annotations =
+      doc && registry?.getPlugin<AnnotationPlugin>("annotation")?.provides().forDocument(doc.id);
+    if (!registry || !doc || !annotations || this.disposed || this.review)
+      throw new Error("PDF editing is unavailable.");
+    await this.settled();
+    const committed = await annotations.commit().toPromise();
+    await this.settled();
+    if (
+      !committed ||
+      this.disposed ||
+      this.review ||
+      this.document()?.id !== doc.id ||
+      annotations.getState().hasPendingChanges
+    )
+      throw new Error("The PDF edits could not be committed.");
+    // Never flag the shared document used by ordinary exports or redaction.
+    const request: PdfDocumentObject & { docbankIncremental: true } = {
+      ...doc,
+      docbankIncremental: true,
+    };
+    return registry.getEngine().saveAsCopy(request).toPromise();
+  }
   ready(registry: PluginRegistry) {
     this.registry = registry;
+    const annotation = registry.getPlugin<AnnotationPlugin>("annotation")?.provides();
+    if (annotation)
+      this.subscriptions.push(
+        annotation.onAnnotationEvent((event) => {
+          if (
+            event.type !== "loaded" &&
+            !event.committed &&
+            event.documentId === this.document()?.id
+          )
+            this.editChanged?.();
+        }),
+      );
+    // Only the editor registers an observer; reading and redaction have no forms.
+    if (this.editChanged) this.trackFormWork(registry.getEngine() as unknown as FormEngine);
     const selection = registry.getPlugin<SelectionPlugin>("selection")!.provides();
     this.subscriptions.push(
       selection.onSelectionChange(({ documentId, selection: range }) => {
@@ -762,5 +864,6 @@ export class PDFReviewBridge {
     this.host.removeEventListener("embedpdf:page-render", this.renderEvent);
     this.host.removeEventListener("embedpdf:page-layer", this.layerEvent);
     this.host.removeEventListener("keydown", this.key, true);
+    this.host.removeEventListener("pointerup", this.pointerUp, true);
   }
 }

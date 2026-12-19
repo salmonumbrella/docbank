@@ -120,6 +120,26 @@ ordinary GC, while the old head stays readable throughout. Even replacing a file
 with identical bytes creates a distinct version and operation while content
 storage deduplicates the shared blob.
 
+## PDF edits in the reader
+
+The [web reader](../usage/web.md#fill-in-or-mark-up-a-pdf) saves form values
+and annotations as an incremental PDF update. The browser checks that the
+result is longer than the verified source and starts with every original byte,
+including when saving a separate file. Covered text and earlier field values
+can still be recovered. Redaction uses a separate export.
+
+For a new version, the daemon checks the live revision and inspects the
+stored PDF for signature fields before accepting the upload. It compares the
+incoming prefix with the verified source and uses the same revision, size and
+SHA-256 checks as content replacement. The existing `content_replace` audit
+entry records the previous and new hashes and sizes. It carries no separate
+incremental flag. The prefix can be checked again using the two retained
+versions.
+
+A stale revision or a signature field, including a blank field, restricts the
+save to a new file. The same restriction applies when signature fields cannot
+be ruled out. Saving a new file leaves the original node and its history intact.
+
 ## Interactive editing
 
 ```bash

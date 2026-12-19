@@ -72,6 +72,11 @@ export async function hashFile(
   return bytesToHex(hasher.digest());
 }
 
+export interface PDFReplacement {
+  nodeID: number;
+  ifRevision: number;
+}
+
 export function validateUploadReceipt(
   receipt: UploadReceipt,
   parentID: number,
@@ -79,6 +84,7 @@ export function validateUploadReceipt(
   expectedHash: string,
   expectedSize: number,
   allowAnyParentID = false,
+  replace?: PDFReplacement,
 ): void {
   const validParent = allowAnyParentID
     ? typeof receipt.node.parent_id === "number" && receipt.node.parent_id > 0
@@ -88,6 +94,11 @@ export function validateUploadReceipt(
     receipt.computed_hash !== expectedHash ||
     receipt.computed_size !== expectedSize ||
     !validParent ||
+    (replace &&
+      (receipt.status !== "added" ||
+        receipt.node.id !== replace.nodeID ||
+        receipt.node.revision !== replace.ifRevision + 1 ||
+        receipt.node.name !== name)) ||
     // New uploads may be collision-suffixed. An idempotent provenance match
     // can identify the same bytes after the existing node was renamed.
     (receipt.status === "added" && !permittedUploadName(name, receipt.node.name)) ||
@@ -206,6 +217,8 @@ interface UploadMessage {
   provider?: string;
   vault_id?: string;
   config_revision?: string;
+  replace_node_id?: number;
+  if_revision?: number;
   parent_id?: number;
   parent_path?: string;
   name?: string;
@@ -237,6 +250,7 @@ export interface UploadTransport {
     onprogress: (progress: TransferProgress) => void,
     checkExisting?: boolean,
     hosted?: HostedUploadTarget,
+    replace?: PDFReplacement,
   ): Promise<UploadReceipt>;
 }
 
@@ -338,6 +352,7 @@ export class VerifiedUploadChannel implements UploadTransport, PhotoImportTransp
     onprogress: (progress: TransferProgress) => void,
     checkExisting = false,
     hosted?: HostedUploadTarget,
+    replace?: PDFReplacement,
   ): Promise<UploadReceipt> {
     if (!this.socket || this.socket.readyState !== WebSocket.OPEN || this.unusable) {
       throw this.channelError();
@@ -363,7 +378,11 @@ export class VerifiedUploadChannel implements UploadTransport, PhotoImportTransp
               ...(hosted.configRevision ? { config_revision: hosted.configRevision } : {}),
             }
           : {}),
-        ...(hostedPathTarget ? { parent_path: hosted!.parentPath } : { parent_id: parentID }),
+        ...(replace
+          ? { replace_node_id: replace.nodeID, if_revision: replace.ifRevision }
+          : hostedPathTarget
+            ? { parent_path: hosted!.parentPath }
+            : { parent_id: parentID }),
         name,
         mime_type: mimeType,
         expected_hash: expectedHash,
@@ -417,6 +436,7 @@ export class VerifiedUploadChannel implements UploadTransport, PhotoImportTransp
           expectedHash,
           file.size,
           hostedPathTarget,
+          replace,
         );
       } catch (cause) {
         this.fail();

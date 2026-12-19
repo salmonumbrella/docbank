@@ -1,6 +1,7 @@
 import { parseMediaType } from "./query.js";
 import type { Node } from "./generated/docbank.js";
 import { maxPageSourceBytes } from "./pages.js";
+import { maxMarkupSourceBytes } from "./pdfMarkup.js";
 import type { SelectedSource } from "./selectedSource.js";
 
 export function isMarkdown(source: Pick<SelectedSource, "mimeType" | "name">): boolean {
@@ -42,5 +43,25 @@ export function pdfRedactionAction(
         : source.size > maxPageSourceBytes
           ? "PDF redaction supports files up to 64 MiB"
           : "",
+  };
+}
+
+// Fill and markup add a version to a live file, so they share redaction's
+// preconditions, but reserve room for the appended update.
+export function pdfMarkupAction(
+  source: SelectedSource | undefined,
+  node: Node | undefined,
+  needsRefresh: boolean,
+  channelReason: string,
+): { disabledReason: string } | undefined {
+  if (!pdfRedactionAction(source, node, needsRefresh, true) || !source) return;
+  return {
+    disabledReason: needsRefresh
+      ? "Refresh this view first"
+      : source.size === 0
+        ? "An empty PDF cannot be edited"
+        : source.size > maxMarkupSourceBytes
+          ? "PDF editing supports files up to 56 MiB"
+          : channelReason,
   };
 }
