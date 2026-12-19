@@ -245,6 +245,7 @@ func TestPlanFolderExcludesSuppressedEmbeddingVersion(t *testing.T) {
 }
 
 func TestFolderReportUninspectedAfterWorkerSkipAndRestart(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
 	folderFile(t, fixture, "/scans", "good.pdf")

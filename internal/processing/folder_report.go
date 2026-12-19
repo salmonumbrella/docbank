@@ -10,6 +10,11 @@ import (
 	"go.kenn.io/docbank/internal/store"
 )
 
+const (
+	consentStateActive  = "active"
+	processingEmbedding = "embedding"
+)
+
 // FolderStage is an aggregate, path-free view of one automatic folder stage.
 // Counts are durable and therefore remain meaningful after a daemon restart.
 type FolderStage struct {
@@ -71,7 +76,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		return FolderPlan{}, err
 	}
 	for _, hop := range source.Flow {
-		if hop.Capability == "rendition" || hop.Capability == "embedding" && slices.Contains(hop.InputClasses, string(document.EmbeddingInputRenditionChunk)) {
+		if hop.Capability == "rendition" || hop.Capability == processingEmbedding && slices.Contains(hop.InputClasses, string(document.EmbeddingInputRenditionChunk)) {
 			// A folder preview describes the disclosure, not one source file.
 			hop.Filename = ""
 			plan.Flow = append(plan.Flow, hop)
@@ -97,7 +102,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		}
 		plan.PendingDocuments = report.PendingDocuments
 		plan.UninspectedDocuments = report.UninspectedDocuments
-		if plan.ConsentState != "active" {
+		if plan.ConsentState != consentStateActive {
 			// The ordinary profile grant covers both provider stages. Existing
 			// retained outputs remain completed; work without output is blocked
 			// until the operator grants or renews that profile consent.
@@ -109,24 +114,24 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		plan.Stages = []FolderStage{
 			{Name: "conversion", Pending: report.Rendition.Pending, Blocked: report.Rendition.Blocked,
 				Failed: report.Rendition.Failed, Completed: report.Rendition.Completed},
-			{Name: "embedding", Pending: report.Embedding.Pending, Blocked: report.Embedding.Blocked,
+			{Name: processingEmbedding, Pending: report.Embedding.Pending, Blocked: report.Embedding.Blocked,
 				Failed: report.Embedding.Failed, Completed: report.Embedding.Completed},
 		}
 	} else {
-		plan.Stages = []FolderStage{{Name: "conversion"}, {Name: "embedding"}}
+		plan.Stages = []FolderStage{{Name: "conversion"}, {Name: processingEmbedding}}
 	}
 	return plan, nil
 }
 
 func (service *Service) profileConsentState(ctx context.Context, profile configuredProfile) (string, error) {
-	state := "active"
+	state := consentStateActive
 	for _, request := range service.profileConsentRequests(profile) {
 		_, err := service.catalog.AuthorizeProviderOperation(ctx, request)
 		current, stateErr := processingConsentState(err)
 		if stateErr != nil {
 			return "", stateErr
 		}
-		if current == "revoked" || current == "expired" && state != "revoked" || state == "active" {
+		if current == "revoked" || current == "expired" && state != "revoked" || state == consentStateActive {
 			state = current
 		}
 	}

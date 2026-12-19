@@ -8,6 +8,7 @@ import (
 )
 
 func TestFolderReportRejectedWaiter(t *testing.T) {
+	t.Parallel()
 	s := newTestStore(t)
 	versions := seedRenditionCatalogVersions(t, s)
 	profile := catalogProcessingProfile(t, true)

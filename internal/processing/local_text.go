@@ -657,7 +657,7 @@ func (setup *LocalTextSetup) inheritedConsent(ctx context.Context) (bool, bool, 
 		switch state {
 		case "required":
 			required++
-		case "active":
+		case consentStateActive:
 			active++
 		default:
 			return false, false, nil
@@ -680,7 +680,7 @@ func (setup *LocalTextSetup) inheritedConsent(ctx context.Context) (bool, bool, 
 				return false, false, err
 			}
 			switch state {
-			case "active":
+			case consentStateActive:
 				oldActive++
 			case "required":
 				oldRequired++
@@ -801,7 +801,7 @@ func (s *Service) ProfileConsentActive(ctx context.Context, name string) (bool, 
 		if err != nil {
 			return false, err
 		}
-		if state != "active" {
+		if state != consentStateActive {
 			return false, nil
 		}
 	}
