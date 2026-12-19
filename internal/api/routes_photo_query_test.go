@@ -674,12 +674,12 @@ func syntheticGPSFields() []document.SourceMetadataFieldV1 {
 	}
 }
 
-func TestPhotoBrowseBrowserCoordinatesRequireTiles(t *testing.T) {
+func TestPhotoBrowseBrowserMapCoordinates(t *testing.T) {
 	t.Parallel()
 	for _, enabled := range []bool{false, true} {
-		name := "disabled"
+		name := "outline"
 		if enabled {
-			name = "enabled"
+			name = "raster"
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -708,17 +708,24 @@ func TestPhotoBrowseBrowserCoordinatesRequireTiles(t *testing.T) {
 			require.Equal(t, "missing", page.MapCompactItems[0].GridState)
 			require.Equal(t, compact.MapItems[0].Latitude, page.MapCompactItems[0].Latitude)
 			require.Equal(t, compact.MapItems[0].Longitude, page.MapCompactItems[0].Longitude)
-			if enabled {
-				require.Equal(t, new(0.0), compact.MapItems[0].Latitude)
-				require.Equal(t, new(12.0), compact.MapItems[0].Longitude)
-			} else {
-				require.Contains(t, body, `"latitude":null`)
-				require.Contains(t, body, `"longitude":null`)
-				require.Nil(t, compact.MapItems[0].Latitude)
-				require.Nil(t, compact.MapItems[0].Longitude)
-			}
+			require.Equal(t, new(0.0), compact.MapItems[0].Latitude)
+			require.Equal(t, new(12.0), compact.MapItems[0].Longitude)
 		})
 	}
+}
+
+func TestWebMapOfflineAuthentication(t *testing.T) {
+	t.Parallel()
+	ts, _ := newTestServer(t, func(d *api.Deps) {
+		d.Cfg.Web.MapTiles.PMTilesPath = filepath.Join(t.TempDir(), "missing.pmtiles")
+	})
+	for _, path := range []string{"/api/daemon/web-map-pmtiles", "/api/daemon/web-map-outline"} {
+		resp, _ := do(t, ts, http.MethodGet, path, map[string]string{"X-Api-Key": ""}, nil)
+		require.Equal(t, http.StatusUnauthorized, resp.StatusCode, path)
+	}
+	headers := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
+	resp, body := do(t, ts, http.MethodGet, "/api/daemon/web-map-pmtiles", headers, nil)
+	require.Equal(t, http.StatusBadGateway, resp.StatusCode, body)
 }
 
 func TestMapTileRouteIsInstalledBehindAuthentication(t *testing.T) {

@@ -69,6 +69,7 @@ func TestPrepareWindowSettingsMapTiles(t *testing.T) {
 	}{
 		{name: "empty file"},
 		{name: "web section", original: "[web]\n# keep\nenabled = true\n", keeps: "# keep"},
+		{name: "replace local archive", original: "[web.map_tiles]\npmtiles_path = " + strconv.Quote(filepath.Join(t.TempDir(), "local.pmtiles")) + "\n"},
 		{name: "existing section", original: "[web.map_tiles]\n# keep\n" + custom + "max_zoom = 7\n", keeps: "# keep"},
 		{name: "mixed case section", original: "[Web.Map_Tiles]\nTile_URL = \"https://tiles.example.org/{z}/{x}/{y}.png\"\nAttribution = \"Example\"\nMax_Zoom = 7\n"},
 		{name: "case-distinct sections", original: "[web.map_tiles]\ntile_url = \"https://one.example.org/{z}/{x}/{y}.png\"\nattribution = \"One\"\nmax_zoom = 7\n[Web.Map_Tiles]\nTile_URL = \"https://two.example.org/{z}/{x}/{y}.png\"\nAttribution = \"Two\"\nMax_Zoom = 8\n"},

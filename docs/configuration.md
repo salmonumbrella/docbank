@@ -2016,10 +2016,43 @@ changing them. Development builds never send telemetry.
 
 ## Photo map tiles
 
-Maps stay disabled until you choose a tile provider and restart the daemon. In
-the web app, open **Settings** → **Photos**, pick a provider under **Maps**,
-choose **Save**, then choose **Restart Docbank**. Settings offers two
-providers:
+Open **Photos → Map** without configuring a provider to see your located
+photos on a simplified [Natural Earth](https://www.naturalearthdata.com/)
+world outline. This view works offline. The signed-in browser receives
+coordinates for the photos it maps.
+
+For offline detail, download a trusted Protomaps basemap in PMTiles v3
+vector format to the computer running Docbank. Add its absolute local path
+to `config.toml` and restart Docbank.
+
+```toml
+[web.map_tiles]
+pmtiles_path = "/maps/region.pmtiles"
+```
+
+Use an unambiguous local path, such as `C:\maps\region.pmtiles` on Windows;
+network share paths are not supported. The path must point directly to a regular
+file; a symlink fails. Omit `tile_url` when setting `pmtiles_path`. The daemon
+reads the file on demand. Signed-in
+clients can read the archive in ranges, so use only map data they may see.
+Stop the daemon before replacing the archive and reload the page after
+restarting. The path stays on the server.
+
+MapLibre GL draws the vector tiles locally without downloading fonts or
+styles. The built-in style expects the Protomaps basemap layers `earth`,
+`water`, `landuse`, `roads`, `buildings` and `boundaries`, so use a Protomaps
+archive. When an archive declares its vector layers and none is `earth`, `roads`,
+`buildings` or `boundaries`, such as an OpenMapTiles archive, the map shows the outline and the notice
+"Map basemap couldn't load. Check pmtiles_path in config.toml, then restart
+Docbank." An archive that doesn't declare its layers is drawn, and can leave
+only the outline if its schema differs. Local detail omits place
+labels and needs WebGL 2. Map data ©
+[OpenStreetMap contributors](https://www.openstreetmap.org/copyright) under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
+Set `attribution` for any additional credit. If WebGL 2 is unavailable or
+the archive can't load, the map keeps the outline.
+
+To use an online provider instead, open **Settings → Photos**, pick a
+provider under **Maps**, choose **Save**, then choose **Restart Docbank**.
 
 - **Geoapify** needs a free API key from
   [Geoapify](https://myprojects.geoapify.com/). Its maps cover the world and
@@ -2027,14 +2060,14 @@ providers:
 - **USGS (US only)** needs no key. It draws the United States to
   zoom level 16 and only a rough world map elsewhere.
 
-Saving sets `tile_url`, `attribution`, and `max_zoom` for `web.map_tiles` in
+Saving clears `pmtiles_path` and sets `tile_url`, `attribution` and `max_zoom` in
 `config.toml`. It updates those keys where the file already has them and adds
 the rest to the most specific table the file already has, so after a save they may sit under `[web]` as
 `map_tiles.tile_url` or at the top as `web.map_tiles.tile_url` rather than in a
-`[web.map_tiles]` section. Choosing **Off** clears the address and credit line.
+`[web.map_tiles]` section. Choosing **None (world outline)** clears the provider and returns to the offline outline.
 Settings changes maps only on the computer running Docbank.
 
-For any other provider, edit `config.toml` and restart the daemon; Settings
+For any other online provider, edit `config.toml` and restart the daemon; Settings
 then shows the map as **Custom (config.toml)**. If the file already sets any
 `map_tiles` key, change those keys where they are; adding a second
 `[web.map_tiles]` section, or one beside dotted `map_tiles` keys, makes the

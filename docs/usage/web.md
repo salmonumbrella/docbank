@@ -52,9 +52,8 @@ sidebar. In Photos, the sidebar shows **Library**, **Map**, **Albums**,
 **People**, and your album list. Switching between Documents and Photos keeps
 your place until the session locks, while leaving an album resets its view. You
 can open Library at `/photos`, the album index at `/photos/albums`, People at
-`/photos/people`, or an album at `/photos/albums/{id}`. Map can be turned on from **Settings → Photos → Maps** (or configured through
-[photo map tiles](../configuration.md#photo-map-tiles)) and takes effect after
-a restart. See
+`/photos/people`, or an album at `/photos/albums/{id}`. Map works offline with a world outline.
+For more detail, configure [photo map tiles](../configuration.md#photo-map-tiles). See
 [Browse photos](photos.md#browse-in-the-web-app) for more on the photo workspace.
 
 In the Documents sidebar, choose **All files**, **Searches**, **Productions**
@@ -727,8 +726,8 @@ every declared file before creating document entries. **Index package-supplied
 text** makes the sender's text files searchable.
 
 Browser source metadata omits fields marked sensitive by the retained mapping,
-and compact Map-projection rows include latitude and longitude when map tiles
-are configured. Member lists and raw timeline inputs require the daemon API
+and Map requests include latitude and longitude for located photos even
+when no provider is configured. Member lists and raw timeline inputs require the daemon API
 key.
 
 Closing the drawer stops its progress updates. In a tab `docbank web` opens,
@@ -1175,9 +1174,10 @@ restarting Docbank; other changes take effect immediately.
 - **Photos.** **Display** chooses whether a photo with both files shows its
   RAW file or its processed image. **Automatic** uses the default, RAW first.
   A photo's own display choice still wins. **Hidden photos stay unlocked for** sets how long
-  the next unlock of **Hidden** lasts. **Maps** turns on the photo map with
-  **Geoapify** (worldwide coverage, free API key required), **USGS (US only)**
-  (no key required), or **Off**; hand-written `[web.map_tiles]` settings appear
+  the next unlock of **Hidden** lasts. **Maps** offers the default
+  offline **None (world outline)**, **Geoapify** (worldwide coverage, free API key
+  required) and **USGS (US only)** (no key required). Local archives and other
+  hand-written `[web.map_tiles]` settings appear
   as **Custom (config.toml)**. Choose **Save** and **Restart Docbank** to apply
   map changes.
 - **Watched folders.** Add, edit, or remove local import folders without editing

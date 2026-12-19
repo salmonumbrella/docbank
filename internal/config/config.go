@@ -77,8 +77,9 @@ type WebConfig struct {
 	MapTiles            MapTilesConfig `toml:"map_tiles"`
 }
 
-// MapTilesConfig configures the provider for an optional raster map.
+// MapTilesConfig selects a local vector archive or an optional online raster map.
 type MapTilesConfig struct {
+	PMTilesPath string `toml:"pmtiles_path"`
 	TileURL     string `toml:"tile_url"`
 	Attribution string `toml:"attribution"`
 	MaxZoom     int    `toml:"max_zoom"`
@@ -113,6 +114,9 @@ func MapTilesForProvider(id, key string) (MapTilesConfig, error) {
 
 // Provider names the configured map: "off", "geoapify", "usgs", or "custom".
 func (m MapTilesConfig) Provider() string {
+	if m.PMTilesPath != "" {
+		return "custom"
+	}
 	if m.TileURL == "" {
 		return "off"
 	}
@@ -136,7 +140,27 @@ func (m MapTilesConfig) Host() string {
 	return u.Host
 }
 
+// isNetworkMapPath rejects UNC shares on every platform while allowing the
+// extended Windows syntax for an absolute local drive.
+func isNetworkMapPath(path string) bool {
+	p := strings.ReplaceAll(path, `\`, "/")
+	if !strings.HasPrefix(p, "//") {
+		return false
+	}
+	localDrive := len(p) >= 7 && strings.HasPrefix(p, "//?/") &&
+		((p[4] >= 'A' && p[4] <= 'Z') || (p[4] >= 'a' && p[4] <= 'z')) && p[5:7] == ":/"
+	return !localDrive
+}
+
 func (m MapTilesConfig) Validate() error {
+	if m.PMTilesPath != "" {
+		if m.TileURL != "" {
+			return errors.New("[web.map_tiles] choose either pmtiles_path or tile_url")
+		}
+		if !filepath.IsAbs(m.PMTilesPath) || isNetworkMapPath(m.PMTilesPath) {
+			return errors.New("[web.map_tiles] pmtiles_path requires an absolute local file path")
+		}
+	}
 	if m.MaxZoom < 0 || m.MaxZoom > 22 {
 		return errors.New("[web.map_tiles] max_zoom must be between 0 and 22")
 	}

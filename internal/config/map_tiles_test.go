@@ -51,8 +51,20 @@ func TestMapTiles(t *testing.T) {
 	valid.Attribution = "Example"
 	for _, zoom := range []int{-1, 23} {
 		valid.MaxZoom = zoom
-		assert.ErrorContains(t, valid.Validate(), "max_zoom must be between 0 and 22")
+		require.ErrorContains(t, valid.Validate(), "max_zoom must be between 0 and 22")
 	}
+	tiles := MapTilesConfig{PMTilesPath: filepath.Join(t.TempDir(), "world.pmtiles")}
+	require.NoError(t, tiles.Validate())
+	require.Empty(t, tiles.Host())
+	both := tiles
+	both.TileURL = "https://example.org/{z}/{x}/{y}"
+	require.ErrorContains(t, both.Validate(), "either pmtiles_path or tile_url")
+	for _, invalid := range []string{"world.pmtiles", "https://example.org/world.pmtiles", "//host/share/world.pmtiles", `\\host\share\world.pmtiles`, `//?/UNC/host/share/world.pmtiles`, `/\host/share/world.pmtiles`} {
+		tiles.PMTilesPath = invalid
+		require.ErrorContains(t, tiles.Validate(), "absolute local file")
+	}
+	assert.False(t, isNetworkMapPath(`\\?\C:\maps\region.pmtiles`))
+	assert.False(t, isNetworkMapPath(`//?/C:/maps/region.pmtiles`))
 }
 
 func TestLoadMapTilesMaxZoom(t *testing.T) {

@@ -45,7 +45,10 @@ func TestBrowserRestart(t *testing.T) {
 		{name: "no field", localText: true, body: map[string]any{}, wantWindow: true, status: http.StatusAccepted},
 		{name: "host view", localText: true, body: map[string]any{"open_window": false}, status: http.StatusAccepted},
 		{name: "watch", watch: true, wantWindow: true, status: http.StatusAccepted},
-		{name: "map reverted while off", config: "[web.map_tiles]\nmax_zoom = 7\n", maxZoom: 7, providers: []string{"usgs", "off"}, status: http.StatusConflict},
+		{name: "map zoom", config: "[web.map_tiles]\nmax_zoom = 8\n", wantWindow: true, status: http.StatusAccepted},
+		{name: "map attribution", config: "[web.map_tiles]\nattribution = \"Example outline\"\n", wantWindow: true, status: http.StatusAccepted},
+		{name: "offline archive", config: "[web.map_tiles]\npmtiles_path = " + strconv.Quote(filepath.ToSlash(filepath.Join(t.TempDir(), "local.pmtiles"))) + "\n", wantWindow: true, status: http.StatusAccepted},
+		{name: "map reset while off", config: "[web.map_tiles]\nmax_zoom = 7\n", maxZoom: 7, providers: []string{"usgs", "off"}, wantWindow: true, status: http.StatusAccepted},
 		{name: "map saved but not running; status unavailable", localTextErr: true, providers: []string{"usgs"}, wantWindow: true, status: http.StatusAccepted},
 		{name: "map syntax error", config: "[web\n", status: http.StatusInternalServerError},
 		{name: "map invalid hand edit", config: customTiles, status: http.StatusUnprocessableEntity},
@@ -79,6 +82,11 @@ func TestBrowserRestart(t *testing.T) {
 			for _, provider := range tc.providers {
 				res, body := do(t, ts, http.MethodPut, "/api/v1/settings", headers, map[string]any{"map_provider": provider})
 				require.Equal(t, http.StatusOK, res.StatusCode, body)
+			}
+			if tc.name == "map zoom" || tc.name == "map attribution" {
+				res, body := do(t, ts, http.MethodGet, "/api/v1/settings", headers, nil)
+				require.Equal(t, http.StatusOK, res.StatusCode, body)
+				require.Contains(t, body, `"map_restart_required":true`)
 			}
 			res, body := do(t, ts, http.MethodPost, "/api/v1/settings/restart", headers, tc.body)
 			require.Equal(t, tc.status, res.StatusCode, body)

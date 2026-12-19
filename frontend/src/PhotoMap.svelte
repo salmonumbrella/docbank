@@ -7,6 +7,7 @@
   import {
     clusterCover,
     compactCount,
+    mapOutlineURL,
     maxMapLatitude,
     type MapTiles,
     type PhotoMarkerOptions,
@@ -48,6 +49,8 @@
   let frame: number | undefined;
   let coverFrame: number | undefined;
   let tileError = $state(false);
+  // Set when the local basemap fails; the markers stay usable on the outline.
+  let mapError = $state("");
   const failedTiles = new Set<string>();
   let scanned: PhotoMapRow[] = [];
   let inView: PhotoMapRow[] = [];
@@ -385,26 +388,86 @@
       disposers.get(event.tile)?.();
       disposers.delete(event.tile);
     };
-    new SessionTiles(tiles.tile_url, {
-      attribution:
-        tiles.host === "maps.geoapify.com"
-          ? linkedCredit(attribution.innerHTML)
-          : attribution.innerHTML,
-      maxZoom: tiles.max_zoom,
-      noWrap: true,
-      bounds,
-    })
-      .on("tileerror", (event) => {
-        failedTiles.add(tileKey(event));
-        tileError = true;
+    const loads = new AbortController();
+    let removeBasemap: (() => void) | undefined;
+    if (tiles.tile_url)
+      new SessionTiles(tiles.tile_url, {
+        attribution:
+          tiles.host === "maps.geoapify.com"
+            ? linkedCredit(attribution.innerHTML)
+            : attribution.innerHTML,
+        maxZoom: tiles.max_zoom,
+        noWrap: true,
+        bounds,
       })
-      .on("tileload", clearTile)
-      .on("tileabort", dispose)
-      .on("tileunload", (event) => {
-        dispose(event);
-        clearTile(event);
+        .on("tileerror", (event) => {
+          failedTiles.add(tileKey(event));
+          tileError = true;
+        })
+        .on("tileload", clearTile)
+        .on("tileabort", dispose)
+        .on("tileunload", (event) => {
+          dispose(event);
+          clearTile(event);
+        })
+        .addTo(map);
+    else {
+      // Without a raster provider the world outline is the base, under any local basemap.
+      const leaflet = map;
+      leaflet.createPane("photo-map-outline").style.zIndex = "150";
+      // Leaflet hands className to each path, though its GeoJSON typings omit it.
+      const outlineOptions: L.GeoJSONOptions & { className: string } = {
+        pane: "photo-map-outline",
+        interactive: false,
+        className: "photo-map-land",
+        attribution: [
+          tiles.pmtiles_url ? linkedCredit(attribution.innerHTML) : attribution.innerHTML,
+          'Made with <a href="https://www.naturalearthdata.com/" target="_blank" rel="noreferrer">Natural Earth</a>',
+        ]
+          .filter(Boolean)
+          .join(" | "),
+      };
+      const outline = L.geoJSON(undefined, outlineOptions).addTo(leaflet);
+      const failed = (cause: unknown) => {
+        if (loads.signal.aborted) return;
+        if (cause instanceof APIError && (cause.status === 401 || cause.status === 403))
+          onauthfailure?.(cause);
+      };
+      sessionResponse(mapOutlineURL, {
+        session,
+        signal: loads.signal,
+        headers: { Accept: "application/geo+json, application/json" },
       })
-      .addTo(map);
+        .then((response) => response.json())
+        .then((outlineData) => {
+          if (!loads.signal.aborted) outline.addData(outlineData);
+        })
+        .catch(failed);
+      if (tiles.pmtiles_url) {
+        const basemapFailed = () => {
+          if (!loads.signal.aborted)
+            mapError =
+              "Map basemap couldn't load. Check pmtiles_path in config.toml, then restart Docbank.";
+        };
+        // The vector renderer is large, so it loads only for an owner who set a local basemap.
+        import("./photoMapBasemap.js")
+          .then(({ addBasemap }) =>
+            addBasemap(
+              leaflet,
+              tiles.pmtiles_url!,
+              session,
+              onauthfailure,
+              basemapFailed,
+              loads.signal,
+            ),
+          )
+          .then((remove) => (removeBasemap = remove))
+          .catch((cause) => {
+            if (cause instanceof APIError && (cause.status === 401 || cause.status === 403)) return;
+            basemapFailed();
+          });
+      }
+    }
     cluster = L.markerClusterGroup({
       showCoverageOnHover: false,
       iconCreateFunction: (group) => clusterIcon(group),
@@ -434,6 +497,8 @@
     });
     observer.observe(container);
     return () => {
+      loads.abort();
+      removeBasemap?.();
       cancelBuild();
       cancelCovers();
       observer.disconnect();
@@ -446,7 +511,10 @@
 </script>
 
 <div class="photo-map-frame">
-  {#if tileError}<div class="photo-error" role="alert">
+  {#if mapError}<div class="photo-error" role="alert">{mapError}</div>{:else if tileError}<div
+      class="photo-error"
+      role="alert"
+    >
       Map tiles from {tiles.host} couldn't load. {tiles.provider !== "custom"
         ? "Check Maps in Settings."
         : "Check tile_url in config.toml, then restart Docbank."}
@@ -473,6 +541,14 @@
     height: 100%;
     width: 100%;
     z-index: 0;
+    /* The sea behind the world outline. */
+    background: var(--bg-surface);
+  }
+  :global(.photo-map-land) {
+    fill: var(--bg-inset);
+    fill-opacity: 1;
+    stroke: var(--text-muted);
+    stroke-width: 0.5px;
   }
   :global(.photo-map-dot) {
     background: var(--accent-blue);

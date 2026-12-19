@@ -1111,7 +1111,7 @@
   $effect(() => {
     const state = photoState;
     const id = mapAlbumID;
-    if (!mapMode || !tiles.tile_url || !state) {
+    if (!mapMode || !state) {
       mapPhotos = undefined;
       return;
     }
@@ -4611,7 +4611,7 @@
       else if (photoPath === "/photos/albums") title = "Albums";
       else if (photoPath === "/photos/people") title = "People";
       else if (missingPhotoAlbum) title = "Album not found";
-      else if (mapMode && (!tiles.tile_url || !photoValidated))
+      else if (mapMode && !photoValidated)
         title = photoValidated && mapAlbumID && scopedAlbum ? `Map · ${scopedAlbum.name}` : "Map";
       else if (photos?.comparing) title = "Compare photos";
       else if (photos?.culling && photos.cull?.complete) title = "Pass complete";
@@ -5394,25 +5394,7 @@
                   ><Button onclick={() => navigatePhotos("/photos/albums")}>Back to albums</Button
                   ></EmptyState
                 >
-              {:else if !tiles.tile_url}<PhotosWorkspace
-                  bind:this={libraryWorkspace}
-                  onperson={openPersonPhotos}
-                  {vaultID}
-                  onhelp={openShortcutHelp}
-                  tags={tagCatalog}
-                  tagsError={tagCatalogError}
-                  tagsLoading={tagCatalogLoading}
-                  tagsTotal={tagCatalogTotal}
-                  onloadtags={loadTagCatalog}
-                  onloadmoretags={() => loadTagCatalog(true)}
-                  onmetadatachanged={handlePhotoMetadataChanged}
-                  onfaceschanged={handlePhotoFacesChanged}
-                  shortcuts={shortcutManager}
-                  {mapMode}
-                  {tiles}
-                  photos={photoState.photos}
-                  cache={photoState.cache}
-                />{:else if mapPhotos}{#key mapPhotos}<PhotosWorkspace
+              {:else if mapPhotos}{#key mapPhotos}<PhotosWorkspace
                     onperson={openPersonPhotos}
                     {vaultID}
                     onhelp={openShortcutHelp}
