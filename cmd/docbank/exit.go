@@ -17,14 +17,15 @@ import (
 )
 
 const (
-	exitSuccess   = 0
-	exitGeneral   = 1
-	exitUsage     = 2
-	exitNotFound  = 3
-	exitStale     = 4
-	exitBusy      = 5
-	exitIntegrity = 6
-	exitClaim     = 7
+	exitSuccess        = 0
+	exitGeneral        = 1
+	exitUsage          = 2
+	exitNotFound       = 3
+	exitStale          = 4
+	exitBusy           = 5
+	exitIntegrity      = 6
+	exitClaim          = 7
+	exitQuoteNotUnique = 8
 )
 
 const searchQueryHint = `pass words, or filter with --tag, --modified-since or --modified-before; see "docbank search --help"`
@@ -211,6 +212,8 @@ func commandErrorHint(cmd *cobra.Command, err error, code int, started bool) str
 		return "hint: re-read the affected object and review any fresh preview before retrying with its current revision; " + help
 	case exitIntegrity:
 		return `hint: run "docbank vault verify" for a full report; do not trust affected bytes or retry writes until resolved`
+	case exitQuoteNotUnique:
+		return `hint: inspect the result status and candidates, or refine the quote`
 	case exitClaim:
 		return `hint: review the history with "docbank backup claim", then confirm it`
 	default:
@@ -232,6 +235,8 @@ func exitCodeName(code int) string {
 		return "integrity"
 	case exitClaim:
 		return "claim_required"
+	case exitQuoteNotUnique:
+		return "quote_not_unique"
 	default:
 		return "error"
 	}

@@ -9542,6 +9542,94 @@ export interface TextOutlineRequest {
   offset: number;
 }
 
+export interface TextQuoteMatch {
+  /** @maxLength 80 */
+  after: string;
+  /** @maxLength 80 */
+  before: string;
+  citation: TextCitation;
+  /** @minimum 1 */
+  line_end: number;
+  /** @minimum 1 */
+  line_start: number;
+  /**
+     * @minLength 1
+     * @maxLength 16000
+     */
+  text: string;
+}
+
+export type TextQuoteRequestMatch = typeof TextQuoteRequestMatch[keyof typeof TextQuoteRequestMatch];
+
+
+export const TextQuoteRequestMatch = {
+  exact: 'exact',
+  normalized: 'normalized',
+} as const;
+
+export interface TextQuoteRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  build_id: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  content_sha256: string;
+  /**
+     * @minLength 36
+     * @maxLength 36
+     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+     */
+  content_version_id: string;
+  match?: TextQuoteRequestMatch;
+  /** @minimum 1 */
+  node_id: number;
+  /**
+     * @minLength 1
+     * @maxLength 2000
+     */
+  quote: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  rendition_attachment_id: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  rendition_sha256: string;
+  /**
+     * @minLength 36
+     * @maxLength 36
+     * @pattern ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+     */
+  vault_uid: string;
+  within?: TextSectionRange;
+}
+
+export type TextQuoteResultMatch = typeof TextQuoteResultMatch[keyof typeof TextQuoteResultMatch];
+
+
+export const TextQuoteResultMatch = {
+  exact: 'exact',
+  normalized: 'normalized',
+} as const;
+
+export type TextQuoteResultStatus = typeof TextQuoteResultStatus[keyof typeof TextQuoteResultStatus];
+
+
+export const TextQuoteResultStatus = {
+  unique: 'unique',
+  ambiguous: 'ambiguous',
+  not_found: 'not_found',
+} as const;
+
+export interface TextQuoteResult {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  match: TextQuoteResultMatch;
+  /** @maxItems 20 */
+  matches: TextQuoteMatch[];
+  status: TextQuoteResultStatus;
+  /** @minimum 0 */
+  total_matches: number;
+  truncated: boolean;
+}
+
 export interface TextSectionPage {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -23554,6 +23642,44 @@ export const listTagNodes = async (tagId: string,
     method: 'GET'
 
 
+  }
+);}
+
+
+
+export const getLocateTextQuoteUrl = () => {
+
+
+
+
+  return `/api/v1/text-citations/locate`
+}
+
+/**
+ * @summary Locate a quote in an exact retained rendition
+ */
+export const locateTextQuote = async (textQuoteRequest: TextQuoteRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<TextQuoteResult> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<TextQuoteResult>(getLocateTextQuoteUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(textQuoteRequest)
   }
 );}
 
