@@ -166,6 +166,7 @@ type PreparePhotoPreviewRequest struct {
 // PhotoTimelineRequest selects the photos to count by capture day. It takes the
 // same query and coverage as photo browsing, so counts match the browsed photos.
 type PhotoTimelineRequest struct {
+	Covers   bool                   `json:"covers,omitempty"`
 	Query    QueryPayload           `json:"query"`
 	Coverage WorkspaceQueryCoverage `json:"coverage,omitzero"`
 }
@@ -186,6 +187,7 @@ func (PhotoCaptureDayFacet) Schema(r huma.Registry) *huma.Schema {
 // PhotoTimeline returns capture-day counts with the query evidence that
 // produced them. It creates no snapshot, rows, or cursors.
 type PhotoTimeline struct {
+	Covers       *store.PhotoTimelineCovers `json:"covers,omitzero"`
 	Query        QueryPayload               `json:"query"`
 	Dependencies []WorkspaceQueryDependency `json:"dependencies"`
 	Generation   WorkspaceQueryGeneration   `json:"generation"`

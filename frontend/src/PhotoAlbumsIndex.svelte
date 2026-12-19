@@ -149,7 +149,13 @@
     <ul class="album-grid">
       {#each albums.items as album (album.id)}
         <li class="album-card">
-          <PhotoAlbumCover {album} {cache} unavailable={!!albums.loadError} />
+          <PhotoAlbumCover
+            assetID={album.effective_cover_asset_id}
+            generationID={album.cover_generation_id}
+            rotation={album.cover_rotation}
+            {cache}
+            unavailable={!!albums.loadError}
+          />
           <a
             href={webURL(`/photos/albums/${album.id}`)}
             onclick={(event) => {

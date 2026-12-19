@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.kenn.io/docbank/internal/api"
+	"go.kenn.io/docbank/internal/store"
 )
 
 func TestPhotoTimelineRefusesCountsThatDoNotAddUp(t *testing.T) {
@@ -62,7 +63,11 @@ func TestPhotoTimelineRefusesCountsThatDoNotAddUp(t *testing.T) {
 					return
 				}
 				w.Header().Set("Content-Type", "application/json")
-				body, err := json.Marshal(api.PhotoTimeline{Query: received.Query, Facets: tc.facets})
+				var covers *store.PhotoTimelineCovers
+				if tc.name == "complete counts" {
+					covers = &store.PhotoTimelineCovers{Reason: "read_failed", Items: []store.PhotoTimelineCover{}}
+				}
+				body, err := json.Marshal(api.PhotoTimeline{Query: received.Query, Facets: tc.facets, Covers: covers})
 				if err != nil {
 					http.Error(w, err.Error(), http.StatusInternalServerError)
 					return
@@ -71,13 +76,14 @@ func TestPhotoTimelineRefusesCountsThatDoNotAddUp(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			client := New(server.URL, "synthetic-key")
-			timeline, err := client.PhotoTimeline(t.Context(), api.PhotoTimelineRequest{Query: api.QueryPayload(`{}`)})
+			timeline, err := client.PhotoTimeline(t.Context(), api.PhotoTimelineRequest{Query: api.QueryPayload(`{}`), Covers: true})
 			if tc.err != "" {
 				require.ErrorContains(t, err, tc.err)
 				return
 			}
 			require.NoError(t, err)
 			require.Equal(t, tc.facets, timeline.Facets)
+			require.True(t, received.Covers)
 			require.JSONEq(t, `{}`, string(received.Query))
 		})
 	}

@@ -4,6 +4,7 @@ import {
   readWorkspaceQueryPage,
   type WorkspaceQueryCreateRequestFacetsItem,
   type PhotoBrowsePage,
+  type PhotoTimelineCovers,
 } from "./generated/docbank.js";
 import { sha256Digest } from "./crypto.js";
 import {
@@ -874,28 +875,68 @@ export async function createSnapshot(
 export type PhotoTimelineCounts = Pick<
   WorkspaceQueryResponse,
   "query" | "dependencies" | "generation" | "coverage" | "observed_at"
-> & { facets: CaptureDayFacet[] };
+> & { facets: CaptureDayFacet[]; covers?: PhotoTimelineCovers };
+
+function parseTimelineCovers(value: unknown): PhotoTimelineCovers {
+  const raw = record(value, "covers");
+  keys(raw, ["available", "items"], ["reason"], "covers");
+  if (!Array.isArray(raw.items) || raw.items.length > maxSnapshotMembers)
+    malformed("invalid timeline covers");
+  if (
+    raw.available === false &&
+    raw.items.length === 0 &&
+    (raw.reason === "read_failed" || raw.reason === "time_budget_exceeded")
+  )
+    return { available: false, items: [], reason: raw.reason };
+  if (raw.available !== true || raw.reason !== undefined)
+    malformed("invalid timeline cover status");
+  const seen = new Set<string>();
+  const items = raw.items.map<PhotoTimelineCovers["items"][number]>((item) => {
+    const cover = record(item, "cover");
+    keys(cover, ["period", "asset_id", "generation_id", "rotation"], [], "cover");
+    const period = string(cover.period, "cover.period");
+    const asset_id = string(cover.asset_id, "cover.asset_id");
+    const generation_id = string(cover.generation_id, "cover.generation_id");
+    const rotation = integer(cover.rotation, "cover.rotation");
+    if (
+      !/^\d{4}(-(0[1-9]|1[0-2]))?$/.test(period) ||
+      seen.has(period) ||
+      !uuidV4.test(asset_id) ||
+      !sha256.test(generation_id) ||
+      (rotation !== 0 && rotation !== 90 && rotation !== 180 && rotation !== 270)
+    )
+      malformed("invalid timeline cover");
+    seen.add(period);
+    return { period, asset_id, generation_id, rotation };
+  });
+  return { available: true, items };
+}
 
 export async function fetchPhotoTimeline(
   session: string,
   query: Query,
   signal: AbortSignal,
+  covers = false,
 ): Promise<PhotoTimelineCounts> {
   const response = await getPhotoTimeline(
-    { query: canonicalQueryBody(query) },
+    { query: canonicalQueryBody(query), ...(covers ? { covers: true } : {}) },
     { session, signal },
   );
   const raw = record(await boundedJSON(response), "timeline");
   keys(
     raw,
     ["query", "dependencies", "generation", "coverage", "observed_at", "facets"],
-    ["$schema"],
+    ["$schema", "covers"],
     "timeline",
   );
   if (!Array.isArray(raw.facets) || raw.facets.length !== 1)
     malformed("timeline response is inconsistent");
   const facet = parseFacet(raw.facets[0], 0, true);
-  return { ...parseQueryEvidence(raw, query), facets: [facet] };
+  return {
+    ...parseQueryEvidence(raw, query),
+    facets: [facet],
+    ...(raw.covers === undefined ? {} : { covers: parseTimelineCovers(raw.covers) }),
+  };
 }
 
 function sameAuthority(left: SnapshotPage, right: SnapshotPage): boolean {

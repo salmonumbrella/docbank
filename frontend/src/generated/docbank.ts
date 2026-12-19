@@ -7547,6 +7547,39 @@ export type PhotoTimelineFacetsItem = {
   values: WorkspaceFacetValue[];
 };
 
+export type PhotoTimelineCoverRotation = typeof PhotoTimelineCoverRotation[keyof typeof PhotoTimelineCoverRotation];
+
+
+export const PhotoTimelineCoverRotation = {
+  NUMBER_0: 0,
+  NUMBER_90: 90,
+  NUMBER_180: 180,
+  NUMBER_270: 270,
+} as const;
+
+export interface PhotoTimelineCover {
+  asset_id: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  generation_id: string;
+  /** @pattern ^[0-9]{4}(-[0-9]{2})?$ */
+  period: string;
+  rotation: PhotoTimelineCoverRotation;
+}
+
+export type PhotoTimelineCoversReason = typeof PhotoTimelineCoversReason[keyof typeof PhotoTimelineCoversReason];
+
+
+export const PhotoTimelineCoversReason = {
+  read_failed: 'read_failed',
+  time_budget_exceeded: 'time_budget_exceeded',
+} as const;
+
+export interface PhotoTimelineCovers {
+  available: boolean;
+  items: PhotoTimelineCover[];
+  reason?: PhotoTimelineCoversReason;
+}
+
 export interface WorkspaceQueryDependency {
   id: string;
   kind: string;
@@ -7571,6 +7604,7 @@ export interface PhotoTimeline {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   coverage: WorkspaceQueryCoverage;
+  covers?: PhotoTimelineCovers;
   dependencies: WorkspaceQueryDependency[];
   /**
      * @minItems 1
@@ -7586,6 +7620,7 @@ export interface PhotoTimelineRequest {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
   coverage?: WorkspaceQueryCoverage;
+  covers?: boolean;
   query: SavedQueryV1Schema;
 }
 

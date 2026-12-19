@@ -34170,6 +34170,10 @@ type PhotoSuggestionResponse = store.PhotoSuggestionResponse
 
 type PhotoTimeline = api.PhotoTimeline
 
+type PhotoTimelineCover = store.PhotoTimelineCover
+
+type PhotoTimelineCovers = store.PhotoTimelineCovers
+
 type PhotoTimelineRequest = api.PhotoTimelineRequest
 
 type PhotoXMPResolveRequest = api.PhotoXMPResolveRequest

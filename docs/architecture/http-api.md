@@ -2439,6 +2439,14 @@ collapse). Values list every observed day in descending order with `other: 0`,
 the values plus `missing`. Photo sorts are accepted and do not affect the
 counts.
 
+Set `covers` to `true` to request [year and month covers](../usage/photos.md#browse-in-the-web-app).
+With available counts, the response adds `covers` with `available` and `items`.
+Each item gives a local `period` (`YYYY` or `YYYY-MM`), `asset_id`, grid
+`generation_id`, and clockwise `rotation` in degrees. Periods without ready
+previews have no item. A failed cover read returns `available: false`, an
+empty list and a `reason` of `time_budget_exceeded` or `read_failed`. Counts remain available. The server omits `covers` by
+default and when counts are unavailable.
+
 The values array holds up to 250,000 days. The facet returns `available: false`
 with `member_budget_exceeded` when the scope spans more days, and with
 `time_budget_exceeded` when counting passes the five-second facet budget; it
