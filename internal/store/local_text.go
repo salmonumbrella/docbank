@@ -124,12 +124,15 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 		args = append(args, string(mediaJSON))
 	}
 	query := rootScope + `SELECT v.version_id,
-        EXISTS(SELECT 1 FROM rendition_job_waiters rw WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting') AS rendition_admitted,
+        EXISTS(SELECT 1 FROM rendition_job_waiters rw WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state IN ('waiting','rejected')) AS rendition_admitted,
 		EXISTS(SELECT 1 FROM rendition_heads rh
 			WHERE rh.content_version_id=v.version_id AND rh.profile_fingerprint=$1) AS rendition_complete,
 		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
-			WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting'
-			AND rj.state IN ('retry_wait','operator_required')) AS rendition_blocked,
+			WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1
+			AND ((rw.state='waiting' AND rj.state IN ('retry_wait','operator_required'))
+			 OR (rw.state='rejected' AND NOT EXISTS (SELECT 1 FROM rendition_job_waiters newer
+			   WHERE newer.content_version_id=rw.content_version_id AND newer.profile_fingerprint=rw.profile_fingerprint
+			     AND newer.state='waiting' AND newer.updated_at > rw.updated_at)))) AS rendition_blocked,
 		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
 			WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting'
 			AND rj.state='failed') AS rendition_failed,
@@ -212,8 +215,10 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 			report.Rendition.Pending++
 		}
 		switch {
-		case item.embeddingComplete || item.renditionOmission:
+		case item.embeddingComplete:
 			report.Embedding.Completed++
+		case item.renditionOmission:
+			// No vectors exist and no embedding work remains.
 		case item.embeddingFailed:
 			report.Embedding.Failed++
 		case item.embeddingBlocked || item.renditionFailed || item.renditionBlocked:

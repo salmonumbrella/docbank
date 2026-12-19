@@ -65,7 +65,7 @@ func TestPDFTextOmissionOnlyCompletesWithoutEmbeddingRequests(t *testing.T) {
 	plan, err := service.PlanFolder(t.Context(), "/scans", "pdf")
 	require.NoError(t, err)
 	require.Equal(t, 0, plan.PendingDocuments)
-	require.Equal(t, []FolderStage{{Name: "conversion", Completed: 1}, {Name: "embedding", Completed: 1}}, plan.Stages)
+	require.Equal(t, []FolderStage{{Name: "conversion", Completed: 1}, {Name: "embedding"}}, plan.Stages)
 
 	// The same configured embedder still receives readable page text.
 	receipt, err = fixture.blobs.WriteDetailedContext(t.Context(), bytes.NewReader(mediatest.PDFTextPages([]string{"synthetic readable text"}, false)))
