@@ -7948,6 +7948,11 @@ export interface ProcessingFolderPlan {
   retained_classes: string[];
   routed_folders: string[];
   stages: ProcessingFolderStage[];
+  /**
+     * MIME-matched candidates not yet admitted to conversion; content eligibility is unknown.
+     * @minimum 0
+     */
+  uninspected_documents: number;
   vault_uid: string;
 }
 

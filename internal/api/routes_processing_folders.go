@@ -45,7 +45,7 @@ func registerProcessingFolderRoutes(api huma.API, d Deps) {
 		result := ProcessingFolderPlan{VaultUID: plan.VaultUID, Path: plan.Path, NodeID: plan.NodeID,
 			Profile: plan.Profile, ProfileFingerprint: plan.ProfileFingerprint,
 			EligibleMediaTypes: plan.EligibleMediaTypes, RetainedClasses: plan.RetainedClasses,
-			ConsentState: plan.ConsentState, PendingDocuments: plan.PendingDocuments,
+			ConsentState: plan.ConsentState, PendingDocuments: plan.PendingDocuments, UninspectedDocuments: plan.UninspectedDocuments,
 			Flow: make([]ProcessingFlowHop, len(plan.Flow)), Stages: make([]ProcessingFolderStage, len(plan.Stages))}
 		for index, hop := range plan.Flow {
 			result.Flow[index] = fromProcessingFlowHop(hop)

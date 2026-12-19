@@ -131,9 +131,10 @@ func checkFolderProcessingReport(t *testing.T, open func(*testing.T) *Store) {
 		[]string{"application/pdf"}, []string{"optional"})
 	require.NoError(t, err)
 	require.Equal(t, 1, report.Documents, "MIME parameters and casing normalize to the provider format")
-	require.Equal(t, 1, report.PendingDocuments)
-	require.Equal(t, FolderProcessingStageCounts{Pending: 1}, report.Rendition)
-	require.Equal(t, FolderProcessingStageCounts{Pending: 1}, report.Embedding)
+	require.Zero(t, report.PendingDocuments)
+	require.Equal(t, 1, report.UninspectedDocuments)
+	require.Equal(t, FolderProcessingStageCounts{}, report.Rendition)
+	require.Equal(t, FolderProcessingStageCounts{}, report.Embedding)
 }
 
 func checkLocalTextEmbeddingHeads(t *testing.T, open func(*testing.T) *Store) {

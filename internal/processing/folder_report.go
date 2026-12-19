@@ -23,17 +23,18 @@ type FolderStage struct {
 // FolderPlan previews the ordinary profile lane for one folder. It is
 // read-only: it neither writes config nor grants consent.
 type FolderPlan struct {
-	VaultUID           string
-	Path               string
-	NodeID             int64
-	Profile            string
-	ProfileFingerprint string
-	EligibleMediaTypes []string
-	Flow               []FlowHop
-	RetainedClasses    []string
-	ConsentState       string
-	PendingDocuments   int
-	Stages             []FolderStage
+	VaultUID             string
+	Path                 string
+	NodeID               int64
+	Profile              string
+	ProfileFingerprint   string
+	EligibleMediaTypes   []string
+	Flow                 []FlowHop
+	RetainedClasses      []string
+	ConsentState         string
+	PendingDocuments     int
+	UninspectedDocuments int
+	Stages               []FolderStage
 }
 
 // PlanFolder previews the profile's ordinary processing lane below a live
@@ -58,15 +59,13 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		return FolderPlan{}, err
 	}
 
-	if profile.provider != nil {
-		input := profileRenditionInput(profile)
-		for _, format := range profile.provider.Descriptor().SupportedFormats {
-			if format.InputKind == input {
-				plan.EligibleMediaTypes = append(plan.EligibleMediaTypes, format.MediaType)
-			}
+	input := profileRenditionInput(profile)
+	for _, format := range profile.provider.Descriptor().SupportedFormats {
+		if format.InputKind == input {
+			plan.EligibleMediaTypes = append(plan.EligibleMediaTypes, format.MediaType)
 		}
-		plan.EligibleMediaTypes = sortedUnique(plan.EligibleMediaTypes)
 	}
+	plan.EligibleMediaTypes = sortedUnique(plan.EligibleMediaTypes)
 	source, err := service.planForSource(ctx, Selector{Profile: name}, store.Node{}, store.ContentVersion{}, profile)
 	if err != nil {
 		return FolderPlan{}, err
@@ -79,7 +78,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 		}
 	}
 	plan.RetainedClasses = source.RetainedClasses
-	plan.ConsentState, err = service.folderProfileConsentState(ctx, profile)
+	plan.ConsentState, err = service.profileConsentState(ctx, profile)
 	if err != nil {
 		return FolderPlan{}, err
 	}
@@ -97,6 +96,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 			return FolderPlan{}, reportErr
 		}
 		plan.PendingDocuments = report.PendingDocuments
+		plan.UninspectedDocuments = report.UninspectedDocuments
 		if plan.ConsentState != "active" {
 			// The ordinary profile grant covers both provider stages. Existing
 			// retained outputs remain completed; work without output is blocked
@@ -118,7 +118,7 @@ func (service *Service) PlanFolder(ctx context.Context, folderPath, name string)
 	return plan, nil
 }
 
-func (service *Service) folderProfileConsentState(ctx context.Context, profile configuredProfile) (string, error) {
+func (service *Service) profileConsentState(ctx context.Context, profile configuredProfile) (string, error) {
 	state := "active"
 	for _, request := range service.profileConsentRequests(profile) {
 		_, err := service.catalog.AuthorizeProviderOperation(ctx, request)

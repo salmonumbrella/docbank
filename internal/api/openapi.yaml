@@ -17696,6 +17696,11 @@ components:
           items:
             $ref: "#/components/schemas/ProcessingFolderStage"
           type: array
+        uninspected_documents:
+          description: MIME-matched candidates not yet admitted to conversion; content eligibility is unknown.
+          format: int64
+          minimum: 0
+          type: integer
         vault_uid:
           format: uuid
           type: string
@@ -17711,6 +17716,7 @@ components:
         - retained_classes
         - consent_state
         - pending_documents
+        - uninspected_documents
         - stages
       type: object
       x-go-type: api.ProcessingFolderPlan

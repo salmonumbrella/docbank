@@ -81,10 +81,11 @@ type FolderProcessingStageCounts struct {
 // rendition formats and rendition-chunk bindings; an empty mediaTypes slice
 // means no media-type filter.
 type FolderProcessingReport struct {
-	Documents        int
-	PendingDocuments int
-	Rendition        FolderProcessingStageCounts
-	Embedding        FolderProcessingStageCounts
+	Documents            int
+	PendingDocuments     int
+	UninspectedDocuments int
+	Rendition            FolderProcessingStageCounts
+	Embedding            FolderProcessingStageCounts
 }
 
 // FolderProcessingReport reads durable stage state without changing worker
@@ -123,6 +124,7 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 		args = append(args, string(mediaJSON))
 	}
 	query := rootScope + `SELECT v.version_id,
+        EXISTS(SELECT 1 FROM rendition_job_waiters rw WHERE rw.content_version_id=v.version_id AND rw.profile_fingerprint=$1 AND rw.state='waiting') AS rendition_admitted,
 		EXISTS(SELECT 1 FROM rendition_heads rh
 			WHERE rh.content_version_id=v.version_id AND rh.profile_fingerprint=$1) AS rendition_complete,
 		EXISTS(SELECT 1 FROM rendition_job_waiters rw JOIN rendition_jobs rj ON rj.job_id=rw.job_id
@@ -156,13 +158,13 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 	defer func() { _ = rows.Close() }()
 	type folderProcessingRow struct {
 		versionID                                                               string
-		renditionComplete, renditionBlocked, renditionFailed                    bool
+		renditionAdmitted, renditionComplete, renditionBlocked, renditionFailed bool
 		embeddingComplete, embeddingBlocked, embeddingFailed, renditionOmission bool
 	}
 	var sourceRows []folderProcessingRow
 	for rows.Next() {
 		var item folderProcessingRow
-		if err := rows.Scan(&item.versionID, &item.renditionComplete, &item.renditionBlocked, &item.renditionFailed,
+		if err := rows.Scan(&item.versionID, &item.renditionAdmitted, &item.renditionComplete, &item.renditionBlocked, &item.renditionFailed,
 			&item.embeddingComplete, &item.embeddingBlocked, &item.embeddingFailed, &item.renditionOmission); err != nil {
 			return report, err
 		}
@@ -193,6 +195,10 @@ func (s *Store) FolderProcessingReport(ctx context.Context, profile string, root
 			continue
 		}
 		report.Documents++
+		if !item.renditionAdmitted && !item.renditionComplete {
+			report.UninspectedDocuments++
+			continue
+		}
 		switch {
 		case item.renditionComplete:
 			report.Rendition.Completed++

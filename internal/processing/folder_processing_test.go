@@ -205,13 +205,13 @@ func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
 	require.Equal(t, "/scans", plan.Path)
 	require.Equal(t, "pdf", plan.Profile)
 	require.Equal(t, "active", plan.ConsentState)
-	require.Equal(t, 2, plan.PendingDocuments)
-	require.Equal(t, 2, plan.Stages[0].Pending, "unsupported media is not an actionable conversion target")
+	require.Zero(t, plan.PendingDocuments)
+	require.Equal(t, 2, plan.UninspectedDocuments)
 	require.Contains(t, plan.EligibleMediaTypes, "application/pdf")
 	require.Len(t, plan.Flow, 2, "folder preview exposes conversion and rendition-chunk embedding")
 	require.Equal(t, []FolderStage{
-		{Name: "conversion", Pending: 2},
-		{Name: "embedding", Pending: 2},
+		{Name: "conversion"},
+		{Name: "embedding"},
 	}, plan.Stages)
 	_, err = local.Service.RevokeConsent(ctx)
 	require.NoError(t, err)
@@ -219,8 +219,8 @@ func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "revoked", blocked.ConsentState)
 	require.Equal(t, []FolderStage{
-		{Name: "conversion", Blocked: 2},
-		{Name: "embedding", Blocked: 2},
+		{Name: "conversion"},
+		{Name: "embedding"},
 	}, blocked.Stages)
 }
 
@@ -241,4 +241,32 @@ func TestPlanFolderExcludesSuppressedEmbeddingVersion(t *testing.T) {
 	require.NoError(t, err)
 	require.Zero(t, plan.PendingDocuments)
 	require.Equal(t, []FolderStage{{Name: "conversion"}, {Name: "embedding"}}, plan.Stages)
+}
+
+func TestFolderReportUninspectedAfterWorkerSkipAndRestart(t *testing.T) {
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	folderFile(t, fixture, "/scans", "good.pdf")
+	written, err := fixture.blobs.WriteDetailedContext(ctx, bytes.NewReader([]byte("not a PDF")))
+	require.NoError(t, err)
+	parent, err := fixture.catalog.MkdirAll(ctx, "/scans")
+	require.NoError(t, err)
+	bad, err := fixture.catalog.CreateFile(ctx, parent.ID, "bad.pdf", written.Hash, written.Size, "application/pdf", processingBlobPhysical(t, written))
+	require.NoError(t, err)
+	lane := local.Service.FolderProcessing("pdf", scansFolder)
+	items, err := lane.targets(ctx, "", 100)
+	require.NoError(t, err)
+	for _, item := range items {
+		if item.ContentVersionID == bad.CurrentVersionID {
+			require.NoError(t, lane.process(ctx, item))
+		}
+	}
+	for range 2 {
+		plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+		require.NoError(t, err)
+		require.Equal(t, 2, plan.UninspectedDocuments)
+		require.Zero(t, plan.PendingDocuments)
+		require.Zero(t, plan.Stages[0].Pending)
+		lane = local.Service.FolderProcessing("pdf", scansFolder)
+	}
 }

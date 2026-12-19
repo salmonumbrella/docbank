@@ -855,16 +855,9 @@ func (service *Service) Plan(ctx context.Context, selector Selector) (Plan, erro
 	plan.RenditionIneligibleReason = ineligibleReason
 	// Current grants are advisory; execution checks them again. Grant changes
 	// do not change the reviewed source, disclosure, or plan fingerprint.
-	plan.ConsentState = "active"
-	for _, request := range service.profileConsentRequests(profile) {
-		_, err := service.catalog.AuthorizeProviderOperation(ctx, request)
-		state, err := processingConsentState(err)
-		if err != nil {
-			return Plan{}, err
-		}
-		if state == "revoked" || state == "expired" && plan.ConsentState != "revoked" || plan.ConsentState == "active" {
-			plan.ConsentState = state
-		}
+	plan.ConsentState, err = service.profileConsentState(ctx, profile)
+	if err != nil {
+		return Plan{}, err
 	}
 	plan.ConsentRequired = plan.ConsentState != "active"
 	if service.canGrantWatchEmbeddingConsent(profile) {

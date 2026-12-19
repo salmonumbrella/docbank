@@ -129,18 +129,19 @@ type ProcessingFolderStage struct {
 }
 
 type ProcessingFolderPlan struct {
-	VaultUID           string                  `json:"vault_uid" format:"uuid"`
-	Path               string                  `json:"path"`
-	NodeID             int64                   `json:"node_id" minimum:"0"`
-	Profile            string                  `json:"profile"`
-	ProfileFingerprint string                  `json:"profile_fingerprint" pattern:"^[0-9a-f]{64}$"`
-	RoutedFolders      []string                `json:"routed_folders" uniqueItems:"true"`
-	EligibleMediaTypes []string                `json:"eligible_media_types" uniqueItems:"true"`
-	Flow               []ProcessingFlowHop     `json:"flow"`
-	RetainedClasses    []string                `json:"retained_classes"`
-	ConsentState       string                  `json:"consent_state" enum:"active,required,expired,revoked"`
-	PendingDocuments   int                     `json:"pending_documents" minimum:"0"`
-	Stages             []ProcessingFolderStage `json:"stages"`
+	VaultUID             string                  `json:"vault_uid" format:"uuid"`
+	Path                 string                  `json:"path"`
+	NodeID               int64                   `json:"node_id" minimum:"0"`
+	Profile              string                  `json:"profile"`
+	ProfileFingerprint   string                  `json:"profile_fingerprint" pattern:"^[0-9a-f]{64}$"`
+	RoutedFolders        []string                `json:"routed_folders" uniqueItems:"true"`
+	EligibleMediaTypes   []string                `json:"eligible_media_types" uniqueItems:"true"`
+	Flow                 []ProcessingFlowHop     `json:"flow"`
+	RetainedClasses      []string                `json:"retained_classes"`
+	ConsentState         string                  `json:"consent_state" enum:"active,required,expired,revoked"`
+	PendingDocuments     int                     `json:"pending_documents" minimum:"0"`
+	UninspectedDocuments int                     `json:"uninspected_documents" minimum:"0" doc:"MIME-matched candidates not yet admitted to conversion; content eligibility is unknown."`
+	Stages               []ProcessingFolderStage `json:"stages"`
 }
 
 type WatchEmbeddingConsentPlan struct {

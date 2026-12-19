@@ -343,9 +343,9 @@ the file's path. A working typed password is tried before the file. If inspectio
 `{"path":"/scans","profile":"private"}` and can be used before a matching
 `[[processing_folder]]` route is added. The response includes the sanitized
 rendition and rendition-chunk embedding flow, eligible media types, current
-ordinary profile `consent_state`, `pending_documents`, and path-free `stages`
+ordinary profile `consent_state`, `pending_documents`, `uninspected_documents`, and path-free `stages`
 for `conversion` and `embedding`. Each stage reports `pending`, `blocked`,
-`failed`, and `completed` counts from durable catalog state. It neither grants
+`failed`, and `completed` counts from durable catalog state. Uninspected documents match the media type but have no conversion job or output; their content eligibility is unknown, including after a worker skip or restart. They are excluded from pending counts. It neither grants
 consent nor starts provider work; the ordinary profile build grant controls
 both stages, independently of watch-only embedding consent.
 
