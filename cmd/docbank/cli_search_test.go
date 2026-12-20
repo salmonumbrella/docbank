@@ -259,6 +259,13 @@ func TestCLISearchFreshHome(t *testing.T) {
 			var response clisearch.Response
 			require.NoError(t, json.Unmarshal(out.Bytes(), &response))
 			require.NotEmpty(t, response.Results)
+			capCmd := exec.CommandContext(t.Context(), bin, "cli", "capabilities", "--json")
+			capCmd.Env = cliSearchChildEnv(home, vault)
+			capOutput, err := capCmd.Output()
+			require.NoError(t, err)
+			var capabilities capabilityDocument
+			require.NoError(t, json.Unmarshal(capOutput, &capabilities))
+			require.NotEmpty(t, capabilities.Commands)
 			entries, err := os.ReadDir(home)
 			require.NoError(t, err)
 			assert.Empty(t, entries)

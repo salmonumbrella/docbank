@@ -59,7 +59,15 @@ func TestCommandGroupsCompletion(t *testing.T) {
 		{[]string{"document", "versions", ""}, "prune", "versions"},
 	} {
 		t.Run(strings.Join(tc.args, "/"), func(t *testing.T) {
-			out, err := runCLI(t, append([]string{"__complete"}, tc.args...)...)
+			// Cobra leaves its completion command on the shared root after use.
+			t.Cleanup(func() {
+				for _, cmd := range rootCmd.Commands() {
+					if cmd.Name() == cobra.ShellCompRequestCmd {
+						rootCmd.RemoveCommand(cmd)
+					}
+				}
+			})
+			out, err := runCLI(t, append([]string{cobra.ShellCompRequestCmd}, tc.args...)...)
 			require.NoError(t, err)
 			var names []string
 			for line := range strings.SplitSeq(out, "\n") {

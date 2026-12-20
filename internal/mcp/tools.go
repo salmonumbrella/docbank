@@ -205,48 +205,82 @@ var photoWriteToolDefinitions = []toolDefinition{
 	{name: "promote_photo_asset", title: "Promote photo asset", description: "Promote one file node into a photo asset.", schemas: promotePhotoNodeSchemas, write: true},
 }
 
-func toolCatalog(options ServerOptions) []*sdkmcp.Tool {
-	var definitions []toolDefinition
-	if !options.DisableHostedVaults {
-		definitions = append(definitions, hostedReadToolDefinitions...)
-	}
-	definitions = append(definitions, readToolDefinitions...)
-	if options.AllowProcessing {
-		definitions = append(definitions, processingToolDefinition)
-	}
-	if options.AllowPackageWrites {
-		definitions = append(definitions, preflightLoadFilePackageToolDefinition, packageImportToolDefinition,
+type toolFamily struct {
+	allowFlag string
+	enabled   bool
+	tools     []toolDefinition
+}
+
+// Keep selection and presentation order shared by tools/list and offline discovery.
+func toolFamilies(o ServerOptions) []toolFamily {
+	return []toolFamily{
+		{"", !o.DisableHostedVaults, hostedReadToolDefinitions},
+		{"", true, readToolDefinitions},
+		{"--allow-processing", o.AllowProcessing, []toolDefinition{processingToolDefinition}},
+		{"--allow-package-writes", o.AllowPackageWrites, []toolDefinition{
+			preflightLoadFilePackageToolDefinition, packageImportToolDefinition,
 			resolvePackageCustodianToolDefinition, assignPackageCustodianToolDefinition,
 			ensureBatesNamespaceToolDefinition, reserveBatesRangeToolDefinition, publishBatesExportToolDefinition, publishNumberedPDFToolDefinition,
-			exportBatesFileToolDefinition, exportLoadFilePackageToolDefinition, recipientPackageTool, prepareNativePDFTool, resolveNativePDFTool, renderNativePDFTool)
+			exportBatesFileToolDefinition, exportLoadFilePackageToolDefinition, recipientPackageTool, prepareNativePDFTool, resolveNativePDFTool, renderNativePDFTool,
+		}},
+		{"--allow-photo-edits", o.AllowPhotoEdits, photoWriteToolDefinitions},
+		{"--allow-export-writes", o.AllowExportWrites, exportWriteToolDefinitions},
+		{"--allow-report-writes", o.AllowReportWrites, []toolDefinition{reportCreateTool, reportReviseTool, reportDownloadTool, reportReleaseTool}},
+		{"--allow-kata-writes", o.AllowKataWrites, []toolDefinition{kataCiteTool}},
 	}
-	if options.AllowPhotoEdits {
-		definitions = append(definitions, photoWriteToolDefinitions...)
+}
+
+func toolHints(d toolDefinition) *sdkmcp.ToolAnnotations {
+	return &sdkmcp.ToolAnnotations{
+		Title: d.title, ReadOnlyHint: !d.write,
+		IdempotentHint:  (!d.write || d.idempotent) && !d.nonIdempotent,
+		DestructiveHint: &d.destructive, OpenWorldHint: new(d.write || d.openWorld),
 	}
-	if options.AllowExportWrites {
-		definitions = append(definitions, exportWriteToolDefinitions...)
-	}
-	if options.AllowReportWrites {
-		definitions = append(definitions, reportCreateTool, reportReviseTool,
-			reportDownloadTool, reportReleaseTool)
-	}
-	if options.AllowKataWrites {
-		definitions = append(definitions, kataCiteTool)
-	}
-	tools := make([]*sdkmcp.Tool, 0, len(definitions)+1)
-	tools = append(tools, skillsTool())
-	for _, definition := range definitions {
-		input, output := definition.schemas()
-		openWorld := definition.write || definition.openWorld
-		annotation := &sdkmcp.ToolAnnotations{
-			Title: definition.title, ReadOnlyHint: !definition.write,
-			IdempotentHint: (!definition.write || definition.idempotent) && !definition.nonIdempotent, DestructiveHint: &definition.destructive, OpenWorldHint: &openWorld,
-		}
-		tools = append(tools, &sdkmcp.Tool{
-			Name: definition.name, Title: definition.title, Description: definition.description,
-			Annotations: annotation, InputSchema: input, OutputSchema: output,
-			Meta: sdkmcp.Meta{"io.docbank/bounds": map[string]any{"maxResponseBytes": maxToolResponseBytes}},
+}
+
+// ToolCapability describes a tool in this build, independent of server policy.
+type ToolCapability struct {
+	Name        string `json:"name"`
+	Write       bool   `json:"write"`
+	Destructive bool   `json:"destructive"`
+	Idempotent  bool   `json:"idempotent"`
+	OpenWorld   bool   `json:"open_world"`
+	AllowFlag   string `json:"allow_flag"`
+}
+
+// ToolCapabilities includes disabled families without resolving tool schemas.
+func ToolCapabilities() []ToolCapability {
+	var tools []ToolCapability
+	add := func(name, flag string, hints *sdkmcp.ToolAnnotations) {
+		tools = append(tools, ToolCapability{
+			Name: name, AllowFlag: flag, Write: !hints.ReadOnlyHint, Idempotent: hints.IdempotentHint,
+			Destructive: *hints.DestructiveHint, OpenWorld: *hints.OpenWorldHint,
 		})
+	}
+	skills := skillsTool()
+	add(skills.Name, "", skills.Annotations)
+	for _, family := range toolFamilies(ServerOptions{}) {
+		for _, d := range family.tools {
+			add(d.name, family.allowFlag, toolHints(d))
+		}
+	}
+	return tools
+}
+
+func toolCatalog(options ServerOptions) []*sdkmcp.Tool {
+	tools := []*sdkmcp.Tool{skillsTool()}
+	for _, family := range toolFamilies(options) {
+		if !family.enabled {
+			continue
+		}
+		for _, definition := range family.tools {
+			input, output := definition.schemas()
+			tools = append(tools, &sdkmcp.Tool{
+				Name: definition.name, Title: definition.title, Description: definition.description,
+				Annotations: toolHints(definition), InputSchema: input, OutputSchema: output,
+				Meta: sdkmcp.Meta{"io.docbank/bounds": map[string]any{"maxResponseBytes": maxToolResponseBytes}},
+			})
+		}
 	}
 	return tools
 }

@@ -118,6 +118,36 @@ func TestDaemonStartFailureConfigDiagnostic(t *testing.T) {
 	}
 }
 
+func TestIsolatedChildOnlyProbesItsOwnLoopbackRecord(t *testing.T) {
+	root := t.TempDir()
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		assert.Empty(t, r.Header.Get("Authorization"))
+		http.Redirect(w, r, "/unexpected", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	rec := NewRecord(strings.TrimPrefix(server.URL, "http://"), "synthetic-api-key", "synthetic-token", "")
+	_, err := RuntimeStore(root).Write(rec)
+	require.NoError(t, err)
+	_, ok, err := isolatedChild(t.Context(), root, rec.PID+1, discoverOptions(true))
+	require.ErrorIs(t, err, os.ErrNotExist)
+	assert.False(t, ok)
+	assert.Zero(t, requests.Load())
+	_, ok, err = isolatedChild(t.Context(), root, rec.PID, discoverOptions(true))
+	require.Error(t, err)
+	assert.False(t, ok)
+	assert.EqualValues(t, 1, requests.Load(), "redirects must not be followed")
+
+	rec.Address = strings.Replace(rec.Address, "127.0.0.1", "localhost", 1)
+	_, err = RuntimeStore(root).Write(rec)
+	require.NoError(t, err)
+	_, ok, err = isolatedChild(t.Context(), root, rec.PID, discoverOptions(true))
+	require.ErrorContains(t, err, "unexpected isolated daemon endpoint")
+	assert.False(t, ok)
+	assert.EqualValues(t, 1, requests.Load())
+}
+
 func TestStartWaitsPastTheOldDeadline(t *testing.T) {
 	root, rec := startUnresponsiveRuntime(t)
 	path, err := RuntimeStore(root).Path(rec.PID)

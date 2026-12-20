@@ -1,0 +1,417 @@
+command	{"path":"docbank agent setup","operation":"write","write_targets":["agent_config"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank audit enable","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank audit history","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank audit status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank audit verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank backup claim","operation":"write","write_targets":["backup_repository"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup create","operation":"write","write_targets":["backup_repository"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup forget","operation":"write","write_targets":["backup_repository"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup init","operation":"write","write_targets":["backup_repository"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup prune","operation":"write","write_targets":["backup_repository"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup restore","operation":"write","write_targets":["backup_repository","local_file","vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank backup schedule reset","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank backup schedule set","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank backup schedule show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank backup verify","operation":"write","write_targets":["backup_repository"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","backup_repository"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6,7]}
+command	{"path":"docbank bates export download","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates export history","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates export run","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates export status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates namespaces","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates plan","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates reserve","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank bates show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank cards approve","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank cards check","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank cards match","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank changes","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank cli capabilities","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank cli search","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank completion bash","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank completion fish","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank completion powershell","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank completion zsh","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank daemon restart","operation":"write","write_targets":["daemon_process","vault","local_file","backup_repository","docbank_config","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,5,6]}
+command	{"path":"docbank daemon run","operation":"write","write_targets":["daemon_process","vault","local_file","backup_repository","docbank_config","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,5,6]}
+command	{"path":"docbank daemon start","operation":"write","write_targets":["daemon_process","vault","local_file","backup_repository","docbank_config","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,5,6]}
+command	{"path":"docbank daemon status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank daemon stop","operation":"write","write_targets":["daemon_process"],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,5]}
+command	{"path":"docbank demo","operation":"write","write_targets":["vault","local_file","daemon_process"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document add","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[{"requirement":"remote","when":"source is a URL"}],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document cat","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document dates","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document edit","operation":"write","write_targets":["vault","local_file"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document effective","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document get","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document mkdir","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document move batch","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document move","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document people","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document provenance","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document put","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document refs","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document remove","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document restore","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document revert","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document stat","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document supersede","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document tree","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document validity","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document versions cat","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document versions list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document versions prune","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank document versions show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email documents relations","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email documents release","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email documents show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox cancel","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox continue","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox import","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox receipts","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox register","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox resume","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox transfer","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email mailbox watch","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank email pdf","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export cancel","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export download","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export preview","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export problems","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export release","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export show-plan","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export start","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank export status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank formats","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank help","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank internal-email-pdf-worker","operation":"write","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank internal-pdfstamp-worker","operation":"write","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank jobs cancel","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank jobs concurrency","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank jobs pause","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank jobs resume","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank jobs show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank jobs","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank kata cite","operation":"write","write_targets":["external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","remote"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank kata context","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon","remote"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank labels lookup","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank mcp config","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank mcp","operation":"write","write_targets":["vault","local_file","external_service","daemon_process"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media acquisition-plan","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media consent grant","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media consent revoke","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media import-artifact","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media occurrences declare","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media occurrences list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media occurrences revoke","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media operation","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media origins","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media retry","operation":"write","write_targets":["vault","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media submit","operation":"write","write_targets":["vault","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank media transcript","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank miss-log delete","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank miss-log export","operation":"read","write_targets":["local_file"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank miss-log label","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank miss-log list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank miss-log purge","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank openapi","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank package export","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package import cancel","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package import status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package import","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package members","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package preflight","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package record","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank package show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people create","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people merge","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people rename","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people retire","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank people split","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums add","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums cover","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums create","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums delete","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums duplicate","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums members","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums remove","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums rename","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos albums star","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets attach","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets create","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets detach","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets display","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets exclude","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets hide","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets inspect","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets promote","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets trash","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos assets unhide","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout commit","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout create","operation":"write","write_targets":["vault","local_file"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout estimate","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout rebind","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout retire","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout scan","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos checkout status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces create","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces dismiss","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces key","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces name","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces reject","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces retract","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces undo","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos faces withdraw-rejection","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden change","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden disable","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden lock","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden reset","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden setup","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos hidden state","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos import","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos settings reset","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos settings set","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos settings show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank photos timeline","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing build","operation":"write","write_targets":["vault","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","processing_profile"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing consent-watch-embeddings","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon","processing_profile"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing coverage","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing faces","operation":"write","write_targets":["vault","docbank_config","local_file","external_service","daemon_process"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing local","operation":"write","write_targets":["vault","docbank_config","local_file","external_service","daemon_process"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing plan","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon","processing_profile"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing probe","operation":"write","write_targets":["local_file","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["processing_profile","remote"],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank processing profiles","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank processing vision-fingerprints","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank provider access","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["remote"],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank provider configure","operation":"write","write_targets":["docbank_config"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank provider list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank provider vaults","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["remote"],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank push","operation":"write","write_targets":["remote_daemon"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["remote"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction package verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,4,5,6]}
+command	{"path":"docbank redaction package","operation":"read","write_targets":["local_file"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction prepare","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction render","operation":"write","write_targets":["vault","local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction reserve","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction resolve","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank redaction verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,4,5,6]}
+command	{"path":"docbank rendition get","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank rendition window","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report create","operation":"write","write_targets":["vault","local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report csv","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank report dates","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report download","operation":"read","write_targets":["local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report history","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report release","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report revise","operation":"write","write_targets":["vault","local_file"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank report verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank search","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage add","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage detach","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage evacuate","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage pack","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage place","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage repack","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage repair","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage salvage","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage status","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank storage unregister","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag assign","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag create","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag delete","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag nodes","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag rename","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag show","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tag unassign","operation":"write","write_targets":["vault"],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank transfer verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2,6]}
+command	{"path":"docbank trash empty","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank trash list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank tui","operation":"write","write_targets":["vault","local_file","external_service"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank update","operation":"write","write_targets":["local_file","daemon_process"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["remote"],"conditional_requires":[],"exit_codes":[0,1,2,5,6]}
+command	{"path":"docbank vault gc","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":true,"apply_flag":"--run","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank vault info","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank vault verify","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank version","operation":"introspect","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":[],"conditional_requires":[],"exit_codes":[0,1,2]}
+command	{"path":"docbank watch list","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank web sessions revoke","operation":"write","write_targets":["vault"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank web sessions","operation":"read","write_targets":[],"destructive":false,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+command	{"path":"docbank web","operation":"write","write_targets":["vault","local_file","docbank_config","daemon_process","external_service","backup_repository","remote_daemon"],"destructive":true,"preview_default":false,"apply_flag":"","requires":["daemon"],"conditional_requires":[],"exit_codes":[0,1,2,3,4,5,6]}
+destructive	docbank agent setup
+destructive	docbank audit enable
+destructive	docbank backup claim
+destructive	docbank backup create
+destructive	docbank backup forget
+destructive	docbank backup prune
+destructive	docbank backup restore
+destructive	docbank backup verify
+destructive	docbank bates export download
+destructive	docbank bates export run
+destructive	docbank bates namespaces
+destructive	docbank bates reserve
+destructive	docbank daemon restart
+destructive	docbank daemon run
+destructive	docbank daemon start
+destructive	docbank demo
+destructive	docbank document get
+destructive	docbank document versions prune
+destructive	docbank email documents release
+destructive	docbank email pdf
+destructive	docbank export cancel
+destructive	docbank export download
+destructive	docbank export release
+destructive	docbank internal-email-pdf-worker
+destructive	docbank internal-pdfstamp-worker
+destructive	docbank jobs cancel
+destructive	docbank kata cite
+destructive	docbank mcp
+destructive	docbank media import-artifact
+destructive	docbank media occurrences declare
+destructive	docbank media occurrences revoke
+destructive	docbank media retry
+destructive	docbank media submit
+destructive	docbank miss-log delete
+destructive	docbank miss-log purge
+destructive	docbank package export
+destructive	docbank package import
+destructive	docbank package import cancel
+destructive	docbank people merge
+destructive	docbank people retire
+destructive	docbank photos albums delete
+destructive	docbank photos checkout retire
+destructive	docbank photos hidden change
+destructive	docbank photos hidden disable
+destructive	docbank photos hidden lock
+destructive	docbank photos hidden reset
+destructive	docbank processing build
+destructive	docbank processing consent-watch-embeddings
+destructive	docbank processing faces
+destructive	docbank processing local
+destructive	docbank processing probe
+destructive	docbank provider configure
+destructive	docbank redaction render
+destructive	docbank redaction reserve
+destructive	docbank report create
+destructive	docbank report csv
+destructive	docbank report download
+destructive	docbank report release
+destructive	docbank report revise
+destructive	docbank storage detach
+destructive	docbank storage evacuate
+destructive	docbank storage pack
+destructive	docbank storage repack
+destructive	docbank storage repair
+destructive	docbank storage salvage
+destructive	docbank storage unregister
+destructive	docbank tag delete
+destructive	docbank trash empty
+destructive	docbank tui
+destructive	docbank update
+destructive	docbank vault gc
+destructive	docbank web
+destructive	docbank web sessions revoke
+preview	docbank audit enable	--run
+preview	docbank cards check	--run
+preview	docbank document versions prune	--run
+preview	docbank storage add	--run
+preview	docbank storage evacuate	--run
+preview	docbank storage place	--run
+preview	docbank storage repair	--run
+preview	docbank storage salvage	--run
+preview	docbank trash empty	--run
+preview	docbank vault gc	--run
+tool	answer_question	-
+tool	assign_package_custodian	--allow-package-writes
+tool	attach_photo_file	--allow-photo-edits
+tool	cancel_export	--allow-export-writes
+tool	check_answer	-
+tool	cite_kata_evidence	--allow-kata-writes
+tool	create_photo_asset	--allow-photo-edits
+tool	create_report	--allow-report-writes
+tool	detach_photo_file	--allow-photo-edits
+tool	docbank_skills	-
+tool	download_export	--allow-export-writes
+tool	download_report	--allow-report-writes
+tool	ensure_bates_namespace	--allow-package-writes
+tool	exclude_photo_asset	--allow-photo-edits
+tool	export_bates_file	--allow-package-writes
+tool	export_load_file_package	--allow-package-writes
+tool	export_recipient_package	--allow-package-writes
+tool	find_bates_exports	-
+tool	find_conflicts	-
+tool	find_documents_by_hash	-
+tool	find_people	-
+tool	get_bates_allocation	-
+tool	get_bates_export	-
+tool	get_document	-
+tool	get_document_dates	-
+tool	get_document_people	-
+tool	get_export_plan	-
+tool	get_export_problems	-
+tool	get_export_status	-
+tool	get_kata_context	-
+tool	get_original_download_url	-
+tool	get_package	-
+tool	get_package_import	-
+tool	get_package_preflight	-
+tool	get_package_record	-
+tool	get_person	-
+tool	get_photo_asset	-
+tool	get_photo_faces	-
+tool	get_processing_coverage	-
+tool	get_processing_plan	-
+tool	get_processing_status	-
+tool	get_report_dates	-
+tool	get_report_summary	-
+tool	get_text_outline	-
+tool	get_vault_info	-
+tool	list_bates_exports	-
+tool	list_bates_namespaces	-
+tool	list_changes	-
+tool	list_document_versions	-
+tool	list_documents	-
+tool	list_hosted_folder	-
+tool	list_hosted_vaults	-
+tool	list_package_custodians	-
+tool	list_package_members	-
+tool	list_package_preflight_diagnostics	-
+tool	list_packages	-
+tool	lookup_bates_label	-
+tool	match_answer_cards	-
+tool	preflight_load_file_package	--allow-package-writes
+tool	prepare_native_pdf	--allow-package-writes
+tool	preview_bates_stamp	-
+tool	preview_export	--allow-export-writes
+tool	promote_photo_asset	--allow-photo-edits
+tool	publish_bates_export	--allow-package-writes
+tool	publish_numbered_pdf	--allow-package-writes
+tool	read_document_content	-
+tool	read_hosted_document	-
+tool	read_rendition_text	-
+tool	read_text_section	-
+tool	release_export	--allow-export-writes
+tool	release_report	--allow-report-writes
+tool	render_native_pdf	--allow-package-writes
+tool	reserve_bates_range	--allow-package-writes
+tool	resolve_native_pdf	--allow-package-writes
+tool	resolve_package_custodian	--allow-package-writes
+tool	resolve_text_citation	-
+tool	revise_report	--allow-report-writes
+tool	search_documents	-
+tool	search_hosted_vault	-
+tool	start_export	--allow-export-writes
+tool	start_package_import	--allow-package-writes
+tool	start_processing	--allow-processing

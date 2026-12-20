@@ -52,3 +52,6 @@ internal/mcp/assets/*.png binary
 # Embedded guidance keeps canonical bytes across platforms.
 internal/mcp/agentguide/*.md text eol=lf
 internal/mcp/agentguide/*.txt text eol=lf
+# Keep embedded demo hashes and PDF offsets stable on Windows.
+cmd/docbank/demo_data/* -text
+cmd/docbank/demo_data/*.pdf binary

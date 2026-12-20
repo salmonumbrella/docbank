@@ -28,6 +28,7 @@ import (
 
 func daemonMCPEnvironment(t *testing.T) string {
 	t.Helper()
+	configureCommandGroups(rootCmd)
 	root := t.TempDir()
 	t.Setenv("DOCBANK_HOME", root)
 	t.Setenv("DOCBANK_API_PORT", "0")
@@ -134,6 +135,9 @@ func TestDaemonMCPHTTPReadsSameVaultAndShutsDown(t *testing.T) {
 				} `json:"result"`
 			}
 			require.NoError(t, json.Unmarshal([]byte(data), &discovery))
+			status, data = postDaemonMCP(t, "http://"+mcpAddress+"/mcp", "docbank:7341", "synthetic-mcp-bearer", "resources/list")
+			require.Equal(t, http.StatusOK, status, data)
+			require.Contains(t, data, "docbank://capabilities")
 			declared := discovery.Result.Meta[sdkmcp.MetaKeyServerInfo]
 			assert.Equal(t, "https://docbank.ai", declared.WebsiteURL)
 			require.Len(t, declared.Icons, 1)

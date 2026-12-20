@@ -84,6 +84,7 @@ Vault operations:
   cli  Discover commands for a task
   completion  Generate the autocompletion script for the specified shell
   daemon  Manage the docbank daemon
+  demo  Create a synthetic vault and print a tour
   help  Help about any command
   jobs  List daemon background workers and storage operations
   storage  Inspect and maintain physical blob storage

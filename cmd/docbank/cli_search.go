@@ -48,7 +48,8 @@ func init() {
 	// config and daemon access belong to the data commands' handlers.
 	cli := clisearch.NewCommand(rootCmd, cliSearchOptions())
 	cli.GroupID = groupOperations
-	cli.Long = "Find commands by describing a task, without opening a vault or daemon."
+	cli.Long = "Find commands by task and inspect their effects without a vault or daemon."
+	cli.Annotations[helpOnlyAnnotation] = helpOnlyMarker
 	search := cli.Commands()[0]
 	// Use Docbank's canonical recovery hints for native flag-parse errors.
 	nativeFlagError := func(cmd *cobra.Command, err error) error { return rootCmd.FlagErrorFunc()(cmd, err) }
@@ -57,5 +58,8 @@ func init() {
 	search.Example = `  docbank cli search "import a folder of PDFs"
   docbank cli search pack loose blobs --json --limit 3`
 	search.Flags().Bool("json", false, "print JSON to stdout")
+	capabilities := newCapabilitiesCommand()
+	capabilities.SetFlagErrorFunc(nativeFlagError)
+	cli.AddCommand(capabilities)
 	rootCmd.AddCommand(cli)
 }

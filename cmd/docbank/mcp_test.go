@@ -33,6 +33,7 @@ func TestMCPStdioCancellationWithInheritedPipes(t *testing.T) {
 		command := &cobra.Command{}
 		command.SetContext(ctx)
 		mcpTransport = "stdio"
+		configureCommandGroups(rootCmd)
 		err := runMCP(command)
 		cancel()
 		if !errors.Is(err, wantErr) {
@@ -101,7 +102,7 @@ func TestMCPCommandWriteFlagsSelectTools(t *testing.T) {
 	const childVariable = "DOCBANK_TEST_MCP_TOOL_CATALOG"
 	if args := os.Getenv(childVariable); args != "" {
 		rootCmd.SetArgs(strings.Fields(args))
-		if err := rootCmd.Execute(); err != nil {
+		if err := Execute(); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)
