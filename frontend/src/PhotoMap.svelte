@@ -498,7 +498,7 @@
     overflow: hidden;
     background: var(--bg-inset);
     border-radius: 8px;
-    box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+    box-shadow: var(--shadow-md);
   }
   :global(.photo-map-cluster.photo-map-cluster-cover) {
     display: block;
@@ -514,7 +514,7 @@
     background: var(--bg-inset);
     border: 2px solid white;
     border-radius: 10px;
-    box-shadow: 0 2px 6px rgb(0 0 0 / 40%);
+    box-shadow: var(--shadow-md);
   }
   :global(.photo-map-covered > img) {
     display: block;
