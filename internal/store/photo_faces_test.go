@@ -1155,8 +1155,11 @@ func checkPhotoSenders(t *testing.T, newStore func(*testing.T) *Store) {
 	imageFile := fileByRole(asset.Files, PhotoRoleImage)
 	_, err := s.SetPhotoDisplay(ctx, asset.ID, asset.Revision, &imageFile.ID)
 	require.NoError(t, err)
-	_, err = s.CreatePerson(ctx, "A Contact", "operator")
-	require.NoError(t, err)
+	// A full batch of earlier name matches has no sender evidence.
+	for i := range 65 {
+		_, err = s.CreatePerson(ctx, fmt.Sprintf("A Contact %d", i), "operator")
+		require.NoError(t, err)
+	}
 	first, err := s.CreatePerson(ctx, "Dana Reed", "operator")
 	require.NoError(t, err)
 	second, err := s.CreatePerson(ctx, "Dana Reed", "operator")
@@ -1269,6 +1272,11 @@ func TestPhotoSenderPrivacy(t *testing.T) {
 	_, err = s.db.ExecContext(ctx, `UPDATE document_people_heads SET node_revision=node_revision+1 WHERE content_version_id=$1`, version.ID)
 	require.NoError(t, err)
 	check(0)
+	// A top-level filter may skip unknowns, but negating a saved filter
+	// must not turn the stale head into a known absence.
+	_, err = s.CreateSavedQuery(ctx, "Sender", "", SavedQueryKindQuery, fmt.Appendf(nil, `{"filters":{"people":[{"person_id":%q,"roles":["sender"]}]}}`, id))
+	require.NoError(t, err)
+	require.Empty(t, browsePhotoPage(t, s, `{"syntax":"advanced","text":"NOT saved:Sender"}`).Items)
 	value.Filters.People[0].Roles = []string{"recipient"}
 	_, err = s.ListPhotoAssets(ctx, PhotoBrowseRequest{Query: value}, nil)
 	require.ErrorContains(t, err, "Search roles in Documents")

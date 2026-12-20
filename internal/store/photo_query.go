@@ -838,11 +838,16 @@ func photoBrowseMatch(compiled CompiledQuery, generation string, coverage Covera
 	if err != nil {
 		return compiledQueryFragment{}, err
 	}
-	return withPhotoCaptureSeek(compiledQueryFragment{
-		sql:       `EXISTS (SELECT 1 FROM photo_files member JOIN nodes n ON n.id=member.node_id CROSS JOIN content_versions cv WHERE member.asset_id=a.asset_id AND ` + predicate.sql + `)`,
-		args:      predicate.args,
-		relations: predicate.relations,
-	}, compiled), nil
+	var match string
+	members := ` FROM photo_files member JOIN nodes n ON n.id=member.node_id CROSS JOIN content_versions cv WHERE `
+	if len(compiled.Query.Filters.People) > 0 {
+		// Resolve sender matches once for the entire grid. A correlated EXISTS
+		// can make PostgreSQL rebuild the sender set for every displayed asset.
+		match = `a.asset_id IN (WITH matched AS MATERIALIZED (SELECT member.asset_id` + members + predicate.sql + `) SELECT asset_id FROM matched)`
+	} else {
+		match = `EXISTS (SELECT 1` + members + `member.asset_id=a.asset_id AND ` + predicate.sql + `)`
+	}
+	return withPhotoCaptureSeek(compiledQueryFragment{sql: match, args: predicate.args, relations: predicate.relations}, compiled), nil
 }
 
 // withPhotoCaptureSeek puts a seek on the timeline's sort-key index in front

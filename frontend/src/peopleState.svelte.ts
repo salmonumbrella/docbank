@@ -100,7 +100,6 @@ export class People {
     if (this.senders === senders || this.busy) return;
     this.senders = senders;
     this.epoch++;
-    this.selected = [];
     this.merge = undefined;
     this.writeError = "";
     return this.load();
@@ -115,7 +114,7 @@ export class People {
   busy = $state(false);
   writeError = $state("");
   merge = $state.raw<PeopleMerge>();
-  // selected holds up to two people to merge and survives new searches.
+  // selected holds up to two people to merge and survives searches and mode changes.
   selected = $state.raw<PersonSummary[]>([]);
   private controller?: AbortController;
   // epoch changes whenever the cards are concealed, as when Hidden locks, so a

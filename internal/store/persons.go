@@ -276,12 +276,11 @@ func personVisibleSQL(person string, first int) string {
 }
 
 // Materialize the bounded matches before reading their visible identity labels.
-// Keep prefix parameters before sender parameters in SQL order for SQLite.
 var peopleByDisplayNameSQL = `WITH matches AS MATERIALIZED (
- SELECT persons.*,%[6]s FROM (SELECT * FROM persons WHERE %[1]s state<>'retired') persons %[7]s
- WHERE (%[2]s)
+ SELECT persons.* FROM persons WHERE %s state<>'retired'
+	AND (%s)
 	ORDER BY display_name_folded,person_id LIMIT $%[3]d)
-SELECT person_id,display_name,display_name_folded,origin,state,revision,created_at,updated_at,'',sent_library,sent_hidden,
+SELECT person_id,display_name,display_name_folded,origin,state,revision,created_at,updated_at,'',
 	COALESCE((SELECT CASE WHEN i.kind='handle' THEN i.value_display || ' (' || i.scope_kind || ': ' || i.scope_value || ')' ELSE i.value_display END
 		FROM person_identities i WHERE i.person_id=persons.person_id
 		AND (i.kind IN ('email','phone') OR (i.kind='handle' AND i.scope_kind<>'' AND i.scope_value<>''))
@@ -363,7 +362,8 @@ func (s *Store) personHasPhotoSQL(unlocked bool, walkerAlias string) string {
 // recent-first when requested. It also returns the Hidden scope the page used,
 // or nil when the page doesn't depend on it.
 func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, afterID string, limit int, visibleOnly bool, options PeopleSearchOptions) ([]PersonSearchResult, *PhotoHiddenState, error) {
-	if options.PhotoSenders && (!options.PhotoSummary || options.RecentFirst || options.FaceID != "") || !utf8.ValidString(query) || len(query) > document.MaxPersonDisplayNameBytes || limit < 1 || limit > 251 ||
+	if options.PhotoSenders && (!options.PhotoSummary || options.RecentFirst || options.FaceID != "") ||
+		!utf8.ValidString(query) || len(query) > document.MaxPersonDisplayNameBytes || limit < 1 || limit > 251 ||
 		(afterName == "") != (afterID == "") || (!options.RecentFirst && options.FaceID == "" && options.AfterRecent != "") {
 		return nil, nil, ErrInvalidPerson
 	}
@@ -411,25 +411,10 @@ func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, after
 			people, err = s.peopleForFaceTx(ctx, tx, options, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked, prefix)
 		} else if options.RecentFirst {
 			people, err = s.peopleRecentTx(ctx, tx, candidates, args, afterName, afterID, options.AfterRecent, limit, visibleOnly, hideLocked, options.PhotoSummary, prefix)
+		} else if options.PhotoSenders {
+			people, err = s.photoSendersTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked)
 		} else {
-			senders := ""
-			if options.PhotoSenders {
-				state, err := effectiveDocumentEventState(ctx, tx, DocumentEventsDeriverFingerprint)
-				if err != nil {
-					return err
-				}
-				visible := "TRUE"
-				if hideLocked {
-					visible = photoVisibilityPredicate(false)
-				}
-				senders = `SELECT sender.person_id sender_id,COUNT(CASE WHEN a.hidden_at IS NULL THEN 1 END)>0 sent_library,
- COUNT(CASE WHEN a.hidden_at IS NOT NULL THEN 1 END)>0 sent_hidden
- FROM (` + bindCompiledPostgresRead(photoSenderEdgesSQL(), len(args)) + `) sender
- JOIN photo_assets a ON a.asset_id=sender.asset_id JOIN photo_files f ON f.file_id=a.display_file_id
- JOIN nodes n ON n.id=f.node_id WHERE ` + photoBrowseLiveDisplay + ` AND ` + visible + ` GROUP BY sender.person_id`
-				args = append(args, document.PersonResolverFingerprint(), state.InputEpoch, state.ContractVersion, state.DeriverFingerprint)
-			}
-			people, err = s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked, senders)
+			people, err = s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked)
 		}
 		if err != nil {
 			return err
@@ -442,22 +427,17 @@ func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, after
 	return people, scope, err
 }
 
-func (s *Store) peopleNamePageSQL(candidates string, first int, senders string) string {
+func (s *Store) peopleNamePageSQL(candidates string, first int) string {
 	cursor := fmt.Sprintf(`$%[1]d='' OR display_name_folded>$%[1]d OR (display_name_folded=$%[1]d AND person_id>$%[2]d)`, first, first+1)
 	if s.postgresSchema != "" {
 		cursor = fmt.Sprintf(`CAST($%[1]d AS bytea)='' OR display_name_folded>$%[1]d OR (display_name_folded=$%[1]d AND person_id>$%[2]d)`, first, first+1)
 	}
-	fields, join := "FALSE sent_library,FALSE sent_hidden", ""
-	if senders != "" {
-		fields = "sent_library,sent_hidden"
-		join = "JOIN (" + senders + ") sent ON sent.sender_id=persons.person_id"
-	}
-	return fmt.Sprintf(peopleByDisplayNameSQL, candidates, cursor, first+2, first+3, first+4, fields, join)
+	return fmt.Sprintf(peopleByDisplayNameSQL, candidates, cursor, first+2, first+3, first+4)
 }
 
 // peopleByDisplayNameTx bounds the name matches before reading identity labels.
-func (s *Store) peopleByDisplayNameTx(ctx context.Context, tx *sql.Tx, candidates string, args []any, afterName, afterID string, limit int, visibleOnly, hideLocked bool, senders string) ([]PersonSearchResult, error) {
-	query := s.peopleNamePageSQL(candidates, len(args)+1, senders)
+func (s *Store) peopleByDisplayNameTx(ctx context.Context, tx *sql.Tx, candidates string, args []any, afterName, afterID string, limit int, visibleOnly, hideLocked bool) ([]PersonSearchResult, error) {
+	query := s.peopleNamePageSQL(candidates, len(args)+1)
 	args = append(slices.Clone(args), storedString(s.postgresSchema != "", afterName), afterID, limit, boolInt(visibleOnly), boolInt(hideLocked))
 	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -467,12 +447,8 @@ func (s *Store) peopleByDisplayNameTx(ctx context.Context, tx *sql.Tx, candidate
 	people := []PersonSearchResult{}
 	for rows.Next() {
 		var person PersonSearchResult
-		var summary PersonPhotoSummary
-		if senders != "" {
-			person.PhotoSummary = &summary
-		}
 		if err := rows.Scan(&person.PersonID, &person.DisplayName, &person.DisplayNameFolded, &person.Origin,
-			&person.State, &person.Revision, &person.CreatedAt, &person.UpdatedAt, &person.RecentRank, &summary.SentLibrary, &summary.SentHidden, &person.IdentityLabel); err != nil {
+			&person.State, &person.Revision, &person.CreatedAt, &person.UpdatedAt, &person.RecentRank, &person.IdentityLabel); err != nil {
 			return nil, err
 		}
 		people = append(people, person)
@@ -588,7 +564,7 @@ func (s *Store) peopleRecentTx(ctx context.Context, tx *sql.Tx, candidates strin
 		if err != nil {
 			return nil, err
 		}
-		people, err = s.peopleByDisplayNameTx(ctx, tx, "person_id IN (SELECT value FROM "+d.arrayValues("$1")+") AND ", []any{string(encoded)}, "", "", limit, visibleOnly, hideLocked, "")
+		people, err = s.peopleByDisplayNameTx(ctx, tx, "person_id IN (SELECT value FROM "+d.arrayValues("$1")+") AND ", []any{string(encoded)}, "", "", limit, visibleOnly, hideLocked)
 		if err != nil {
 			return nil, err
 		}
@@ -640,7 +616,7 @@ func (s *Store) peopleRecentTx(ctx context.Context, tx *sql.Tx, candidates strin
 			}
 			excludedNames = values
 		}
-		unranked, err := s.peopleByDisplayNameTx(ctx, tx, candidates+excluded, append(slices.Clone(args), excludedNames), afterName, afterID, limit-len(people), visibleOnly, hideLocked, "")
+		unranked, err := s.peopleByDisplayNameTx(ctx, tx, candidates+excluded, append(slices.Clone(args), excludedNames), afterName, afterID, limit-len(people), visibleOnly, hideLocked)
 		if err != nil {
 			return nil, err
 		}

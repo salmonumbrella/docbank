@@ -76,13 +76,13 @@ func (s *Store) peopleForFaceTx(ctx context.Context, tx *sql.Tx, options PeopleS
 		if options.RecentFirst {
 			return s.peopleRecentTx(ctx, tx, candidates, args, afterName, afterID, options.AfterRecent, limit, visibleOnly, hideLocked, options.PhotoSummary, prefix)
 		}
-		return s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked, "")
+		return s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked)
 	}
 	var people []PersonSearchResult
 	if options.RecentFirst {
 		people, err = s.peopleRecentTx(ctx, tx, candidates, args, "", "", "", math.MaxInt32, visibleOnly, hideLocked, options.PhotoSummary, prefix)
 	} else {
-		people, err = s.peopleByDisplayNameTx(ctx, tx, candidates, args, "", "", math.MaxInt32, visibleOnly, hideLocked, "")
+		people, err = s.peopleByDisplayNameTx(ctx, tx, candidates, args, "", "", math.MaxInt32, visibleOnly, hideLocked)
 	}
 	if err != nil {
 		return nil, err

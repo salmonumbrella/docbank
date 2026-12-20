@@ -84,6 +84,7 @@ type queryCompiler struct {
 	safeDates            bool
 	postgres             bool
 	photoDisplayMetadata bool
+	nestedSaved          bool
 	photoMetadataSet     bool
 	// photoDisplayNode says n is already the asset's display node, so version
 	// predicates read its current version without looking the display up.
@@ -448,6 +449,7 @@ func (c queryCompiler) compileNearExpression(expression *query.ResolvedExpressio
 }
 
 func (c queryCompiler) compileSavedPredicate(expression *query.ResolvedExpression) (compiledQueryFragment, error) {
+	c.nestedSaved = true
 	nested, err := c.compileResolvedQuery(*expression.Saved)
 	if err != nil {
 		if expressionErr, ok := errors.AsType[*query.ExpressionError](err); ok {
