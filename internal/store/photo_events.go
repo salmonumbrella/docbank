@@ -14,8 +14,8 @@ import (
 // reads, not who writes it, so document builds that move search or duplicate
 // state still count. A table missing here costs one extra refresh, never a stale view.
 var photoUnwatchedTables = map[string][]string{
-	"Photos never reads these job queues and attempt logs": {
-		"text_extraction_queue", "document_event_dirty", "document_event_attempts", "embedding_jobs",
+	"Photos never reads these job queues": {
+		"text_extraction_queue", "embedding_jobs",
 		"vector_index_build_jobs", "mailbox_jobs", "export_jobs", "package_import_jobs", "page_render_jobs",
 	},
 	"Face scan completion records do not change displayed faces": {"photo_face_scans"},

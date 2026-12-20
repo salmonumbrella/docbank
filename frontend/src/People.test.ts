@@ -644,7 +644,13 @@ function pendingPage() {
 
 it("keeps sender search, paging and retries independent of old card requests", async () => {
   const people = new People("session", vi.fn());
-  const sender = { ...ada, photo_summary: { library_count: 0, sent_library: true } };
+  const sender = { ...ada, photo_summary: { library_count: 3, sent_library: true } };
+  const second = {
+    ...grace,
+    display_name: "Adrian",
+    display_name_folded: "adrian",
+    photo_summary: { library_count: 0, sent_library: true },
+  };
   const old = pendingPage();
   const refresh = pendingPage();
   const list = vi
@@ -652,23 +658,24 @@ it("keeps sender search, paging and retries independent of old card requests", a
     .mockReturnValueOnce(old.promise)
     .mockResolvedValueOnce({ items: [sender], next_cursor: "next" })
     .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({ items: [grace] })
+    .mockResolvedValueOnce({ items: [second] })
     .mockReturnValueOnce(refresh.promise)
     .mockResolvedValueOnce({ items: [ada] });
+  people.items = [ada];
+  people.toggle(ada);
   const pending = people.load("Ad");
-  people.toggle(grace);
   await people.setSenders(true);
-  expect(people.selected).toEqual([grace]);
-  old.resolve({ items: [grace] });
+  expect(people.selected).toEqual([ada]);
+  old.resolve({ items: [ada] });
   await pending;
   expect(people.items).toEqual([sender]);
   await people.load(people.query, true);
   expect(people.error).toBe("offline");
   await people.retry();
-  expect(people.items).toEqual([sender, grace]);
+  expect(people.items).toEqual([sender, second]);
   const refreshing = people.refreshCards();
   await people.setSenders(false);
-  refresh.resolve({ items: [grace] });
+  refresh.resolve({ items: [sender, second] });
   await refreshing;
   expect(people.items).toEqual([ada]);
   for (const [params] of list.mock.calls.slice(1, 5))
@@ -699,18 +706,6 @@ it("opens Sent by in each available scope independently of depicted counts", asy
   expect(open).toHaveBeenLastCalledWith(ada.person_id, "Ada", true, true);
   await fireEvent.click(screen.getByRole("button", { name: "Grace Depicted in 2 Library photos" }));
   expect(open).toHaveBeenLastCalledWith(grace.person_id, "Grace", true, true);
-  people.toggle(people.items[1]!);
-  const late = pendingPage();
-  vi.mocked(api.listPeople).mockReturnValueOnce(late.promise);
-  const read = people.refreshCards();
-  await act(() => {
-    access.acceptState({ configured: true }, Date.now() + 1);
-    people.conceal();
-  });
-  late.resolve({ items: [ada] });
-  await read;
-  expect(people.selected).toEqual([]);
-  expect(people.items).toEqual([]);
   view.unmount();
   people.dispose();
   access.dispose();

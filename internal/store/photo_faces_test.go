@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json/v2"
 	"fmt"
 	"slices"
@@ -1277,6 +1278,33 @@ func TestPhotoSenderPrivacy(t *testing.T) {
 	_, err = s.CreateSavedQuery(ctx, "Sender", "", SavedQueryKindQuery, fmt.Appendf(nil, `{"filters":{"people":[{"person_id":%q,"roles":["sender"]}]}}`, id))
 	require.NoError(t, err)
 	require.Empty(t, browsePhotoPage(t, s, `{"syntax":"advanced","text":"NOT saved:Sender"}`).Items)
+
+	// Restore the fresh head and warm the timeline count before an attempt-only write.
+	execStorageTx(t, s, `UPDATE document_people_heads SET node_revision=$1 WHERE content_version_id=$2`, input.NodeRevision, version.ID)
+	events := watchPhotoChanges(t, s)
+	request := PhotoBrowseRequest{Query: value}
+	request.Query.Sort.Field, request.Query.Sort.Direction = "capture_time", "desc"
+	page, err := s.ListPhotoAssets(ctx, request, nil)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, page.Total)
+	target := DocumentEventTarget{
+		ContentVersionID: version.ID, BlobHash: version.BlobHash, MIMEType: version.MimeType,
+		RecordedAt: version.RecordedAt, NodeID: version.NodeID, Size: version.Size, InputEpoch: 1,
+		InputRevision: documentEventDirtyRevision(t, s, version.ID),
+	}
+	require.NoError(t, s.RecordDocumentEventAttempt(ctx, target, requireDocumentEventInputsSHA256(t, s, target), "failed", []byte(`[]`)))
+	page, err = s.ListPhotoAssets(ctx, request, nil)
+	require.NoError(t, err)
+	require.Empty(t, page.Items)
+	require.Zero(t, page.Total)
+	requirePhotoSignal(t, events, "failed sender event attempt")
+	check(0)
+
+	require.NoError(t, s.withStorageTx(ctx, func(tx *sql.Tx) error {
+		return markDocumentEventDirtyTx(ctx, tx, version.ID, "evidence changed")
+	}))
+	requirePhotoSignal(t, events, "sender evidence marked dirty")
+
 	value.Filters.People[0].Roles = []string{"recipient"}
 	_, err = s.ListPhotoAssets(ctx, PhotoBrowseRequest{Query: value}, nil)
 	require.ErrorContains(t, err, "Search roles in Documents")

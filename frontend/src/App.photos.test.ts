@@ -4849,11 +4849,11 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
       disconnect() {}
     },
   );
+  const sender = filter === "sender";
   const ada = person("00000000-0000-4000-8000-000000000001", {
     display_name: "Ada",
     revision: 1,
-    photo_summary:
-      filter === "sender" ? { library_count: 0, sent_library: true } : { library_count: 1 },
+    photo_summary: sender ? { library_count: 0, sent_library: true } : { library_count: 1 },
   });
   const grace = person("00000000-0000-4000-8000-000000000002", {
     display_name: "Grace",
@@ -4861,7 +4861,11 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     photo_summary: { library_count: 1 },
   });
   let rows = [ada, grace];
-  vi.spyOn(api, "listPeople").mockImplementation(async () => ({ items: rows }));
+  vi.spyOn(api, "listPeople").mockImplementation(async (params) => ({
+    items: rows.filter(({ photo_summary }) =>
+      params?.photo_senders ? photo_summary?.sent_library : photo_summary?.library_count,
+    ),
+  }));
   vi.spyOn(api, "renamePerson").mockImplementation(async (_id, request) => {
     const renamed = { ...ada, display_name: request.display_name, revision: 2 };
     rows = [renamed, grace];
@@ -4870,7 +4874,13 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   let finishMerge!: () => void;
   vi.spyOn(api, "mergePerson").mockImplementation(async (_id, request) => {
     await new Promise<void>((resolve) => (finishMerge = resolve));
-    rows = [grace];
+    rows = [
+      {
+        ...grace,
+        revision: grace.revision + 1,
+        photo_summary: sender ? { library_count: 1, sent_library: true } : grace.photo_summary,
+      },
+    ];
     return personMergeReceipt(
       { ...ada, display_name: "Ada Lovelace" },
       grace,
@@ -4883,10 +4893,12 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     if (url.endsWith("/photos/hidden")) return Response.json({ configured: false });
     if (url.endsWith("/photos/albums")) return Response.json([photoAlbum()]);
     if (url.endsWith("/photos/assets/query")) {
+      if (typeof init.body !== "string") throw new Error("Expected a JSON photo query");
+      const { filters, text } = JSON.parse(init.body).query;
       if (
-        JSON.parse(String(init.body)).query.filters?.person_ids?.includes(grace.person_id) ||
-        JSON.parse(String(init.body)).query.filters?.people?.[0]?.person_id === grace.person_id ||
-        JSON.parse(String(init.body)).query.text === "person:Grace"
+        filters?.person_ids?.includes(grace.person_id) ||
+        filters?.people?.[0]?.person_id === grace.person_id ||
+        text === "person:Grace"
       )
         survivorReads++;
       return Response.json({ items: [item], total: 1, facets: [] });
@@ -4901,7 +4913,6 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   render(App);
-  const sender = filter === "sender";
   if (sender) await fireEvent.click(await screen.findByRole("radio", { name: "Sent by" }));
   const adaCard = sender ? "Ada Depicted in 0 Library photos" : "Ada 1 Library photo";
   await fireEvent.click(await screen.findByRole("button", { name: adaCard }));
@@ -4950,8 +4961,15 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   }
   let pendingMerge: Promise<boolean> | undefined;
   const people = peopleLoad.mock.contexts.at(-1) as People;
-  people.toggle(rows[0]!);
-  people.toggle(grace);
+  if (sender) {
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /^Select Ada/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: "In photos" }));
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /^Select Grace/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Sent by" }));
+  } else {
+    people.toggle(rows[0]!);
+    people.toggle(grace);
+  }
   people.startMerge();
   people.keep(grace.person_id);
   people.confirmMerge(true);
