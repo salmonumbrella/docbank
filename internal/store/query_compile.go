@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go.kenn.io/docbank/internal/query"
 )
@@ -84,10 +85,12 @@ type queryCompiler struct {
 	safeDates            bool
 	postgres             bool
 	photoDisplayMetadata bool
+	nestedSaved          bool
 	photoMetadataSet     bool
 	// photoDisplayNode says n is already the asset's display node, so version
 	// predicates read its current version without looking the display up.
 	photoDisplayNode     bool
+	photoSenderState     func() (DocumentEventState, error)
 	photoMetadataDensity func(string) (bool, error)
 	captureSeek          bool
 	pdfOnly              bool
@@ -107,8 +110,14 @@ func (c queryCompiler) compile(
 	}
 	if r, ok := resolver.(queryResolver); ok {
 		c.postgres = r.postgres
-		if !c.photoDisplayMetadata {
-			state, err := effectiveDocumentEventState(ctx, r.q, DocumentEventsDeriverFingerprint)
+		loadState := func() (DocumentEventState, error) {
+			return effectiveDocumentEventState(ctx, r.q, DocumentEventsDeriverFingerprint)
+		}
+		if c.photoDisplayMetadata {
+			// Saved queries share the same freshness fence, even under negation.
+			c.photoSenderState = sync.OnceValues(loadState)
+		} else {
+			state, err := loadState()
 			if err != nil {
 				return CompiledQuery{}, err
 			}
@@ -448,6 +457,7 @@ func (c queryCompiler) compileNearExpression(expression *query.ResolvedExpressio
 }
 
 func (c queryCompiler) compileSavedPredicate(expression *query.ResolvedExpression) (compiledQueryFragment, error) {
+	c.nestedSaved = true
 	nested, err := c.compileResolvedQuery(*expression.Saved)
 	if err != nil {
 		if expressionErr, ok := errors.AsType[*query.ExpressionError](err); ok {
@@ -562,15 +572,21 @@ func (c queryCompiler) compileScalarPredicate(field, value string, start, end in
 func (c queryCompiler) compileQueryFilters(filters query.Filters, start, end int) (compiledQueryFragment, error) {
 	var people compiledQueryFragment
 	if len(filters.People) > 0 {
-		if c.photoDisplayMetadata {
-			return compiledQueryFragment{}, compileExpressionError(start, end, "Search roles in Documents.")
-		}
 		for _, entry := range filters.People {
+			if c.photoDisplayMetadata && (len(entry.Roles) != 1 || entry.Roles[0] != "sender") {
+				return compiledQueryFragment{}, compileExpressionError(start, end, "Search roles in Documents.")
+			}
 			if c.safePeople && slices.Contains(entry.Roles, "blind_copy") {
 				return compiledQueryFragment{}, compileExpressionError(start, end, "Bcc searches are unavailable here.")
 			}
 		}
 		var err error
+		if c.photoSenderState != nil {
+			c.eventState, err = c.photoSenderState()
+			if err != nil {
+				return compiledQueryFragment{}, err
+			}
+		}
 		if people, err = c.compileRoleGroup(filters.People); err != nil {
 			return compiledQueryFragment{}, err
 		}

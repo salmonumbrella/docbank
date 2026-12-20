@@ -38,8 +38,60 @@ func (c queryCompiler) compileRoleGroup(entries []query.PersonFilter) (compiledQ
 		role = `SELECT value FROM jsonb_array_elements_text(j.roles) AS roles(value)`
 	}
 	person := `COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=` + personID + `),` + personID + `)`
-	args := []any{string(raw), document.PersonResolverFingerprint(), c.eventState.InputEpoch, c.eventState.ContractVersion, c.eventState.DeriverFingerprint, document.PersonResolverFingerprint(), c.eventState.InputEpoch, c.eventState.ContractVersion, c.eventState.DeriverFingerprint}
+	fence := []any{document.PersonResolverFingerprint(), c.eventState.InputEpoch, c.eventState.ContractVersion, c.eventState.DeriverFingerprint}
+	args := append([]any{string(raw)}, fence...)
+	if !c.photoDisplayMetadata || c.nestedSaved {
+		args = append(args, fence...)
+	}
+	if c.photoDisplayMetadata {
+		// All requested senders must match the asset, possibly on different files.
+		// A missing match is unknown while any current member lacks a fresh head.
+		match := `n.id IN (
+ WITH requested AS MATERIALIZED (SELECT DISTINCT ` + person + ` person_id FROM ` + entriesSQL + `),
+ sender AS MATERIALIZED (` + photoSenderEdgesSQL(c.postgres) + `)
+ SELECT display.node_id FROM sender
+ ` + senderLookup(c.postgres, "photo_files", "display", "display.asset_id=sender.asset_id") + `
+ GROUP BY display.node_id HAVING COUNT(DISTINCT sender.person_id)=(SELECT COUNT(*) FROM requested)
+ )`
+		// Only nested saved filters can be negated. At the root, both unknown
+		// and false are excluded, so membership alone can drive an indexed seek.
+		if !c.nestedSaved {
+			return compiledQueryFragment{sql: match, args: args}, nil
+		}
+		return compiledQueryFragment{sql: `(CASE WHEN ` + match + ` THEN TRUE WHEN NOT EXISTS(
+ SELECT 1 FROM photo_files display JOIN photo_files member ON member.asset_id=display.asset_id
+ JOIN nodes source ON source.id=member.node_id WHERE display.node_id=n.id AND member.role IN ('image','raw') AND source.trashed_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM nodes n WHERE n.id=source.id AND EXISTS(SELECT 1 FROM ` + freshPeopleHeadSQL("n.current_version_id") + `))) THEN FALSE END)`, args: args}, nil
+	}
 	return compiledQueryFragment{sql: `(CASE WHEN NOT EXISTS(SELECT 1 FROM ` + entriesSQL + ` WHERE (` + c.rolePredicateSQL(person, role) + `) IS NOT TRUE) THEN TRUE WHEN EXISTS(SELECT 1 FROM ` + freshPeopleHeadSQL("cv.version_id") + `) THEN FALSE END)`, args: args}, nil
+}
+
+// Keep sender queries on indexed lookups from the requested identities.
+// Without an explicit join order PostgreSQL can rescan all sender matches
+// for every live node, even when the request names just one person.
+func senderLookup(postgres bool, table, alias, condition string) string {
+	if postgres {
+		return " JOIN LATERAL (SELECT * FROM " + table + " " + alias + " WHERE " + condition + " OFFSET 0) " + alias + " ON TRUE "
+	}
+	return " CROSS JOIN " + table + " " + alias + " ON " + condition + " "
+}
+
+// photoSenderEdgesSQL supplies both People and photo filters. The owning
+// photo query enforces display visibility and Hidden access independently.
+// Even unlocked photos may only contribute non-sensitive sender evidence.
+func photoSenderEdgesSQL(postgres bool) string {
+	// Resolve aliases in reverse once, so the evidence indexes can be
+	// probed by stored person ID.
+	assertions := "sender_ids ids" + senderLookup(postgres, "person_document_assertions", "a", "a.person_id=ids.person_id AND a.role='sender'")
+	published := "sender_ids ids" + senderLookup(postgres, "document_people", "p", "p.person_id=ids.person_id AND p.role='sender'") + senderLookup(postgres, "nodes", "n", "n.id=p.node_id")
+	edges := currentPersonEdgesSQL(assertions, published, "TRUE", "p.sensitive=0", false)
+	return `WITH sender_ids AS MATERIALIZED (SELECT person_id FROM requested UNION ALL
+ SELECT retired_person_id FROM person_aliases WHERE surviving_person_id IN (SELECT person_id FROM requested))
+ SELECT edge.person_id,member.asset_id FROM ` + edges + ` edge
+ ` + senderLookup(postgres, "content_versions", "cv", "cv.version_id=edge.content_version_id") +
+		senderLookup(postgres, "nodes", "source_node", "source_node.id=cv.node_id") +
+		senderLookup(postgres, "photo_files", "member", "member.node_id=source_node.id") + `
+ WHERE ` + currentPhotoSourcePredicate("member", "source_node", "cv.version_id")
 }
 
 func currentPersonAssertionFence(safe bool) string {
@@ -61,8 +113,15 @@ func currentPersonPublishedFence(safe bool) string {
 // currentDocumentPersonEdgesSQL is correlated to the current node and version.
 // Its parameters are the resolver fingerprint and current event state.
 func currentDocumentPersonEdgesSQL(version string, safe bool) string {
-	return `(SELECT COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=a.person_id),a.person_id) AS person_id,a.role FROM person_document_assertions a WHERE a.content_version_id=` + version + ` AND ` + currentPersonAssertionFence(safe) + `
- UNION SELECT COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=p.person_id),p.person_id),p.role FROM document_people p JOIN document_people_heads h ON h.content_version_id=p.content_version_id AND h.generation_id=p.generation_id JOIN document_event_heads eh ON eh.content_version_id=h.content_version_id JOIN document_event_generations eg ON eg.generation_id=eh.generation_id JOIN document_event_attempts ea ON ea.content_version_id=h.content_version_id LEFT JOIN document_event_dirty ed ON ed.content_version_id=h.content_version_id CROSS JOIN document_people_state ps WHERE p.content_version_id=` + version + ` AND ` + currentPersonPublishedFence(safe) + `)`
+	return currentPersonEdgesSQL("person_document_assertions a", "document_people p", "a.content_version_id="+version, "p.content_version_id="+version, safe)
+}
+
+// Documents select by version and photos by sender. Both use the same
+// assertion, generation, freshness and canonical identity rules.
+func currentPersonEdgesSQL(assertions, published, assertionWhere, publishedWhere string, safe bool) string {
+	return `(SELECT COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=a.person_id),a.person_id) AS person_id,a.role,a.content_version_id FROM ` + assertions + ` WHERE ` + assertionWhere + ` AND ` + currentPersonAssertionFence(safe) + `
+ UNION SELECT COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=p.person_id),p.person_id),p.role,p.content_version_id FROM ` + published + `
+ JOIN document_people_heads h ON h.content_version_id=p.content_version_id AND h.generation_id=p.generation_id JOIN document_event_heads eh ON eh.content_version_id=h.content_version_id JOIN document_event_generations eg ON eg.generation_id=eh.generation_id JOIN document_event_attempts ea ON ea.content_version_id=h.content_version_id LEFT JOIN document_event_dirty ed ON ed.content_version_id=h.content_version_id CROSS JOIN document_people_state ps WHERE ` + publishedWhere + ` AND ` + currentPersonPublishedFence(safe) + `)`
 }
 
 func (c queryCompiler) compilePersonPredicate(id string) compiledQueryFragment {

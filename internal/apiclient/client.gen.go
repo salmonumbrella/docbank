@@ -31403,6 +31403,9 @@ type ListPeopleQuery struct {
 	Limit  *int    `json:"limit,omitempty"`
 	Cursor *string `json:"cursor,omitempty"`
 
+	// PhotoSenders List visible photo senders in name order. Requires photo_summary and excludes recent_first and face_id. Counts and portraits still describe depicted people.
+	PhotoSenders *bool `json:"photo_senders,omitempty"`
+
 	// PhotoSummary Return only people with a visible photo, with Library photo counts and one readable card portrait. Include Hidden counts and allow a Hidden portrait while unlocked.
 	PhotoSummary *bool `json:"photo_summary,omitempty"`
 

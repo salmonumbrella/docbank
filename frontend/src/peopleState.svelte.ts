@@ -95,6 +95,18 @@ export class People {
   items = $state.raw<PersonSummary[]>([]);
   // draft is the search box text; query is the search the loaded cards answer.
   draft = $state("");
+  senders = $state(false);
+  setSenders(senders: boolean) {
+    if (this.senders === senders || this.busy) return;
+    this.senders = senders;
+    this.epoch++;
+    this.merge = undefined;
+    this.writeError = "";
+    return this.load();
+  }
+  private get projection() {
+    return { photo_summary: true, ...(this.senders ? { photo_senders: true } : {}) };
+  }
   query = $state("");
   cursor = $state<string>();
   loading = $state(false);
@@ -102,7 +114,7 @@ export class People {
   busy = $state(false);
   writeError = $state("");
   merge = $state.raw<PeopleMerge>();
-  // selected holds up to two people to merge and survives new searches.
+  // selected holds up to two people to merge and survives searches and mode changes.
   selected = $state.raw<PersonSummary[]>([]);
   private controller?: AbortController;
   // epoch changes whenever the cards are concealed, as when Hidden locks, so a
@@ -160,7 +172,7 @@ export class People {
       const reading = this.run(() => {
         request.signal.throwIfAborted();
         return listPeople(
-          { query, limit: peoplePageSize, photo_summary: true, ...(cursor ? { cursor } : {}) },
+          { query, limit: peoplePageSize, ...this.projection, ...(cursor ? { cursor } : {}) },
           { session: this.session, signal: request.signal },
         );
       });
@@ -201,6 +213,7 @@ export class People {
   }
   async refreshCards() {
     if (this.disposed || this.loading || this.access?.lockError) return;
+    this.controller?.abort();
     const request = (this.controller = new AbortController());
     const { query } = this;
     const wanted = Math.max(this.items.length, peoplePageSize);
@@ -211,7 +224,7 @@ export class People {
         const page = await this.run(() => {
           request.signal.throwIfAborted();
           return listPeople(
-            { query, limit: peoplePageSize, photo_summary: true, ...(cursor ? { cursor } : {}) },
+            { query, limit: peoplePageSize, ...this.projection, ...(cursor ? { cursor } : {}) },
             { session: this.session, signal: request.signal },
           );
         });
@@ -266,7 +279,7 @@ export class People {
               {
                 query: name,
                 limit: peoplePageSize,
-                photo_summary: true,
+                ...this.projection,
                 ...(cursor ? { cursor } : {}),
               },
               { session: this.session, signal: this.writer?.signal },

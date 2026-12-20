@@ -14146,6 +14146,10 @@ components:
         library_count:
           format: int64
           type: integer
+        sent_hidden:
+          type: boolean
+        sent_library:
+          type: boolean
       required:
         - library_count
       type: object
@@ -30768,6 +30772,11 @@ paths:
           name: cursor
           schema:
             type: string
+        - description: List visible photo senders in name order. Requires photo_summary and excludes recent_first and face_id. Counts and portraits still describe depicted people.
+          in: query
+          name: photo_senders
+          schema:
+            type: boolean
         - description: Return only people with a visible photo, with Library photo counts and one readable card portrait. Include Hidden counts and allow a Hidden portrait while unlocked.
           in: query
           name: photo_summary

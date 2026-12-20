@@ -1263,6 +1263,7 @@ var backendSuites = []backendSuite{
 			t.Helper()
 			checkPeopleSearchIdentityLabelsRespectEvidenceVisibility(t, newPostgresQueryStore)
 		}},
+		{"PhotoSenders", func(t *testing.T) { t.Helper(); checkPhotoSenders(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkPhotoSenders(t, newPostgresQueryStore) }},
 		{"PeoplePhotoSummary", func(t *testing.T) { t.Helper(); checkPeoplePhotoSummary(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkPeoplePhotoSummary(t, newPostgresQueryStore) }},
 		{"PeoplePhotoSummaryEligibilityAcrossVisibilityAndOrder", func(t *testing.T) {
 			t.Helper()

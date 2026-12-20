@@ -71,7 +71,9 @@ func (s *Store) personPhotoSummaries(ctx context.Context, tx *sql.Tx, people []P
 	summaries := make(map[string]*PersonPhotoSummary, len(people))
 	for i := range people {
 		ids[i] = people[i].PersonID
-		people[i].PhotoSummary = &PersonPhotoSummary{}
+		if people[i].PhotoSummary == nil {
+			people[i].PhotoSummary = &PersonPhotoSummary{}
+		}
 		if unlocked {
 			people[i].PhotoSummary.HiddenCount = new(int64(0))
 		}
@@ -117,4 +119,86 @@ func (s *Store) personPhotoSummaries(ctx context.Context, tx *sql.Tx, people []P
 		summaries[id].Face, summaries[id].FaceHidden = &preview, hidden
 	}
 	return rows.Err()
+}
+
+// Walk the name index in bounded batches. Only matching senders count
+// toward the page limit, including when a whole batch has no photos.
+func (s *Store) photoSendersTx(ctx context.Context, tx *sql.Tx, candidates string, args []any, afterName, afterID string, limit int, visibleOnly, hideLocked bool) ([]PersonSearchResult, error) {
+	state, err := effectiveDocumentEventState(ctx, tx, DocumentEventsDeriverFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	query := s.senderAvailabilitySQL(hideLocked)
+	result := make([]PersonSearchResult, 0, limit)
+	batch := max(64, limit)
+	for {
+		names, err := s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, batch, visibleOnly, hideLocked)
+		if err != nil {
+			return nil, err
+		}
+		if len(names) == 0 {
+			break
+		}
+		byID, err := senderAvailability(ctx, tx, query, names, state)
+		if err != nil {
+			return nil, err
+		}
+		for _, person := range names {
+			person.PhotoSummary = byID[person.PersonID]
+			if person.PhotoSummary != nil {
+				result = append(result, person)
+				if len(result) == limit {
+					return result, nil
+				}
+			}
+		}
+		if len(names) < batch {
+			break
+		}
+		last := names[len(names)-1]
+		afterName, afterID = last.DisplayNameFolded, last.PersonID
+	}
+	return result, nil
+}
+
+func senderAvailability(ctx context.Context, tx *sql.Tx, query string, names []PersonSearchResult, state DocumentEventState) (map[string]*PersonPhotoSummary, error) {
+	ids := make([]string, len(names))
+	byID := make(map[string]*PersonPhotoSummary, len(names))
+	for i := range names {
+		ids[i] = names[i].PersonID
+	}
+	raw, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.QueryContext(ctx, query, string(raw), document.PersonResolverFingerprint(), state.InputEpoch, state.ContractVersion, state.DeriverFingerprint)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		var summary PersonPhotoSummary
+		if err := rows.Scan(&id, &summary.SentLibrary, &summary.SentHidden); err != nil {
+			return nil, err
+		}
+		byID[id] = &summary
+	}
+	return byID, rows.Err()
+}
+
+func (s *Store) senderAvailabilitySQL(hideLocked bool) string {
+	visible := "TRUE"
+	if hideLocked {
+		visible = photoVisibilityPredicate(false)
+	}
+	pg := s.postgresSchema != ""
+	return `WITH requested AS MATERIALIZED (SELECT value person_id FROM ` + (metadataJSONDialect{postgres: pg}).arrayValues("$1") + `),
+ sender AS MATERIALIZED (` + bindCompiledPostgresRead(photoSenderEdgesSQL(pg), 1) + `)
+ SELECT sender.person_id,COUNT(CASE WHEN a.hidden_at IS NULL THEN 1 END)>0,
+ COUNT(CASE WHEN a.hidden_at IS NOT NULL THEN 1 END)>0
+ FROM sender
+ ` + senderLookup(pg, "photo_assets", "a", "a.asset_id=sender.asset_id") +
+		senderLookup(pg, "photo_files", "f", "f.file_id=a.display_file_id") +
+		senderLookup(pg, "nodes", "n", "n.id=f.node_id") + ` WHERE ` + photoBrowseLiveDisplay + ` AND ` + visible + ` GROUP BY sender.person_id`
 }

@@ -652,6 +652,12 @@ To compare photos side by side, select 2 to 8 photos and choose **Compare** in t
 
 ### People in photos
 
+Open **Photos → People** and choose **Sent by** to find photos someone sent, even if they never appear in them. Search by name and select a card to open the matching Library photos. **Clear filters** removes the sender filter. Switch back to **In photos** to browse by who appears in a photo.
+
+Card counts and portraits always describe who appears in photos. A sender can have a count of zero. Only current, visible images and RAW files contribute matches. A paired RAW and JPEG appear once, and the same photo can appear under several senders.
+
+Unlock **Hidden** to include senders of hidden photos. A sender with only hidden matches opens **Hidden** directly. When both views have matches, choose **Sent in Hidden** on the card to open the hidden ones.
+
 Once a photo preview loads, choose **Add face** to draw a face box. Drag a box around the face, or focus the photo's face control, position it with the arrow keys, and press **Enter**. Press **Escape** to cancel placement. If a create request has an uncertain result, choose **Retry face** or press **Enter** to retry the same box; new placements wait until the pending request resolves.
 
 In the inspector's **People** section, pick a name from the search results or choose **Create person**. Each face has its own name picker. Creating a person and naming the face save together, so a revision conflict creates neither. After an uncertain response, the picker reloads the face before letting you make another choice.

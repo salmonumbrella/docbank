@@ -5,6 +5,7 @@
     Modal,
     PageHeader,
     RadioGroup,
+    SegmentedControl,
     Spinner,
     TextInput,
     Typeahead,
@@ -42,7 +43,7 @@
   }: {
     people: People;
     cache: PhotoPreviewCache;
-    onperson: (id: string, name: string, hidden?: boolean) => void;
+    onperson: (id: string, name: string, hidden?: boolean, sender?: boolean) => void;
   } = $props();
   let editing = $state.raw<PersonSummary>();
   let name = $state("");
@@ -272,9 +273,13 @@
 {/snippet}
 {#snippet counts(person: PersonSummary)}
   {@const summary = person.photo_summary}
-  <span class="count"
-    >{summary?.library_count ?? 0} Library {summary?.library_count === 1 ? "photo" : "photos"}</span
-  >
+  <span class="count">
+    {#if people.senders}Depicted in<br />{/if}
+    {summary?.library_count ?? 0} Library {summary?.library_count === 1 ? "photo" : "photos"}
+    {#if people.senders && unlocked && summary?.hidden_count}
+      · {summary.hidden_count} Hidden
+    {/if}
+  </span>
 {/snippet}
 
 <main class="people-workspace" aria-label="People" {@attach overlayScrollbars({ axis: "both" })}>
@@ -292,6 +297,21 @@
         </form>
       {/snippet}
     </PageHeader>
+    <div class="people-mode">
+      <SegmentedControl
+        ariaLabel="Show people"
+        value={people.senders ? "sender" : "depicted"}
+        options={[
+          { value: "depicted", label: "In photos" },
+          { value: "sender", label: "Sent by" },
+        ]}
+        disabled={people.busy}
+        onchange={(value) => {
+          close();
+          void people.setSenders(value === "sender");
+        }}
+      />
+    </div>
   </div>
   {#if people.faceSetup.plan || people.faceSetup.error}
     <section class="suggestions face-setup" aria-labelledby="face-setup-title">
@@ -412,7 +432,18 @@
           type="button"
           class="person-open"
           onclick={() =>
-            onperson(person.person_id, person.display_name, !person.photo_summary?.library_count)}
+            people.senders
+              ? onperson(
+                  person.person_id,
+                  person.display_name,
+                  !person.photo_summary?.sent_library,
+                  true,
+                )
+              : onperson(
+                  person.person_id,
+                  person.display_name,
+                  !person.photo_summary?.library_count,
+                )}
         >
           {@render portrait(person)}
           <strong
@@ -425,7 +456,18 @@
           >
           {@render counts(person)}
         </button>
-        {#if unlocked && person.photo_summary && (person.photo_summary.hidden_count ?? 0) > 0}<button
+        {#if people.senders}
+          {#if unlocked && person.photo_summary?.sent_hidden}
+            {#if person.photo_summary.sent_library}
+              <button
+                class="hidden-count"
+                type="button"
+                onclick={() => onperson(person.person_id, person.display_name, true, true)}
+                >Sent in Hidden</button
+              >
+            {:else}<span class="count hidden-only">Hidden only</span>{/if}
+          {/if}
+        {:else if unlocked && person.photo_summary && (person.photo_summary.hidden_count ?? 0) > 0}<button
             class="hidden-count"
             type="button"
             onclick={() => onperson(person.person_id, person.display_name, true)}
@@ -827,6 +869,10 @@
   }
   /* The header draws no rule: the person cards below supply their own top
      edges, and a rule a few pixels above them would read as a second line. */
+  .people-mode {
+    display: flex;
+    margin-top: var(--space-3);
+  }
   .people-header {
     padding: var(--space-6) var(--space-7) var(--space-5);
   }
@@ -873,6 +919,9 @@
     text-decoration: none;
     gap: 8px;
     padding: 12px;
+  }
+  .hidden-only {
+    margin-inline: 12px;
   }
   .hidden-count {
     margin: 0 12px;

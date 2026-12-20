@@ -86,7 +86,22 @@ func TestMsgvaultSenderUploadAndSearch(t *testing.T) {
 		require.Equal(t, "published", people.State)
 		return people
 	}
+	browser := map[string]string{"X-Api-Key": "", api.WebSessionHeader: issueWebSession(t, ts)}
+	const senderPath = "/api/v1/people?photo_summary=true&photo_senders=true"
+	senderPage := func(path string) api.PersonPage {
+		t.Helper()
+		response, body := get(t, ts, path, browser)
+		require.Equal(t, http.StatusOK, response.StatusCode, body)
+		var page api.PersonPage
+		require.NoError(t, json.Unmarshal([]byte(body), &page))
+		return page
+	}
+	for _, path := range []string{"/api/v1/people?photo_senders=true", senderPath + "&recent_first=true", senderPath + "&face_id=" + version, senderPath + "&photo_senders=false"} {
+		response, _ := get(t, ts, path, browser)
+		require.NotEqual(t, http.StatusOK, response.StatusCode)
+	}
 	people := facts()
+	require.Empty(t, senderPage(senderPath).Items)
 	require.Empty(t, people.Edges)
 	require.Len(t, people.Unresolved, 1)
 	require.Equal(t, "msgvault_sender", people.Unresolved[0].EvidenceKind)
@@ -100,6 +115,21 @@ func TestMsgvaultSenderUploadAndSearch(t *testing.T) {
 	require.Len(t, people.Edges, 1)
 	require.Equal(t, p.PersonID, people.Edges[0].PersonID)
 	require.Equal(t, "source_asserted", people.Edges[0].Basis)
+	checkSender := func(want int) {
+		t.Helper()
+		page := senderPage(senderPath + "&query=Vendor")
+		require.Len(t, page.Items, want)
+		if want > 0 {
+			require.Equal(t, p.PersonID, page.Items[0].PersonID)
+			require.Equal(t, &api.PersonPhotoSummary{SentLibrary: true}, page.Items[0].PhotoSummary)
+		}
+		response, body := do(t, ts, http.MethodPost, "/api/v1/photos/assets/query", browser, api.PhotoBrowseRequest{Query: api.QueryPayload(`{"filters":{"people":[{"person_id":"` + p.PersonID + `","roles":["sender"]}]}}`)})
+		require.Equal(t, http.StatusOK, response.StatusCode, body)
+		var grid api.PhotoBrowsePage
+		require.NoError(t, json.Unmarshal([]byte(body), &grid))
+		require.Len(t, grid.Items, want)
+	}
+	checkSender(1)
 	p, _, err = s.PersonByID(ctx, p.PersonID)
 	require.NoError(t, err)
 	_, err = s.LinkExternalIdentity(ctx, store.PersonExternalIdentity{PersonID: p.PersonID, System: "msgvault", ArchiveID: archive, UID: "vendor-uid", UIDKind: "vcard_uid", UIDState: "current"}, p.Revision)
@@ -110,6 +140,7 @@ func TestMsgvaultSenderUploadAndSearch(t *testing.T) {
 	require.NoError(t, err)
 	params.Sender = &api.MsgvaultSender{Kind: "vcard_uid", Value: "vendor-uid", SentAt: "2026-01-03T03:04:05Z", Revision: 1}
 	require.EqualValues(t, 2, send(params, master, http.StatusOK))
+	checkSender(0) // Updated source evidence awaits publication.
 	require.ErrorIs(t, s.MarkDocumentPeopleFailed(ctx, old, "derivation_failed"), store.ErrPeopleInputsChanged)
 	require.Len(t, facts().Edges, 1)
 	_, body = get(t, ts, "/api/v1/versions/"+version+"/people?disclosure=full", nil)
@@ -169,6 +200,13 @@ func TestMsgvaultSenderUploadAndSearch(t *testing.T) {
 	require.EqualValues(t, 1, send(secondOccurrence, master, http.StatusOK))
 	photoPeople := facts()
 	require.Len(t, photoPeople.Edges, 2)
+	checkSender(1)
+	page := senderPage(senderPath + "&limit=1")
+	require.NotEmpty(t, page.NextCursor)
+	require.Len(t, senderPage(senderPath+"&limit=1&cursor="+page.NextCursor).Items, 1)
+	response, payload := get(t, ts, "/api/v1/people?photo_summary=true&cursor="+page.NextCursor, browser)
+	require.Equal(t, 422, response.StatusCode, payload)
+	require.Equal(t, "cursor_expired", decodeProblem(t, payload).Code)
 	require.ElementsMatch(t, []string{p.PersonID, second.PersonID}, []string{photoPeople.Edges[0].PersonID, photoPeople.Edges[1].PersonID})
 	require.Equal(t, 1, search("Synthetic Vendor"))
 	require.Equal(t, 1, search("Synthetic Second"))
@@ -186,6 +224,7 @@ func TestMsgvaultSenderUploadAndSearch(t *testing.T) {
 	require.Len(t, people.Edges, 1)
 	require.Len(t, people.Assertions, 1)
 	require.Equal(t, "suppress", people.Assertions[0].Action)
+	checkSender(0)
 	require.Zero(t, search("Synthetic Vendor"))
 }
 

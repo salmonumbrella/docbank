@@ -4831,6 +4831,7 @@ it("closes Hidden setup and reports an expired session after a 401 save", async 
 
 const personLibraryViews = [
   "absorbed",
+  "sender",
   "absorbed behind Albums",
   "absorbed behind album",
   "survivor",
@@ -4848,10 +4849,11 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
       disconnect() {}
     },
   );
+  const sender = filter === "sender";
   const ada = person("00000000-0000-4000-8000-000000000001", {
     display_name: "Ada",
     revision: 1,
-    photo_summary: { library_count: 1 },
+    photo_summary: sender ? { library_count: 0, sent_library: true } : { library_count: 1 },
   });
   const grace = person("00000000-0000-4000-8000-000000000002", {
     display_name: "Grace",
@@ -4859,7 +4861,11 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     photo_summary: { library_count: 1 },
   });
   let rows = [ada, grace];
-  vi.spyOn(api, "listPeople").mockImplementation(async () => ({ items: rows }));
+  vi.spyOn(api, "listPeople").mockImplementation(async (params) => ({
+    items: rows.filter(({ photo_summary }) =>
+      params?.photo_senders ? photo_summary?.sent_library : photo_summary?.library_count,
+    ),
+  }));
   vi.spyOn(api, "renamePerson").mockImplementation(async (_id, request) => {
     const renamed = { ...ada, display_name: request.display_name, revision: 2 };
     rows = [renamed, grace];
@@ -4868,7 +4874,13 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   let finishMerge!: () => void;
   vi.spyOn(api, "mergePerson").mockImplementation(async (_id, request) => {
     await new Promise<void>((resolve) => (finishMerge = resolve));
-    rows = [grace];
+    rows = [
+      {
+        ...grace,
+        revision: grace.revision + 1,
+        photo_summary: sender ? { library_count: 1, sent_library: true } : grace.photo_summary,
+      },
+    ];
     return personMergeReceipt(
       { ...ada, display_name: "Ada Lovelace" },
       grace,
@@ -4881,9 +4893,12 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     if (url.endsWith("/photos/hidden")) return Response.json({ configured: false });
     if (url.endsWith("/photos/albums")) return Response.json([photoAlbum()]);
     if (url.endsWith("/photos/assets/query")) {
+      if (typeof init.body !== "string") throw new Error("Expected a JSON photo query");
+      const { filters, text } = JSON.parse(init.body).query;
       if (
-        JSON.parse(String(init.body)).query.filters?.person_ids?.includes(grace.person_id) ||
-        JSON.parse(String(init.body)).query.text === "person:Grace"
+        filters?.person_ids?.includes(grace.person_id) ||
+        filters?.people?.[0]?.person_id === grace.person_id ||
+        text === "person:Grace"
       )
         survivorReads++;
       return Response.json({ items: [item], total: 1, facets: [] });
@@ -4898,21 +4913,35 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   render(App);
-  await fireEvent.click(await screen.findByRole("button", { name: "Ada 1 Library photo" }));
-  await screen.findByText("Person: Ada");
+  if (sender) await fireEvent.click(await screen.findByRole("radio", { name: "Sent by" }));
+  const adaCard = sender ? "Ada Depicted in 0 Library photos" : "Ada 1 Library photo";
+  await fireEvent.click(await screen.findByRole("button", { name: adaCard }));
+  await screen.findByText(sender ? "Sent by: Ada" : "Person: Ada");
   const library = query.mock.contexts.at(-1) as Photos;
-  expect(library.query.filters.person_ids).toEqual([ada.person_id]);
+  if (sender)
+    expect(library.query.filters.people).toEqual([{ person_id: ada.person_id, roles: ["sender"] }]);
+  else expect(library.query.filters.person_ids).toEqual([ada.person_id]);
   await fireEvent.click(screen.getByRole("button", { name: /^People$/ }));
-  await screen.findByRole("button", { name: "Ada 1 Library photo" });
-  if (filter === "absorbed") {
+  await screen.findByRole("button", { name: adaCard });
+  if (filter === "absorbed" || sender) {
     const people = peopleLoad.mock.contexts.at(-1) as People;
     await act(async () => {
       await people.rename(ada, "Ada Lovelace");
     });
-    await screen.findByRole("button", { name: "Ada Lovelace 1 Library photo" });
-    expect(library.personFilter).toEqual({ id: ada.person_id, name: "Ada Lovelace" });
-    await fireEvent.click(screen.getByRole("button", { name: "Ada Lovelace 1 Library photo" }));
-    await screen.findByText("Person: Ada Lovelace");
+    await screen.findByRole("button", {
+      name: sender ? "Ada Lovelace Depicted in 0 Library photos" : "Ada Lovelace 1 Library photo",
+    });
+    expect(library.personFilter).toEqual({
+      ...(sender ? { sender: true } : {}),
+      id: ada.person_id,
+      name: "Ada Lovelace",
+    });
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: sender ? "Ada Lovelace Depicted in 0 Library photos" : "Ada Lovelace 1 Library photo",
+      }),
+    );
+    await screen.findByText(sender ? "Sent by: Ada Lovelace" : "Person: Ada Lovelace");
     await fireEvent.click(screen.getByRole("button", { name: /^People$/ }));
   }
   if (filter === "survivor") {
@@ -4932,8 +4961,15 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   }
   let pendingMerge: Promise<boolean> | undefined;
   const people = peopleLoad.mock.contexts.at(-1) as People;
-  people.toggle(rows[0]!);
-  people.toggle(grace);
+  if (sender) {
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /^Select Ada/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: "In photos" }));
+    await fireEvent.click(await screen.findByRole("checkbox", { name: /^Select Grace/ }));
+    await fireEvent.click(screen.getByRole("radio", { name: "Sent by" }));
+  } else {
+    people.toggle(rows[0]!);
+    people.toggle(grace);
+  }
   people.startMerge();
   people.keep(grace.person_id);
   people.confirmMerge(true);
@@ -4945,7 +4981,7 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     const album = filter === "absorbed behind album";
     await fireEvent.click(screen.getByRole("button", { name: album ? /^Trip/ : /^Albums$/ }));
     await screen.findByRole("heading", { name: album ? "Trip" : "Albums" });
-  } else if (filter !== "absorbed") {
+  } else if (filter !== "absorbed" && !sender) {
     const readsBeforeNavigation = survivorReads;
     await fireEvent.click(screen.getByRole("button", { name: /^Library$/ }));
     if (filter === "survivor") await screen.findByText("Person: Grace");
@@ -4961,6 +4997,17 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   await waitFor(() => expect(survivorReads).toBe(readsBeforeMerge + 1));
   if (filter === "text") {
     expect(library.query.text).toBe("person:Grace");
+    return;
+  }
+  if (sender) {
+    expect(library.query.filters.people).toEqual([
+      { person_id: grace.person_id, roles: ["sender"] },
+    ]);
+    await fireEvent.click(screen.getByRole("button", { name: /^Library$/ }));
+    await screen.findByText("Sent by: Grace");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(library.personFilter).toBeUndefined();
+    expect(library.query.filters.people).toBeUndefined();
     return;
   }
   await waitFor(() => expect(library.query.filters.person_ids).toEqual([grace.person_id]));

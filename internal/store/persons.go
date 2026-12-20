@@ -301,6 +301,8 @@ type PersonSearchResult struct {
 }
 
 type PersonPhotoSummary struct {
+	SentLibrary  bool               `json:"sent_library,omitzero"`
+	SentHidden   bool               `json:"sent_hidden,omitzero"`
 	HiddenCount  *int64             `json:"hidden_count,omitzero"`
 	FaceHidden   bool               `json:"face_hidden,omitzero"`
 	LibraryCount int64              `json:"library_count"`
@@ -315,6 +317,7 @@ type PeopleSearchOptions struct {
 	RecentFirst  bool
 	AfterRecent  string
 	PhotoSummary bool
+	PhotoSenders bool
 	GridRecipe   string
 }
 
@@ -359,7 +362,8 @@ func (s *Store) personHasPhotoSQL(unlocked bool, walkerAlias string) string {
 // recent-first when requested. It also returns the Hidden scope the page used,
 // or nil when the page doesn't depend on it.
 func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, afterID string, limit int, visibleOnly bool, options PeopleSearchOptions) ([]PersonSearchResult, *PhotoHiddenState, error) {
-	if !utf8.ValidString(query) || len(query) > document.MaxPersonDisplayNameBytes || limit < 1 || limit > 251 ||
+	if options.PhotoSenders && (!options.PhotoSummary || options.RecentFirst || options.FaceID != "") ||
+		!utf8.ValidString(query) || len(query) > document.MaxPersonDisplayNameBytes || limit < 1 || limit > 251 ||
 		(afterName == "") != (afterID == "") || (!options.RecentFirst && options.FaceID == "" && options.AfterRecent != "") {
 		return nil, nil, ErrInvalidPerson
 	}
@@ -374,7 +378,7 @@ func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, after
 		hideLocked := scope != nil && scope.ExpiresAt == nil
 		// The recent walk adds its own photo check, reusing its evidence joins.
 		prefix := document.FoldPersonName(query)
-		photosOnly := options.PhotoSummary && !options.RecentFirst
+		photosOnly := options.PhotoSummary && !options.RecentFirst && !options.PhotoSenders
 		// Per-person checks slow down when the people they walk have only
 		// Hidden photos, so locked pages with Hidden photos use the full set.
 		// Look for them only with a passcode; the scan costs every page.
@@ -407,6 +411,8 @@ func (s *Store) PeopleByDisplayName(ctx context.Context, query, afterName, after
 			people, err = s.peopleForFaceTx(ctx, tx, options, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked, prefix)
 		} else if options.RecentFirst {
 			people, err = s.peopleRecentTx(ctx, tx, candidates, args, afterName, afterID, options.AfterRecent, limit, visibleOnly, hideLocked, options.PhotoSummary, prefix)
+		} else if options.PhotoSenders {
+			people, err = s.photoSendersTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked)
 		} else {
 			people, err = s.peopleByDisplayNameTx(ctx, tx, candidates, args, afterName, afterID, limit, visibleOnly, hideLocked)
 		}

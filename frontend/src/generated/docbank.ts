@@ -5848,6 +5848,8 @@ export interface PersonPhotoSummary {
   /** @nullable */
   hidden_count?: number | null;
   library_count: number;
+  sent_hidden?: boolean;
+  sent_library?: boolean;
 }
 
 export interface PersonSummary {
@@ -10893,6 +10895,10 @@ query?: string;
  */
 limit?: number;
 cursor?: string;
+/**
+ * List visible photo senders in name order. Requires photo_summary and excludes recent_first and face_id. Counts and portraits still describe depicted people.
+ */
+photo_senders?: boolean;
 /**
  * Return only people with a visible photo, with Library photo counts and one readable card portrait. Include Hidden counts and allow a Hidden portrait while unlocked.
  */

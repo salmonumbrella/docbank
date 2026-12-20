@@ -1288,7 +1288,13 @@
     }
   }
 
-  let pendingPerson = $state<{ id: string; name: string; hidden: boolean; scope?: number }>();
+  let pendingPerson = $state<{
+    id: string;
+    name: string;
+    hidden: boolean;
+    sender: boolean;
+    scope?: number;
+  }>();
   function applyPersonPhotos() {
     if (!pendingPerson) return false;
     if (
@@ -1313,13 +1319,19 @@
         ...photos.query,
         text: "",
         sort: photoSearchSort({ text: "", syntax: photos.query.syntax }),
-        filters: { person_ids: [pendingPerson.id] },
+        filters: pendingPerson.sender
+          ? { people: [{ person_id: pendingPerson.id, roles: ["sender"] }] }
+          : { person_ids: [pendingPerson.id] },
       })
     ) {
       pendingPerson = undefined;
       return false;
     }
-    photos.personFilter = { id: pendingPerson.id, name: pendingPerson.name };
+    photos.personFilter = {
+      id: pendingPerson.id,
+      name: pendingPerson.name,
+      ...(pendingPerson.sender ? { sender: true } : {}),
+    };
     pendingPerson = undefined;
     return true;
   }
@@ -1333,7 +1345,7 @@
     }
     if (hiddenMode && hiddenWorkspace?.activePhotos() && pendingPerson) untrack(applyPersonPhotos);
   });
-  function openPersonPhotos(personID: string, name: string, hidden = hiddenMode) {
+  function openPersonPhotos(personID: string, name: string, hidden = hiddenMode, sender = false) {
     const photos = activePhotos();
     if (photos?.hiding || photos?.trashing) {
       pendingPerson = undefined;
@@ -1343,11 +1355,18 @@
       return;
     }
     if (retainedPhotoEditor() && !retainedPhotoEditor()!.canChangeTarget()) return;
-    pendingPerson = { id: personID, name, hidden, scope: hidden ? hiddenAccess?.scope : undefined };
+    pendingPerson = {
+      id: personID,
+      name,
+      hidden,
+      sender,
+      scope: hidden ? hiddenAccess?.scope : undefined,
+    };
     // A refused filter clears pendingPerson and keeps the current view.
     if (applyPersonPhotos() || pendingPerson) navigatePhotos(hidden ? "/photos/hidden" : "/photos");
   }
   function onpersonchanged(id: string, name: string, survivorID = id) {
+    if (pendingPerson?.id === id) pendingPerson = { ...pendingPerson, id: survivorID, name };
     const faces = activePhotos()?.faceEditor;
     if (faces?.version) void faces.load(faces.version);
     const affected = new Set([activePhotos(), ...siblingPhotoLists()]);
@@ -1358,19 +1377,27 @@
       hiddenWorkspace?.activePhotos(),
     ])) {
       if (!photos) continue;
-      if (photos.personFilter?.id === id) photos.personFilter = { id: survivorID, name };
-      if (survivorID !== id && photos.query.filters.person_ids?.includes(id)) {
+      if (photos.personFilter?.id === id)
+        photos.personFilter = { ...photos.personFilter, id: survivorID, name };
+      const { people, person_ids } = photos.query.filters;
+      if (
+        survivorID !== id &&
+        (person_ids?.includes(id) || people?.some((entry) => entry.person_id === id))
+      ) {
         void photos.setQuery({
           ...photos.query,
           filters: {
             ...photos.query.filters,
-            person_ids: [
-              ...new Set(
-                photos.query.filters.person_ids.map((personID) =>
-                  personID === id ? survivorID : personID,
-                ),
-              ),
-            ],
+            person_ids: person_ids
+              ? [
+                  ...new Set(
+                    person_ids.map((personID) => (personID === id ? survivorID : personID)),
+                  ),
+                ]
+              : undefined,
+            people: people?.map((entry) =>
+              entry.person_id === id ? { ...entry, person_id: survivorID } : entry,
+            ),
           },
         });
       } else if (affected.has(photos) && photos.dependsOnPeople) void refreshForPeople(photos);
@@ -4617,7 +4644,11 @@
       else if (photos?.culling && photos.cull?.complete) title = "Pass complete";
       else if (photoID || photos?.culling) title = (photoValidated && photoName) || "Photo";
       else if (mapMode) title = mapAlbumID && scopedAlbum ? `Map · ${scopedAlbum.name}` : "Map";
-      else if (person && photos?.query.filters.person_ids?.includes(person.id))
+      else if (
+        person &&
+        photos &&
+        (person.sender || photos.query.filters.person_ids?.includes(person.id))
+      )
         title = photoValidated ? `${person.name} · Photos` : "Person photos";
       else if (albumID) title = (photoValidated && scopedAlbum?.name) || "Album";
       else title = "Photos";

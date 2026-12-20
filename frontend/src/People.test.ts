@@ -633,3 +633,113 @@ it("closes the review sheet when the Hidden scope changes", async () => {
   await done();
   access.dispose();
 });
+
+function pendingPage() {
+  let resolve!: (page: api.PersonPage) => void;
+  const promise = new Promise<api.PersonPage>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it("keeps sender search, paging and retries independent of old card requests", async () => {
+  const people = new People("session", vi.fn());
+  const sender = { ...ada, photo_summary: { library_count: 3, sent_library: true } };
+  const second = {
+    ...grace,
+    display_name: "Adrian",
+    display_name_folded: "adrian",
+    photo_summary: { library_count: 0, sent_library: true },
+  };
+  const old = pendingPage();
+  const refresh = pendingPage();
+  const list = vi
+    .spyOn(api, "listPeople")
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce({ items: [sender], next_cursor: "next" })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ items: [second] })
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValueOnce({ items: [ada] });
+  people.items = [ada];
+  people.toggle(ada);
+  const pending = people.load("Ad");
+  await people.setSenders(true);
+  expect(people.selected).toEqual([ada]);
+  old.resolve({ items: [ada] });
+  await pending;
+  expect(people.items).toEqual([sender]);
+  await people.load(people.query, true);
+  expect(people.error).toBe("offline");
+  await people.retry();
+  expect(people.items).toEqual([sender, second]);
+  const refreshing = people.refreshCards();
+  await people.setSenders(false);
+  refresh.resolve({ items: [sender, second] });
+  await refreshing;
+  expect(people.items).toEqual([ada]);
+  for (const [params] of list.mock.calls.slice(1, 5))
+    expect(params).toMatchObject({ query: "Ad", photo_summary: true, photo_senders: true });
+  expect(list.mock.calls[3]![0]?.cursor).toBe("next");
+  expect(list.mock.calls[5]![0]?.cursor).toBeUndefined();
+  people.dispose();
+});
+
+it("opens Sent by in each available scope independently of depicted counts", async () => {
+  const access = unlockedAccess();
+  const people = new People("session", vi.fn(), access);
+  const cache = new PhotoPreviewCache("session", vi.fn());
+  const open = vi.fn();
+  vi.spyOn(api, "listPeople").mockResolvedValue({
+    items: [
+      { ...ada, photo_summary: { library_count: 0, sent_library: true, sent_hidden: true } },
+      { ...grace, photo_summary: { library_count: 2, sent_hidden: true } },
+    ],
+  });
+  const view = render(PeopleView, { people, cache, onperson: open });
+  await fireEvent.click(screen.getByRole("radio", { name: "Sent by" }));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "Ada Depicted in 0 Library photos" }),
+  );
+  expect(open).toHaveBeenLastCalledWith(ada.person_id, "Ada", false, true);
+  await fireEvent.click(screen.getByRole("button", { name: "Sent in Hidden" }));
+  expect(open).toHaveBeenLastCalledWith(ada.person_id, "Ada", true, true);
+  await fireEvent.click(screen.getByRole("button", { name: "Grace Depicted in 2 Library photos" }));
+  expect(open).toHaveBeenLastCalledWith(grace.person_id, "Grace", true, true);
+  view.unmount();
+  people.dispose();
+  access.dispose();
+  await cache.dispose();
+});
+
+it("merges a depicted person with a sender selected in another mode", async () => {
+  const people = new People("session", vi.fn());
+  const sender = { ...grace, photo_summary: { library_count: 0, sent_library: true } };
+  people.items = [ada];
+  vi.spyOn(api, "listPeople").mockImplementation(async (params) => ({
+    items: params?.photo_senders ? [sender] : [ada],
+  }));
+  const merge = vi
+    .spyOn(api, "mergePerson")
+    .mockImplementation(async (_, request) =>
+      personMergeReceipt(sender, ada, request.operation_id),
+    );
+  const cache = new PhotoPreviewCache("session", vi.fn());
+  const view = render(PeopleView, { people, cache, onperson: vi.fn() });
+  await fireEvent.click(screen.getByRole("checkbox", { name: /^Select Ada/ }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Sent by" }));
+  await fireEvent.click(await screen.findByRole("checkbox", { name: /^Select Grace/ }));
+  await fireEvent.click(screen.getByRole("radio", { name: "In photos" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Merge" }));
+  const dialog = within(screen.getByRole("dialog", { name: "Merge people" }));
+  await fireEvent.click(dialog.getByRole("radio", { name: /^Keep Ada/ }));
+  await fireEvent.click(dialog.getByRole("checkbox", { name: "Confirm merge" }));
+  await fireEvent.click(dialog.getByRole("button", { name: "Merge" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(merge.mock.calls[0]![0]).toBe(ada.person_id);
+  expect(merge.mock.calls[0]![1].absorbed_person_id).toBe(grace.person_id);
+  expect(people.selected).toEqual([]);
+  view.unmount();
+  people.dispose();
+  await cache.dispose();
+});

@@ -411,55 +411,73 @@ it("reports sign-in expiry", async () => {
   people.dispose();
 });
 
-it.each(["rename", "merge", "load"])("conceals names after a late %s response", async (action) => {
-  let reject!: (cause: Error) => void;
-  let finish!: (page: api.PersonPage) => void;
-  const read = vi.spyOn(api, "listPeople");
-  if (action === "load")
-    read.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
-  else if (action === "merge")
-    vi.spyOn(api, "mergePerson").mockImplementation(
-      () =>
-        new Promise((_, fail) => {
-          reject = fail;
-        }),
-    );
-  else
-    vi.spyOn(api, "renamePerson").mockImplementation(
-      () =>
-        new Promise((_, fail) => {
-          reject = fail;
-        }),
-    );
-  const people = new People("session", vi.fn());
-  people.items = [ada, grace];
-  merging(people);
-  const pending =
-    action === "load"
-      ? people.load("Grace")
-      : action === "merge"
-        ? people.submitMerge()
-        : people.rename(ada, "Ada L");
-  people.conceal();
-  if (action === "load") finish({ items: [grace] });
-  else reject(new APIError("Invalid input", 422, "validation"));
-  await pending;
-  expect(people.items).toEqual([]);
-  expect(people.selected).toEqual([]);
-  expect(people.merge).toBeUndefined();
-  expect(people.writeError).toBe("");
-  expect(people.busy).toBe(false);
-  if (action === "load") {
-    expect(read).toHaveBeenCalledOnce();
-    expect(read.mock.calls[0]![1]!.signal!.aborted).toBe(true);
-  } else expect(read).not.toHaveBeenCalled();
-  people.dispose();
-});
+it.each(["rename", "merge", "load", "sender refresh"])(
+  "conceals names after a late %s response",
+  async (action) => {
+    let reject!: (cause: Error) => void;
+    let finish!: (page: api.PersonPage) => void;
+    const reading = action === "load" || action === "sender refresh";
+    const read = vi.spyOn(api, "listPeople");
+    if (reading)
+      read.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            finish = resolve;
+          }),
+      );
+    else if (action === "merge")
+      vi.spyOn(api, "mergePerson").mockImplementation(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      );
+    else
+      vi.spyOn(api, "renamePerson").mockImplementation(
+        () =>
+          new Promise((_, fail) => {
+            reject = fail;
+          }),
+      );
+    const access = action === "sender refresh" ? new HiddenAccess("session", vi.fn()) : undefined;
+    access?.acceptState({ configured: true, expires_in: 60, expires_at: "later" }, Date.now());
+    const people = new People("session", vi.fn(), access);
+    const sender = { ...grace, photo_summary: { library_count: 2, sent_hidden: true } };
+    let pending;
+    if (action === "sender refresh") {
+      people.senders = true;
+      people.items = [sender];
+      people.toggle(sender);
+      pending = people.refreshCards();
+      await vi.waitFor(() => expect(finish).toBeDefined());
+      access?.acceptState({ configured: true }, Date.now() + 1);
+    } else {
+      people.items = [ada, grace];
+      merging(people);
+      pending =
+        action === "load"
+          ? people.load("Grace")
+          : action === "merge"
+            ? people.submitMerge()
+            : people.rename(ada, "Ada L");
+    }
+    people.conceal();
+    if (reading) finish({ items: [action === "load" ? grace : sender] });
+    else reject(new APIError("Invalid input", 422, "validation"));
+    await pending;
+    expect(people.items).toEqual([]);
+    expect(people.selected).toEqual([]);
+    expect(people.merge).toBeUndefined();
+    expect(people.writeError).toBe("");
+    expect(people.busy).toBe(false);
+    if (reading) {
+      expect(read).toHaveBeenCalledOnce();
+      expect(read.mock.calls[0]![1]!.signal!.aborted).toBe(true);
+    } else expect(read).not.toHaveBeenCalled();
+    people.dispose();
+    access?.dispose();
+  },
+);
 
 it.each([true, false])(
   "confirms a lost rename response after leaving People, committed=%s",
