@@ -1339,6 +1339,57 @@ export interface CiteRequest {
   title?: string;
 }
 
+export interface DocumentReference {
+  content_sha256: string;
+  content_version_id: string;
+  end_rune: number;
+  node_id: number;
+  start_rune: number;
+  vault_uid: string;
+}
+
+export interface Reference {
+  docbank?: DocumentReference;
+  kind: string;
+  rendition?: TextCitation;
+  version: number;
+}
+
+export interface CitingEntry {
+  id: string;
+  reference: Reference;
+}
+
+export interface CitingIssue {
+  /**
+     * @minItems 1
+     * @maxItems 64
+     */
+  entries: CitingEntry[];
+  qualified_ref: string;
+  /** @maxLength 512 */
+  title: string;
+  uid: string;
+}
+
+export interface Citing {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @maxItems 8 */
+  issues: CitingIssue[];
+  /** @maxLength 1024 */
+  next_cursor?: string;
+}
+
+export interface CitingRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /** @maxLength 1024 */
+  cursor?: string;
+  /** @minimum 1 */
+  node_id: number;
+}
+
 export interface ClaimBackupRepositoryRequest {
   /** A URL to the JSON Schema for this object. */
   readonly $schema?: string;
@@ -1642,22 +1693,6 @@ export interface Issue {
   short_id: string;
   title: string;
   uid: string;
-}
-
-export interface DocumentReference {
-  content_sha256: string;
-  content_version_id: string;
-  end_rune: number;
-  node_id: number;
-  start_rune: number;
-  vault_uid: string;
-}
-
-export interface Reference {
-  docbank?: DocumentReference;
-  kind: string;
-  rendition?: TextCitation;
-  version: number;
 }
 
 export interface Evidence {
@@ -14810,6 +14845,44 @@ return sessionJSON<Context>(getGetKataContextUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(contextRequest)
+  }
+);}
+
+
+
+export const getListKataIssuesUrl = () => {
+
+
+
+
+  return `/api/v1/kata/issues`
+}
+
+/**
+ * @summary List Kata issues citing a document in this vault
+ */
+export const listKataIssues = async (citingRequest: CitingRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<Citing> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<Citing>(getListKataIssuesUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(citingRequest)
   }
 );}
 

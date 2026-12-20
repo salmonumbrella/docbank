@@ -309,6 +309,17 @@ to the first item that did not fit. It does not shorten quotes to fit a page.
 See the [MCP report guide](../usage/mcp.md#frozen-search-reports) for continuation
 and client limits.
 
+For Kata citation lookup, one Docbank page covers one oldest-first Kata page.
+A scoped credential retries global search with all visible project IDs in one
+query so a single cursor covers the scan. Kata binds those IDs to the cursor.
+If it rejects a continuation, the caller must restart. Filtering by vault and
+node can leave an empty page with a valid continuation.
+
+The eight-issue limit leaves room for both MCP copies of 64 references per
+issue and a 512-character title. Kata strips metadata from compact rows over
+64 KiB. Docbank reads those issues individually and fails the page if a read
+fails, since silently skipping an oversized row could hide citations.
+
 ### Photo browsing and preview reads
 
 `POST /api/v1/photos/assets/query` accepts a strict QueryV1 `query`, coverage selection, a page size, optional `jump_month`, `cursor`, `snapshot_id`, `stacks`, `projection`, and `hidden` flag. Ordinary pages allow up to 250 rows. `projection: "map"` allows up to 1,000 rows per page. Hidden queries require a current unlock and bind that visibility in the cursor. The shared query resolver and compiler evaluate ordinary predicates against each current live member and photo metadata predicates against the selected display file. Store projects those matches to included assets with a live display member. The first live page counts the entire population in the same lexical-generation read snapshot; signed cursors retain that total for later live pages. Sorting starts from indexed capture, import, name, modification, size or media-type keys, then checks only each candidate asset's members. Capture sort keys and local capture dates are projected once from validated source metadata. Optional content duplicate collapse runs after photo scoping and before asset projection. See [photo asset browsing](../usage/photos.md#browse-photo-assets-over-http) for `jump_month` requirements and continuation.

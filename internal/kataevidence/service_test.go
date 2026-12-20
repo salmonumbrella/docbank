@@ -12,6 +12,7 @@ import (
 	"go.kenn.io/kata/pkg/katatest"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -434,4 +435,92 @@ func TestCiteContainsEveryQuoteLineEnding(t *testing.T) {
 			})
 		}
 	}
+}
+
+func citingMetadata(t *testing.T, entries ...Entry) map[string]jsontext.Value {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"version": 1, "entries": entries})
+	require.NoError(t, err)
+	return map[string]jsontext.Value{MetadataKey: data}
+}
+
+func TestCitingFiltersSavedReferencesAcrossProjects(t *testing.T) {
+	original, rendition := nativeReference(), renditionReference()
+	otherNode, otherVault := nativeReference(), renditionReference()
+	otherNode.Docbank.NodeID++
+	otherVault.Rendition.VaultUID[0]++
+	metadata := citingMetadata(t, Entry{ID: ID(original), Reference: original},
+		Entry{ID: ID(otherNode), Reference: otherNode}, Entry{ID: ID(otherVault), Reference: otherVault},
+		Entry{ID: "invalid", Reference: original}, Entry{ID: ID(rendition), Reference: rendition})
+	k := newTestKata(t, nil, "")
+	primary, err := k.Create(t.Context(), "primary", strings.Repeat("🙂", 513), "", metadata)
+	require.NoError(t, err)
+	k.ref = primary.QualifiedRef
+	_, err = k.api.CloseIssue(t.Context(), &generated.CloseIssueRequestOptions{
+		PathParams: &generated.CloseIssuePath{ProjectID: k.projectID, Ref: k.ref},
+		Body: &generated.CloseIssueBody{Actor: new("docbank"), Reason: new(generated.CloseActionRequestBodyReasonWontfix),
+			Message: new("The synthetic pricing decision was superseded by a later review.")}})
+	require.NoError(t, err)
+	project, err := k.api.InitProject(t.Context(), &generated.InitProjectRequestOptions{Body: &generated.InitProjectBody{Name: new("other"), Actor: new("docbank")}})
+	require.NoError(t, err)
+	other, err := k.api.CreateIssue(t.Context(), &generated.CreateIssueRequestOptions{
+		PathParams: &generated.CreateIssuePath{ProjectID: strconv.FormatInt(project.Project.ID, 10)},
+		Body:       &generated.CreateIssueBody{Actor: new("docbank"), Title: "Follow up", Metadata: map[string]any{MetadataKey: metadata[MetadataKey]}}})
+	require.NoError(t, err)
+	_, err = k.Create(t.Context(), "unsupported", "Future evidence", "", map[string]jsontext.Value{MetadataKey: jsontext.Value(`{"version":2}`)})
+	require.NoError(t, err)
+
+	a := &memoryArchive{}
+	s := Service{Kata: k, Archive: a}
+	page, err := s.Citing(t.Context(), CitingRequest{NodeID: 2})
+	require.NoError(t, err)
+	require.Empty(t, page.NextCursor)
+	require.Len(t, page.Issues, 2)
+	require.Equal(t, k.ref, page.Issues[0].QualifiedRef)
+	require.Equal(t, strings.Repeat("🙂", 511)+"…", page.Issues[0].Title)
+	require.Equal(t, "other#"+other.Issue.ShortID, page.Issues[1].QualifiedRef)
+	for _, issue := range page.Issues {
+		require.Equal(t, []CitingEntry{{ID: ID(original), Reference: original}, {ID: ID(rendition), Reference: rendition}}, issue.Entries)
+	}
+	require.Zero(t, a.reads)
+	page, err = s.Citing(t.Context(), CitingRequest{NodeID: 42})
+	require.NoError(t, err)
+	require.Equal(t, Citing{Issues: []CitingIssue{}}, page)
+}
+
+func TestCitingContinuesPastEmptyPageAndReadsOversizedRows(t *testing.T) {
+	k := newTestKata(t, nil, "")
+	for i := range CitingPageSize {
+		_, err := k.Create(t.Context(), strconv.Itoa(i), fmt.Sprintf("Other %d", i), "", citingMetadata(t))
+		require.NoError(t, err)
+	}
+	var entries []Entry
+	for i := range 18 {
+		ref := nativeReference()
+		ref.Docbank.StartRune, ref.Docbank.EndRune = i, i+MaxChars
+		entries = append(entries, Entry{ID: ID(ref), Reference: ref, Quote: strings.Repeat("🙂", MaxChars)})
+	}
+	metadata := citingMetadata(t, entries...)
+	require.Greater(t, len(metadata[MetadataKey]), 64<<10)
+	_, err := k.Create(t.Context(), "large", "Large evidence", "", metadata)
+	require.NoError(t, err)
+	s := Service{Kata: k, Archive: &memoryArchive{}}
+	first, err := s.Citing(t.Context(), CitingRequest{NodeID: 2})
+	require.NoError(t, err)
+	require.Empty(t, first.Issues)
+	require.NotEmpty(t, first.NextCursor)
+	last, err := s.Citing(t.Context(), CitingRequest{NodeID: 2, Cursor: first.NextCursor})
+	require.NoError(t, err)
+	require.Empty(t, last.NextCursor)
+	require.Len(t, last.Issues, 1)
+	require.Len(t, last.Issues[0].Entries, len(entries))
+}
+
+func TestCitingRejectsInvalidRequests(t *testing.T) {
+	for _, r := range []CitingRequest{{}, {NodeID: 1, Cursor: "\xff"}, {NodeID: 1, Cursor: strings.Repeat("🙂", 257)}} {
+		_, err := (Service{Archive: &memoryArchive{}}).Citing(t.Context(), r)
+		require.ErrorIs(t, err, ErrInvalid)
+	}
+	_, err := (Service{}).Citing(t.Context(), CitingRequest{NodeID: 1})
+	require.ErrorIs(t, err, ErrInvalid)
 }

@@ -22,7 +22,7 @@ func TestSupportedSchemaAcceptsCompatibleMinors(t *testing.T) {
 		minor := hegel.Draw(ht, hegel.Integers(21, math.MaxInt))
 		patch := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("0.%d.%d", minor, patch)
-		if !supportedSchema(version) {
+		if !parseSchema(version).supports(21) {
 			ht.Fatalf("compatible schema %q was rejected", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -33,7 +33,7 @@ func TestSupportedSchemaRejectsBelowMinimum(t *testing.T) {
 		minor := hegel.Draw(ht, hegel.Integers(0, 20))
 		patch := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("0.%d.%d", minor, patch)
-		if supportedSchema(version) {
+		if parseSchema(version).supports(21) {
 			ht.Fatalf("schema %q below the minimum was accepted", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -45,7 +45,7 @@ func TestSupportedSchemaRejectsNewerMajors(t *testing.T) {
 		minor := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		patch := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("%d.%d.%d", major, minor, patch)
-		if supportedSchema(version) {
+		if parseSchema(version).supports(21) {
 			ht.Fatalf("newer major schema %q was accepted", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -58,7 +58,7 @@ func TestSupportedSchemaPrefixAndMetadataPreserveAdmission(t *testing.T) {
 		patch := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("%d.%d.%d", major, minor, patch)
 		build := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
-		if supportedSchema(fmt.Sprintf("v%s+build-%d", version, build)) != supportedSchema(version) {
+		if parseSchema(fmt.Sprintf("v%s+build-%d", version, build)).supports(21) != parseSchema(version).supports(21) {
 			ht.Fatalf("prefix and build metadata changed admission of %q", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -70,7 +70,7 @@ func TestSupportedSchemaAcceptsLaterMinorPrereleases(t *testing.T) {
 		patch := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		rc := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("0.%d.%d-rc.%d", minor, patch, rc)
-		if !supportedSchema(version) {
+		if !parseSchema(version).supports(21) {
 			ht.Fatalf("prerelease %q above the floor was rejected", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -81,7 +81,7 @@ func TestSupportedSchemaAcceptsLaterPatchPrereleases(t *testing.T) {
 		patch := hegel.Draw(ht, hegel.Integers(1, math.MaxInt))
 		rc := hegel.Draw(ht, hegel.Integers(0, math.MaxInt))
 		version := fmt.Sprintf("0.21.%d-rc.%d", patch, rc)
-		if !supportedSchema(version) {
+		if !parseSchema(version).supports(21) {
 			ht.Fatalf("prerelease %q above the floor was rejected", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -96,7 +96,7 @@ func TestSupportedSchemaRejectsMalformedNumericCores(t *testing.T) {
 		malformation := hegel.Draw(ht, hegel.SampledFrom([]string{"", "+1", "-1", " 1", "１", "18446744073709551616", "01"}))
 		parts[component] = malformation
 		version := fmt.Sprintf("%s.%s.%s", parts[0], parts[1], parts[2])
-		if supportedSchema(version) {
+		if parseSchema(version).supports(21) {
 			ht.Fatalf("malformed numeric core %q was accepted", version)
 		}
 	}, hegel.WithDatabase(t.TempDir()))
@@ -117,7 +117,7 @@ func TestClientSchemaGateCoversEveryRemoteOperation(t *testing.T) {
 			http.Error(w, "unexpected operation", http.StatusInternalServerError)
 		}))
 		defer server.Close()
-		for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker"} {
+		for _, operation := range []string{"get", "create", "patch", "comment", "comments", "marker", "list"} {
 			c := NewClient(config.KataConnection{Endpoint: server.URL, APIKey: "synthetic-key", Project: "docbank"})
 			err := schemaOperation(t.Context(), c, operation)
 			if err == nil || err.Error() != "unsupported Kata API schema: require >=0.21.0, <1.0.0" || operationRequests.Load() != 0 {

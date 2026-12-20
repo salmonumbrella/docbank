@@ -42,8 +42,8 @@ func TestToolSchemas(t *testing.T) {
 // Budgets fit the current catalog exactly; a larger catalog needs a reviewed
 // raise.
 const (
-	defaultToolCatalogBudget  = 164_647
-	allWriteToolCatalogBudget = 262_730
+	defaultToolCatalogBudget  = 168_435
+	allWriteToolCatalogBudget = 266_518
 )
 
 func listCatalogThroughClient(t *testing.T, server *Server) *sdkmcp.ListToolsResult {
@@ -150,7 +150,7 @@ func TestDefaultToolCatalogIsFixedBoundedAndReadOnly(t *testing.T) {
 		"match_answer_cards",
 		"read_document_content", "get_original_download_url",
 		"resolve_text_citation", "check_answer", "get_text_outline", "read_text_section",
-		"get_kata_context",
+		"get_kata_context", "list_kata_issues",
 		"get_export_plan", "get_export_problems",
 		"get_report_summary", "get_report_dates",
 		"get_export_status",
@@ -171,7 +171,7 @@ func TestDefaultToolCatalogIsFixedBoundedAndReadOnly(t *testing.T) {
 		assert.True(t, tool.Annotations.ReadOnlyHint)
 		assert.Equal(t, tool.Name != "get_original_download_url", tool.Annotations.IdempotentHint)
 		assert.Equal(t, new(false), tool.Annotations.DestructiveHint)
-		openWorld := tool.Name == "get_kata_context" || tool.Name == "search_documents" || tool.Name == "answer_question" ||
+		openWorld := tool.Name == "get_kata_context" || tool.Name == "list_kata_issues" || tool.Name == "search_documents" || tool.Name == "answer_question" ||
 			strings.Contains(tool.Name, "_hosted_")
 		assert.Equal(t, new(openWorld), tool.Annotations.OpenWorldHint, tool.Name)
 		assertSchemaContract(t, tool.InputSchema)

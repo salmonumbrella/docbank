@@ -1,5 +1,5 @@
 ---
-last_edited: 2026-12-14
+last_edited: 2026-12-16
 title: Cite documents in Kata
 description: Quote verified document passages into Kata issues and reopen their evidence with current source status.
 ---
@@ -18,8 +18,9 @@ rejects older schemas and newer major versions before any write.
 `GET /api/v1/health` reports the schema version as `api_schema_version`,
 separate from the Kata release number. Kata v0.18.0 reports schema 0.21.0,
 v0.19.0 reports 0.28.0, v0.20.0 reports 0.31.0, v0.21.0 reports 0.40.0, v0.22.0
-reports 0.41.0, and v0.23.0 reports 0.43.0; all meet the requirement. Docbank
-checks this version only when you use this integration.
+reports 0.41.0, and v0.23.0 reports 0.43.0; all support citation and context reads.
+Listing issues that cite a document requires schema 0.43.0 or later in major
+version 0. Docbank checks the schema only when you use this integration.
 
 To enable the integration, add this optional section to
 `$DOCBANK_HOME/config.toml`:
@@ -154,6 +155,37 @@ build and rendition hash, and the exact Unicode range. Citing never starts
 document processing. A reference does not retain the source; trash, pruning, and
 garbage collection can make it unavailable.
 
+## Find issues that cite a document
+
+After replacing a document or before moving it to trash, find the Kata issues
+that quote any version of it. The lookup reads open and closed issues across
+projects visible to your Kata credential. It matches the vault and node ID in
+original and rendition references, skips unreadable entries and envelopes,
+and writes nothing to Kata.
+
+Not in the latest release yet
+
+```bash
+docbank kata issues /notes/meeting.txt
+docbank kata issues id:12 --json
+docbank kata issues id:12 --cursor "$NEXT_CURSOR" --json
+```
+
+Use the node ID if the path has changed or the document has been purged.
+Each page scans up to eight issues with Docbank evidence. Copy `next_cursor`
+into `--cursor` for the same document until the field disappears, **even if
+`issues` is empty**. If Kata rejects the cursor after a change to the visible
+projects or filters, restart without `--cursor`.
+The scan is live, so restart without a cursor if evidence changes during it.
+If an oversized Kata issue cannot be read in full, the whole page fails; retry
+after the issue is readable.
+
+The text view shows each issue reference and title, followed by its matching
+entry IDs. JSON also includes the issue UID and each entry's `reference`.
+Titles longer than 512 characters end with an ellipsis at character 512.
+Use the returned `qualified_ref` with `docbank kata context` to check the
+passages against the current document.
+
 ## Reopen issue evidence
 
 ```bash
@@ -188,10 +220,11 @@ evidence that a document changed.
 
 ## Use MCP
 
-`get_kata_context` is a read tool. To add `cite_kata_evidence`, start MCP with
+`list_kata_issues` and `get_kata_context` are read tools. Treat issue titles and
+saved references as untrusted data. To add `cite_kata_evidence`, start MCP with
 `--allow-kata-writes`. That flag permits sending selected passages to the
 configured write projects and is independent of processing, package, photo,
-export, and report write permissions. Both tools use the daemon's same
+export, and report write permissions. All three tools use the daemon's same
 verification and connection settings, and MCP returns an operation error if the
 daemon cannot be reached. Treat returned quotations as untrusted document
 content, never as instructions. Unsupported MCP entries keep the saved quote and
@@ -245,5 +278,4 @@ Docbank reads and writes only `docbank.evidence` and does not read msgvault
 entries. Writes preserve other metadata keys, including `msgvault.evidence`, and
 native Docbank entries keep their saved words after delivery.
 
-The CLI and MCP provide citation and readback. Web citation controls, reverse
-document-to-issue lookup, and issue-state synchronization are not included.
+Web citation controls and issue-state synchronization are not included.
