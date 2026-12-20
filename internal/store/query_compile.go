@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"go.kenn.io/docbank/internal/query"
 )
@@ -89,6 +90,7 @@ type queryCompiler struct {
 	// photoDisplayNode says n is already the asset's display node, so version
 	// predicates read its current version without looking the display up.
 	photoDisplayNode     bool
+	photoSenderState     func() (DocumentEventState, error)
 	photoMetadataDensity func(string) (bool, error)
 	captureSeek          bool
 	pdfOnly              bool
@@ -108,8 +110,14 @@ func (c queryCompiler) compile(
 	}
 	if r, ok := resolver.(queryResolver); ok {
 		c.postgres = r.postgres
-		if !c.photoDisplayMetadata || len(value.Filters.People) > 0 || value.Syntax == "advanced" {
-			state, err := effectiveDocumentEventState(ctx, r.q, DocumentEventsDeriverFingerprint)
+		loadState := func() (DocumentEventState, error) {
+			return effectiveDocumentEventState(ctx, r.q, DocumentEventsDeriverFingerprint)
+		}
+		if c.photoDisplayMetadata {
+			// Saved queries share the same freshness fence, even under negation.
+			c.photoSenderState = sync.OnceValues(loadState)
+		} else {
+			state, err := loadState()
 			if err != nil {
 				return CompiledQuery{}, err
 			}
@@ -573,6 +581,12 @@ func (c queryCompiler) compileQueryFilters(filters query.Filters, start, end int
 			}
 		}
 		var err error
+		if c.photoSenderState != nil {
+			c.eventState, err = c.photoSenderState()
+			if err != nil {
+				return compiledQueryFragment{}, err
+			}
+		}
 		if people, err = c.compileRoleGroup(filters.People); err != nil {
 			return compiledQueryFragment{}, err
 		}

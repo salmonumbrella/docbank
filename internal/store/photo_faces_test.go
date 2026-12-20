@@ -1281,6 +1281,7 @@ func TestPhotoSenderPrivacy(t *testing.T) {
 
 	// Restore the fresh head and warm the timeline count before an attempt-only write.
 	execStorageTx(t, s, `UPDATE document_people_heads SET node_revision=$1 WHERE content_version_id=$2`, input.NodeRevision, version.ID)
+	require.Len(t, browsePhotoPage(t, s, `{"syntax":"advanced","text":"saved:Sender"}`).Items, 1)
 	events := watchPhotoChanges(t, s)
 	request := PhotoBrowseRequest{Query: value}
 	request.Query.Sort.Field, request.Query.Sort.Direction = "capture_time", "desc"
