@@ -633,3 +633,84 @@ it("closes the review sheet when the Hidden scope changes", async () => {
   await done();
   access.dispose();
 });
+
+function pendingPage() {
+  let resolve!: (page: api.PersonPage) => void;
+  const promise = new Promise<api.PersonPage>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+it("keeps sender search, paging and retries independent of old card requests", async () => {
+  const people = new People("session", vi.fn());
+  const sender = { ...ada, photo_summary: { library_count: 0, sent_library: true } };
+  const old = pendingPage();
+  const refresh = pendingPage();
+  const list = vi
+    .spyOn(api, "listPeople")
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce({ items: [sender], next_cursor: "next" })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ items: [grace] })
+    .mockReturnValueOnce(refresh.promise)
+    .mockResolvedValueOnce({ items: [ada] });
+  const pending = people.load("Ad");
+  people.toggle(grace);
+  await people.setSenders(true);
+  expect(people.selected).toEqual([]);
+  old.resolve({ items: [grace] });
+  await pending;
+  expect(people.items).toEqual([sender]);
+  await people.load(people.query, true);
+  expect(people.error).toBe("offline");
+  await people.retry();
+  expect(people.items).toEqual([sender, grace]);
+  const refreshing = people.refreshCards();
+  await people.setSenders(false);
+  refresh.resolve({ items: [grace] });
+  await refreshing;
+  expect(people.items).toEqual([ada]);
+  for (const [params] of list.mock.calls.slice(1, 5))
+    expect(params).toMatchObject({ query: "Ad", photo_summary: true, photo_senders: true });
+  expect(list.mock.calls[3]![0]?.cursor).toBe("next");
+  expect(list.mock.calls[5]![0]?.cursor).toBeUndefined();
+  people.dispose();
+});
+
+it("opens Sent by in each available scope independently of depicted counts", async () => {
+  const access = unlockedAccess();
+  const people = new People("session", vi.fn(), access);
+  const cache = new PhotoPreviewCache("session", vi.fn());
+  const open = vi.fn();
+  vi.spyOn(api, "listPeople").mockResolvedValue({
+    items: [
+      { ...ada, photo_summary: { library_count: 0, sent_library: true, sent_hidden: true } },
+      { ...grace, photo_summary: { library_count: 2, sent_hidden: true } },
+    ],
+  });
+  const view = render(PeopleView, { people, cache, onperson: open });
+  await fireEvent.click(screen.getByRole("radio", { name: "Sent by" }));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "Ada Depicted in 0 Library photos" }),
+  );
+  expect(open).toHaveBeenLastCalledWith(ada.person_id, "Ada", false, true);
+  await fireEvent.click(screen.getByRole("button", { name: "Sent in Hidden" }));
+  expect(open).toHaveBeenLastCalledWith(ada.person_id, "Ada", true, true);
+  await fireEvent.click(screen.getByRole("button", { name: "Grace Depicted in 2 Library photos" }));
+  expect(open).toHaveBeenLastCalledWith(grace.person_id, "Grace", true, true);
+  const late = pendingPage();
+  vi.mocked(api.listPeople).mockReturnValueOnce(late.promise);
+  const read = people.refreshCards();
+  await act(() => {
+    access.acceptState({ configured: true }, Date.now() + 1);
+    people.conceal();
+  });
+  late.resolve({ items: [ada] });
+  await read;
+  expect(people.items).toEqual([]);
+  view.unmount();
+  people.dispose();
+  access.dispose();
+  await cache.dispose();
+});

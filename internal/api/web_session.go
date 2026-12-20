@@ -846,7 +846,7 @@ func photoFaceBrowserRequestAllowed(r *http.Request) bool {
 			return false
 		}
 		for key, entries := range values {
-			if (key != "query" && key != "limit" && key != "cursor" && key != "photo_summary" && key != "recent_first" && key != "face_id") || len(entries) != 1 {
+			if (key != "query" && key != "limit" && key != "cursor" && key != "photo_senders" && key != "photo_summary" && key != "recent_first" && key != "face_id") || len(entries) != 1 {
 				return false
 			}
 		}

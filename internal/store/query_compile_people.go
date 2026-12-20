@@ -39,7 +39,38 @@ func (c queryCompiler) compileRoleGroup(entries []query.PersonFilter) (compiledQ
 	}
 	person := `COALESCE((SELECT surviving_person_id FROM person_aliases WHERE retired_person_id=` + personID + `),` + personID + `)`
 	args := []any{string(raw), document.PersonResolverFingerprint(), c.eventState.InputEpoch, c.eventState.ContractVersion, c.eventState.DeriverFingerprint, document.PersonResolverFingerprint(), c.eventState.InputEpoch, c.eventState.ContractVersion, c.eventState.DeriverFingerprint}
+	if c.photoDisplayMetadata {
+		// All requested senders must match the asset, possibly on different files.
+		// A missing match is unknown while any current member lacks a fresh head.
+		return compiledQueryFragment{sql: `(CASE WHEN n.id IN (
+ WITH requested AS MATERIALIZED (SELECT DISTINCT ` + person + ` person_id FROM ` + entriesSQL + `)
+ SELECT display.node_id FROM (` + photoSenderEdgesSQL() + `) sender
+ JOIN requested ON requested.person_id=sender.person_id
+ JOIN photo_files display ON display.asset_id=sender.asset_id
+ GROUP BY display.node_id HAVING COUNT(DISTINCT sender.person_id)=(SELECT COUNT(*) FROM requested)
+ ) THEN TRUE WHEN NOT EXISTS(
+ SELECT 1 FROM photo_files display JOIN photo_files member ON member.asset_id=display.asset_id
+ JOIN nodes source ON source.id=member.node_id WHERE display.node_id=n.id AND member.role IN ('image','raw') AND source.trashed_at IS NULL
+ AND NOT EXISTS(SELECT 1 FROM nodes n WHERE n.id=source.id AND EXISTS(SELECT 1 FROM ` + freshPeopleHeadSQL("n.current_version_id") + `))) THEN FALSE END)`, args: args}, nil
+	}
 	return compiledQueryFragment{sql: `(CASE WHEN NOT EXISTS(SELECT 1 FROM ` + entriesSQL + ` WHERE (` + c.rolePredicateSQL(person, role) + `) IS NOT TRUE) THEN TRUE WHEN EXISTS(SELECT 1 FROM ` + freshPeopleHeadSQL("cv.version_id") + `) THEN FALSE END)`, args: args}, nil
+}
+
+// photoSenderEdgesSQL supplies both People and photo filters. The owning
+// photo query enforces display visibility and Hidden access independently.
+// Even unlocked photos may only contribute non-sensitive sender evidence.
+func photoSenderEdgesSQL() string {
+	return `SELECT COALESCE(alias.surviving_person_id,edge.person_id) person_id,member.asset_id
+ FROM (SELECT a.person_id,a.content_version_id FROM person_document_assertions a
+ WHERE a.role='sender' AND ` + currentPersonAssertionFence(false) + `
+ UNION ALL SELECT p.person_id,p.content_version_id FROM document_people p
+ JOIN content_versions v ON v.version_id=p.content_version_id JOIN nodes n ON n.id=v.node_id
+ WHERE p.role='sender' AND p.sensitive=0 AND EXISTS(SELECT 1 FROM ` + freshPeopleHeadSQL("p.content_version_id") + ` AND h.generation_id=p.generation_id)) edge
+ JOIN content_versions cv ON cv.version_id=edge.content_version_id
+ JOIN nodes source_node ON source_node.id=cv.node_id
+ JOIN photo_files member ON member.node_id=source_node.id
+ LEFT JOIN person_aliases alias ON alias.retired_person_id=edge.person_id
+ WHERE ` + currentPhotoSourcePredicate("member", "source_node", "cv.version_id")
 }
 
 func currentPersonAssertionFence(safe bool) string {

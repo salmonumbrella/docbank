@@ -4831,6 +4831,7 @@ it("closes Hidden setup and reports an expired session after a 401 save", async 
 
 const personLibraryViews = [
   "absorbed",
+  "sender",
   "absorbed behind Albums",
   "absorbed behind album",
   "survivor",
@@ -4851,7 +4852,8 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   const ada = person("00000000-0000-4000-8000-000000000001", {
     display_name: "Ada",
     revision: 1,
-    photo_summary: { library_count: 1 },
+    photo_summary:
+      filter === "sender" ? { library_count: 0, sent_library: true } : { library_count: 1 },
   });
   const grace = person("00000000-0000-4000-8000-000000000002", {
     display_name: "Grace",
@@ -4883,6 +4885,7 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     if (url.endsWith("/photos/assets/query")) {
       if (
         JSON.parse(String(init.body)).query.filters?.person_ids?.includes(grace.person_id) ||
+        JSON.parse(String(init.body)).query.filters?.people?.[0]?.person_id === grace.person_id ||
         JSON.parse(String(init.body)).query.text === "person:Grace"
       )
         survivorReads++;
@@ -4898,21 +4901,36 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1000);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   render(App);
-  await fireEvent.click(await screen.findByRole("button", { name: "Ada 1 Library photo" }));
-  await screen.findByText("Person: Ada");
+  const sender = filter === "sender";
+  if (sender) await fireEvent.click(await screen.findByRole("radio", { name: "Sent by" }));
+  const adaCard = sender ? "Ada Depicted in 0 Library photos" : "Ada 1 Library photo";
+  await fireEvent.click(await screen.findByRole("button", { name: adaCard }));
+  await screen.findByText(sender ? "Sent by: Ada" : "Person: Ada");
   const library = query.mock.contexts.at(-1) as Photos;
-  expect(library.query.filters.person_ids).toEqual([ada.person_id]);
+  if (sender)
+    expect(library.query.filters.people).toEqual([{ person_id: ada.person_id, roles: ["sender"] }]);
+  else expect(library.query.filters.person_ids).toEqual([ada.person_id]);
   await fireEvent.click(screen.getByRole("button", { name: /^People$/ }));
-  await screen.findByRole("button", { name: "Ada 1 Library photo" });
-  if (filter === "absorbed") {
+  await screen.findByRole("button", { name: adaCard });
+  if (filter === "absorbed" || sender) {
     const people = peopleLoad.mock.contexts.at(-1) as People;
     await act(async () => {
       await people.rename(ada, "Ada Lovelace");
     });
-    await screen.findByRole("button", { name: "Ada Lovelace 1 Library photo" });
-    expect(library.personFilter).toEqual({ id: ada.person_id, name: "Ada Lovelace" });
-    await fireEvent.click(screen.getByRole("button", { name: "Ada Lovelace 1 Library photo" }));
-    await screen.findByText("Person: Ada Lovelace");
+    await screen.findByRole("button", {
+      name: sender ? "Ada Lovelace Depicted in 0 Library photos" : "Ada Lovelace 1 Library photo",
+    });
+    expect(library.personFilter).toEqual({
+      ...(sender ? { sender: true } : {}),
+      id: ada.person_id,
+      name: "Ada Lovelace",
+    });
+    await fireEvent.click(
+      screen.getByRole("button", {
+        name: sender ? "Ada Lovelace Depicted in 0 Library photos" : "Ada Lovelace 1 Library photo",
+      }),
+    );
+    await screen.findByText(sender ? "Sent by: Ada Lovelace" : "Person: Ada Lovelace");
     await fireEvent.click(screen.getByRole("button", { name: /^People$/ }));
   }
   if (filter === "survivor") {
@@ -4945,7 +4963,7 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
     const album = filter === "absorbed behind album";
     await fireEvent.click(screen.getByRole("button", { name: album ? /^Trip/ : /^Albums$/ }));
     await screen.findByRole("heading", { name: album ? "Trip" : "Albums" });
-  } else if (filter !== "absorbed") {
+  } else if (filter !== "absorbed" && !sender) {
     const readsBeforeNavigation = survivorReads;
     await fireEvent.click(screen.getByRole("button", { name: /^Library$/ }));
     if (filter === "survivor") await screen.findByText("Person: Grace");
@@ -4961,6 +4979,17 @@ it.each(personLibraryViews)("refreshes the %s photo filter after People edits", 
   await waitFor(() => expect(survivorReads).toBe(readsBeforeMerge + 1));
   if (filter === "text") {
     expect(library.query.text).toBe("person:Grace");
+    return;
+  }
+  if (sender) {
+    expect(library.query.filters.people).toEqual([
+      { person_id: grace.person_id, roles: ["sender"] },
+    ]);
+    await fireEvent.click(screen.getByRole("button", { name: /^Library$/ }));
+    await screen.findByText("Sent by: Grace");
+    await fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(library.personFilter).toBeUndefined();
+    expect(library.query.filters.people).toBeUndefined();
     return;
   }
   await waitFor(() => expect(library.query.filters.person_ids).toEqual([grace.person_id]));

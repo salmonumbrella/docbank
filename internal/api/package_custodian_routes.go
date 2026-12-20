@@ -35,6 +35,7 @@ func registerPackageCustodianOpenAPI(api huma.API) {
 	operations := []*huma.Operation{
 		{OperationID: "listPeople", Method: http.MethodGet, Path: "/api/v1/people", Summary: "Find active canonical people",
 			Parameters: []*huma.Param{{Name: "query", In: openAPIQueryLocation, Schema: &huma.Schema{Type: openAPIStringType}}, limit, cursor,
+				{Name: "photo_senders", In: openAPIQueryLocation, Description: "List visible photo senders in name order. Requires photo_summary and excludes recent_first and face_id. Counts and portraits still describe depicted people.", Schema: &huma.Schema{Type: "boolean"}},
 				{Name: "photo_summary", In: openAPIQueryLocation, Description: "Return only people with a visible photo, with Library photo counts and one readable card portrait. Include Hidden counts and allow a Hidden portrait while unlocked.", Schema: &huma.Schema{Type: "boolean"}},
 				{Name: "face_id", In: openAPIQueryLocation, Description: "Rank people by similarity to this face", Schema: &huma.Schema{Type: openAPIStringType, Format: openAPIUUIDFormat}},
 				{Name: "recent_first", In: openAPIQueryLocation, Description: "Rank name groups by their newest visible depicted evidence, then by name. Namesakes stay together.", Schema: &huma.Schema{Type: "boolean"}}},
@@ -78,7 +79,15 @@ func registerPackageCustodianRoutes(mux *http.ServeMux, d Deps, g *gate) {
 			return
 		}
 		faceID := r.URL.Query().Get("face_id")
+		senders, senderErr := strconv.ParseBool(defaultQuery(r, "photo_senders", "false"))
+		if senderErr != nil || senders && (!projection || recentFirst || faceID != "") {
+			writeError(w, NewError(422, "validation", "photo_senders must be boolean and requires photo_summary without recent_first or face_id"))
+			return
+		}
 		binding := strconv.Quote(faceID) + "\x01" + strconv.Quote(query) + "\x01" + strconv.FormatBool(projection) + "\x01" + strconv.FormatBool(recentFirst)
+		if senders {
+			binding += "\x01sender"
+		}
 		var gridRecipe string
 		if projection {
 			fingerprints, err := document.CurrentPhotoQualityFingerprints()
@@ -93,7 +102,7 @@ func registerPackageCustodianRoutes(mux *http.ServeMux, d Deps, g *gate) {
 			writeError(w, NewError(422, "cursor_expired", "invalid people cursor"))
 			return
 		}
-		people, scope, err := d.Store.PeopleByDisplayName(r.Context(), query, afterName, afterID, limit+1, browserSessionRequest(r.Context()), store.PeopleSearchOptions{FaceID: faceID, FaceReader: d.Blobs, RecentFirst: recentFirst, AfterRecent: afterRecent, PhotoSummary: projection, GridRecipe: gridRecipe})
+		people, scope, err := d.Store.PeopleByDisplayName(r.Context(), query, afterName, afterID, limit+1, browserSessionRequest(r.Context()), store.PeopleSearchOptions{FaceID: faceID, FaceReader: d.Blobs, RecentFirst: recentFirst, AfterRecent: afterRecent, PhotoSummary: projection, PhotoSenders: senders, GridRecipe: gridRecipe})
 		if err != nil {
 			if faceID != "" && errors.Is(err, store.ErrStaleRevision) {
 				writeError(w, NewError(422, "cursor_expired", "invalid people cursor"))

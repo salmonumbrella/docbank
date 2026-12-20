@@ -89,7 +89,7 @@ func checkPeopleBrowseNameIndexPostgres(t *testing.T) {
 		return nil
 	}))
 	// Planning must also work before autovacuum has collected statistics.
-	rows, err := s.db.QueryContext(ctx, "EXPLAIN (COSTS OFF) "+s.peopleNamePageSQL("", 1), []byte(""), "", 24, 0, 0)
+	rows, err := s.db.QueryContext(ctx, "EXPLAIN (COSTS OFF) "+s.peopleNamePageSQL("", 1, ""), []byte(""), "", 24, 0, 0)
 	require.NoError(t, err)
 	defer func() { require.NoError(t, rows.Close()) }()
 	var plan []string

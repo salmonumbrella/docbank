@@ -107,7 +107,7 @@ func (c queryCompiler) compile(
 	}
 	if r, ok := resolver.(queryResolver); ok {
 		c.postgres = r.postgres
-		if !c.photoDisplayMetadata {
+		if !c.photoDisplayMetadata || len(value.Filters.People) > 0 || value.Syntax == "advanced" {
 			state, err := effectiveDocumentEventState(ctx, r.q, DocumentEventsDeriverFingerprint)
 			if err != nil {
 				return CompiledQuery{}, err
@@ -562,10 +562,10 @@ func (c queryCompiler) compileScalarPredicate(field, value string, start, end in
 func (c queryCompiler) compileQueryFilters(filters query.Filters, start, end int) (compiledQueryFragment, error) {
 	var people compiledQueryFragment
 	if len(filters.People) > 0 {
-		if c.photoDisplayMetadata {
-			return compiledQueryFragment{}, compileExpressionError(start, end, "Search roles in Documents.")
-		}
 		for _, entry := range filters.People {
+			if c.photoDisplayMetadata && (len(entry.Roles) != 1 || entry.Roles[0] != "sender") {
+				return compiledQueryFragment{}, compileExpressionError(start, end, "Search roles in Documents.")
+			}
 			if c.safePeople && slices.Contains(entry.Roles, "blind_copy") {
 				return compiledQueryFragment{}, compileExpressionError(start, end, "Bcc searches are unavailable here.")
 			}

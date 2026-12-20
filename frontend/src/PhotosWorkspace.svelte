@@ -256,7 +256,7 @@
     const filter = photos.personFilter;
     const person = inspectorFaces.people.find((person) => person.person_id === filter?.id);
     if (filter && person && filter.name !== person.display_name)
-      photos.personFilter = { id: filter.id, name: person.display_name };
+      photos.personFilter = { ...filter, name: person.display_name };
   });
   let faceRefreshController: AbortController | undefined;
   $effect(() => {
@@ -1276,8 +1276,11 @@
                   onclick={() => void photos.resetQuery()}>Clear filters</Button
                 >
               {/if}
-              {#if photos.personFilter && photos.query.filters.person_ids?.includes(photos.personFilter.id)}
-                <span>Person: {photos.personFilter.name}</span>
+              {#if photos.personFilter && (photos.personFilter.sender || photos.query.filters.person_ids?.includes(photos.personFilter.id))}
+                <span
+                  >{photos.personFilter.sender ? "Sent by" : "Person"}: {photos.personFilter
+                    .name}</span
+                >
               {/if}
               {#if filtered && albums}<PhotoSmartSet {photos} {albums} {onnavigate} />{/if}
               {#if cull?.progress}<span role="status">{cull.progress}</span>{/if}

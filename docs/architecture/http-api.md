@@ -1926,6 +1926,19 @@ then a ready preview, then the largest face box; `face_hidden=true` marks a
 Hidden portrait. The page lists only people with a visible photo (Library, or
 Hidden while unlocked), and the browser serves this view at `/photos/people`.
 
+Add `photo_senders=true` to `photo_summary=true` to list active senders in
+name order. The server rejects combinations with `recent_first=true` or
+`face_id`. Start a new cursor when changing mode or Hidden access.
+The summary sets `sent_library` and `sent_hidden` to true for each available
+scope and omits them otherwise. Counts and portraits still describe depicted
+photos, so a sender can have zero depicted photos.
+
+Photo queries accept `filters.people` entries with a stable `person_id` and
+`roles: ["sender"]`. Each sender must match a current, live image or RAW file
+of the asset through an active assertion or a fresh, non-sensitive published
+link. Paired files yield one asset. Request Hidden separately with an unlocked
+session. The `person_ids` filter continues to match depicted people.
+
 Setting `recent_first=true` ranks name groups by the newest `recorded_at` among
 active, visible `depicted` assertions, then by folded name and ID, keeping
 namesakes together at their group's rank. Naming a person on a new photo

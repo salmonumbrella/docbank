@@ -320,7 +320,7 @@ export class Photos {
   // The active jump's month stays pending while pages load. Clearing it cancels the jump.
   seek = $state("");
   from = $state("");
-  personFilter = $state<{ id: string; name: string }>();
+  personFilter = $state<{ id: string; name: string; sender?: boolean }>();
   // queryResets counts accepted resetQuery calls; the search box remounts on it.
   queryResets = $state(0);
   timeline = $state<CaptureDayFacet | undefined>();
@@ -788,6 +788,16 @@ export class Photos {
       onrejected?.(cause);
       return;
     }
+    const person = this.personFilter;
+    if (
+      person &&
+      !(person.sender
+        ? next.filters.people?.some(
+            (entry) => entry.person_id === person.id && entry.roles.includes("sender"),
+          )
+        : next.filters.person_ids?.includes(person.id))
+    )
+      this.personFilter = undefined;
     this.query = next;
     this.from = "";
     this.seek = "";
@@ -1106,7 +1116,11 @@ export class Photos {
   }
 
   get dependsOnPeople() {
-    return !!this.query.filters.person_ids?.length || !!this.query.text.trim();
+    return (
+      !!this.query.filters.people?.length ||
+      !!this.query.filters.person_ids?.length ||
+      !!this.query.text.trim()
+    );
   }
 
   /** Whether a metadata edit can change which photos this view lists or how it orders them. */

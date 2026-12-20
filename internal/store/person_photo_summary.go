@@ -71,7 +71,9 @@ func (s *Store) personPhotoSummaries(ctx context.Context, tx *sql.Tx, people []P
 	summaries := make(map[string]*PersonPhotoSummary, len(people))
 	for i := range people {
 		ids[i] = people[i].PersonID
-		people[i].PhotoSummary = &PersonPhotoSummary{}
+		if people[i].PhotoSummary == nil {
+			people[i].PhotoSummary = &PersonPhotoSummary{}
+		}
 		if unlocked {
 			people[i].PhotoSummary.HiddenCount = new(int64(0))
 		}
