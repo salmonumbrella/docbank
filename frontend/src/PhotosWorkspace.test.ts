@@ -3362,6 +3362,7 @@ it.each([false, true])(
       expect(
         screen.getByRole("menuitem", { name: "Cull Vault identity unavailable. Reload to retry." }),
       ).toBeTruthy();
+    expect(!!screen.queryByRole("menuitemradio", { name: "Years" })).toBe(!mapMode);
     await fireEvent.click(screen.getByRole("menuitemradio", { name: "Capture sessions" }));
     expect(photos.grouping).toBe("sessions");
     await fireEvent.click(screen.getByRole("menuitemradio", { name: "Large" }));
@@ -4745,6 +4746,172 @@ it("keeps Metadata selection work bounded when a page appends", async () => {
       name: `Photo ${selectedID.slice(6)}.jpg`,
     }),
   ).toBeTruthy();
+  photos.dispose();
+  await cache.dispose();
+});
+
+it("timeline cards open a year then jump to a month with album scope intact", async () => {
+  Element.prototype.scrollIntoView = vi.fn();
+  const albumID = "00000000-0000-4000-8000-000000000001";
+  const { photos, cache, bodies } = railLibrary(undefined, { set_ids: [albumID] });
+  const query = JSON.stringify(photos.query);
+  const page = photoTimelineCounts(
+    [
+      ["2025-06-01", 60],
+      ["2024-06-01", 60],
+      ["2023-06-01", 60],
+    ],
+    { missing: 2 },
+  );
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValue({
+    ...page,
+    covers: { available: true, items: [] },
+  });
+  render(PhotosWorkspace, { photos, cache, albumID });
+  await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
+  expect(screen.queryByRole("navigation", { name: "Timeline" })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: /^(Group photos|Grid density)/ })).toBeNull();
+  expect(screen.getAllByText("No cover yet")).toHaveLength(3);
+  expect(screen.getByText("2 undated")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "2023, 60 photos" }));
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "2023" }));
+  expect(screen.getByRole("radio", { name: "Months" }).getAttribute("aria-checked")).toBe("true");
+  await fireEvent.click(screen.getByRole("button", { name: "June 2023, 60 photos" }));
+  await waitFor(() => expect(photos.seek).toBe(""));
+  expect(photos.view).toBe("photos");
+  expect(bodies.map((body) => body.jump_month)).toEqual(["2023-06"]);
+  expect(JSON.stringify(bodies[0]?.query)).toBe(query);
+  photos.dispose();
+  await cache.dispose();
+});
+
+it("timeline cards keep the switch for empty scopes and disable it for ascending capture order", async () => {
+  const { photos, cache } = railLibrary();
+  photos.items = [];
+  photos.total = 0;
+  photos.cursor = undefined;
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValue({
+    ...photoTimelineCounts(),
+    covers: { available: true, items: [] },
+  });
+  render(PhotosWorkspace, { photos, cache });
+  await fireEvent.click(screen.getByRole("radio", { name: "Months" }));
+  await screen.findByText("No dated photos");
+  expect((screen.getByRole("radio", { name: "All photos" }) as HTMLButtonElement).disabled).toBe(
+    false,
+  );
+  await act(() => photos.setSort({ field: "capture_time", direction: "asc" }));
+  expect(photos.view).toBe("photos");
+  const years = screen.getByRole("radio", { name: "Years" }) as HTMLButtonElement;
+  expect(years.disabled).toBe(true);
+  expect(years.title).toBe("Sort by Capture date, newest first.");
+  photos.dispose();
+  await cache.dispose();
+});
+
+it.each(["unavailable", "request failure"])(
+  "timeline cards retain counts and retry after %s",
+  async (failure) => {
+    const { photos, cache } = railLibrary();
+    const page = photoTimelineCounts([["2024-07-01", 1]]);
+    photos.timeline = page.facets[0];
+    let finish!: (page: snapshots.PhotoTimelineCounts) => void;
+    const pending = new Promise<snapshots.PhotoTimelineCounts>((resolve) => {
+      finish = resolve;
+    });
+    const fetchTimeline = vi.mocked(snapshots.fetchPhotoTimeline);
+    if (failure === "unavailable") {
+      fetchTimeline.mockResolvedValueOnce({
+        ...page,
+        covers: { available: false, items: [], reason: "time_budget_exceeded" },
+      });
+    } else {
+      fetchTimeline.mockRejectedValueOnce(new Error("covers request failed"));
+    }
+    fetchTimeline.mockReturnValueOnce(pending);
+    render(PhotosWorkspace, { photos, cache });
+    await fireEvent.click(screen.getByRole("radio", { name: "Months" }));
+    if (failure === "unavailable") await screen.findByText("Cover unavailable");
+    else expect((await screen.findByRole("alert")).textContent).toContain("covers request failed");
+    await fireEvent.click(screen.getByRole("button", { name: "Retry timeline" }));
+    expect(screen.getByRole("button", { name: "July 2024, 1 photo" })).toBeTruthy();
+    expect(fetchTimeline).toHaveBeenCalledTimes(2);
+    finish({ ...page, covers: { available: true, items: [] } });
+    await screen.findByText("No cover yet");
+    expect(screen.queryByRole("button", { name: "Retry timeline" })).toBeNull();
+    photos.dispose();
+    await cache.dispose();
+  },
+);
+
+it("opening a year scrolls only the timeline cards, not the page above them", async () => {
+  const scrollIntoView = vi.fn();
+  Element.prototype.scrollIntoView = scrollIntoView;
+  const { photos, cache } = railLibrary();
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValue({
+    ...photoTimelineCounts([
+      ["2025-06-01", 3],
+      ["2024-06-01", 4],
+    ]),
+    covers: { available: true, items: [] },
+  });
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      let top = 0;
+      if (this.matches("h2[data-year='2024']")) top = 340;
+      else if (this.matches(".timeline-cards")) top = 100;
+      return { top } as DOMRect;
+    });
+  try {
+    render(PhotosWorkspace, { photos, cache });
+    await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
+    const year = await screen.findByRole("button", { name: "2024, 4 photos" });
+    const cards = document.querySelector<HTMLElement>(".timeline-cards")!;
+    let scrollTop = 10;
+    Object.defineProperty(cards, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value;
+      },
+    });
+    scrollIntoView.mockClear();
+    await fireEvent.click(year);
+    // The heading sits 240px below the cards' top edge, from a start of 10px.
+    await waitFor(() => expect(scrollTop).toBe(250));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+  } finally {
+    rect.mockRestore();
+  }
+  photos.dispose();
+  await cache.dispose();
+});
+
+it("timeline cards show a counts timeout", async () => {
+  const { photos, cache } = railLibrary();
+  vi.mocked(snapshots.fetchPhotoTimeline).mockResolvedValueOnce(
+    photoTimelineCounts([], { available: false, reason: "time_budget_exceeded" }),
+  );
+  render(PhotosWorkspace, { photos, cache });
+  await fireEvent.click(screen.getByRole("radio", { name: "Years" }));
+  await screen.findByText("Timeline took too long. Try again.");
+  photos.dispose();
+  await cache.dispose();
+});
+
+it.each(["map", "hidden", "ranked"])("timeline cards omit the switch in %s", async (mode) => {
+  const photos = new Photos(
+    "scoped",
+    vi.fn(),
+    mode === "hidden",
+    mode === "ranked" ? { ...photoQuery, mode: "semantic", text: "sun" } : photoQuery,
+    { projection: mode === "map" ? "map" : undefined },
+  );
+  photos.started = true;
+  const cache = new PhotoPreviewCache("scoped", vi.fn());
+  render(PhotosWorkspace, { photos, cache, mapMode: mode === "map", tiles });
+  expect(screen.queryByRole("radio", { name: "Years" })).toBeNull();
   photos.dispose();
   await cache.dispose();
 });

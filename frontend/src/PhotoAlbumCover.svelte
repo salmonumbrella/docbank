@@ -1,24 +1,29 @@
 <script lang="ts">
   import ImageIcon from "@lucide/svelte/icons/image";
-  import type { PhotoAlbumItem } from "./photoAlbums.svelte.js";
   import { previewObjectURL, type PhotoPreviewCache } from "./photoPreviewCache.js";
   let {
-    album,
+    assetID,
+    generationID,
+    rotation = 0,
     cache,
     unavailable = false,
-  }: { album: PhotoAlbumItem; cache: PhotoPreviewCache; unavailable?: boolean } = $props();
+  }: {
+    assetID?: string | null | undefined;
+    generationID?: string | null | undefined;
+    rotation?: number | undefined;
+    cache: PhotoPreviewCache;
+    unavailable?: boolean;
+  } = $props();
   let url = $state("");
   let failed = $state(false);
   $effect(() => {
-    const asset = album.effective_cover_asset_id;
-    const generation = album.cover_generation_id;
     url = "";
     failed = false;
-    if (!asset || !generation) return;
+    if (!assetID || !generationID) return;
     return previewObjectURL(
       cache,
-      asset,
-      generation,
+      assetID,
+      generationID,
       (value) => (url = value),
       () => (failed = true),
     );
@@ -29,7 +34,7 @@
   {#if url}<img
       src={url}
       alt=""
-      style:transform={`rotate(${album.cover_rotation ?? 0}deg)`}
+      style:transform={`rotate(${rotation}deg)`}
       onerror={() => {
         url = "";
         failed = true;
@@ -38,7 +43,7 @@
   {:else}<ImageIcon size="28" /><span
       >{failed || unavailable
         ? "Cover unavailable"
-        : album.cover_generation_id
+        : generationID
           ? "Loading cover…"
           : "No cover yet"}</span
     >{/if}

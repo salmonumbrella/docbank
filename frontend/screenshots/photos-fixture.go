@@ -48,6 +48,7 @@ func main() {
 	manyNamesakes := flag.Bool("many-namesakes", false, "Include 300 people named Alex")
 	faceSearch := flag.Bool("face-search", false, "Include later people-search matches and a rotated namesake preview")
 	bursts := flag.Bool("bursts", false, "Include synthetic burst stacks")
+	timeline := flag.Bool("timeline", false, "Spread photos across the sample years and months")
 	singleYear := flag.Bool("single-year", false, "Place every photo in one year")
 	mapGPS := flag.Bool("map", false, "Include synthetic GPS locations")
 	unavailable := flag.Bool("unavailable", false, "Include an undecodable photo")
@@ -253,6 +254,9 @@ func main() {
 		}
 		if index >= 9000 {
 			sampleIndex = 10 + index%38
+		}
+		if *timeline {
+			sampleIndex = index % len(samples)
 		}
 		if *singleYear {
 			sampleIndex = 0

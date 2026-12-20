@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"go.kenn.io/docbank/internal/api"
+	"go.kenn.io/docbank/sqlite"
 )
 
 func TestPhotoTimelineRouteCountsBrowsedPhotos(t *testing.T) {
@@ -34,7 +35,7 @@ func TestPhotoTimelineRouteCountsBrowsedPhotos(t *testing.T) {
 	assert.Equal(t, int64(2), *facet.Total)
 	assert.Equal(t, int64(2), *facet.Missing)
 	assert.Empty(t, facet.Values)
-	for _, field := range []string{"snapshot_id", "member_hash", "rows", "next_cursor", "facets_only"} {
+	for _, field := range []string{"covers", "snapshot_id", "member_hash", "rows", "next_cursor", "facets_only"} {
 		assert.NotContains(t, body, `"`+field+`"`)
 	}
 	response, body = do(t, ts, http.MethodPost, "/api/v1/photos/assets/query", nil, api.PhotoBrowseRequest{Query: request.Query})
@@ -42,6 +43,14 @@ func TestPhotoTimelineRouteCountsBrowsedPhotos(t *testing.T) {
 	var page api.PhotoBrowsePage
 	require.NoError(t, json.Unmarshal([]byte(body), &page))
 	assert.Equal(t, page.Total, *facet.Total)
+	request.Covers = true
+	response, body = do(t, ts, http.MethodPost, "/api/v1/photos/assets/timeline", nil, request)
+	require.Equal(t, http.StatusOK, response.StatusCode, body)
+	require.NoError(t, json.Unmarshal([]byte(body), &timeline))
+	require.NotNil(t, timeline.Covers)
+	require.True(t, timeline.Covers.Available)
+	require.Empty(t, timeline.Covers.Items)
+	require.Equal(t, facet, timeline.Facets[0])
 }
 
 func TestPhotoTimelineRouteRejectsInvalidInput(t *testing.T) {
@@ -84,4 +93,27 @@ func TestPhotoTimelineRouteAcceptsBrowserSessions(t *testing.T) {
 	require.Equal(t, http.StatusOK, response.StatusCode, body)
 	response, body = do(t, ts, http.MethodPost, "/api/v1/photos/assets/timeline?unexpected=1", headers, request)
 	require.Equal(t, http.StatusForbidden, response.StatusCode, body)
+}
+
+func TestPhotoTimelineRouteKeepsCountsWhenCoversFail(t *testing.T) {
+	t.Parallel()
+	ts, s := newTestServer(t, nil)
+	_, err := s.CreateFile(t.Context(), s.RootID(), "pending.jpg", testHash("pending"), 10, "image/jpeg")
+	require.NoError(t, err)
+	// Make only the preview lookup fail in this disposable catalog.
+	db, err := s.SQLiteDriver().Open(s.DBPath, sqlite.OpenOptions{Access: sqlite.ReadWriteExisting, TransactionMode: sqlite.Deferred})
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, db.Close()) })
+	_, err = db.ExecContext(t.Context(), `ALTER TABLE visual_preview_generations RENAME TO unavailable_previews`)
+	require.NoError(t, err)
+	request := api.PhotoTimelineRequest{Query: api.QueryPayload(`{}`), Covers: true}
+	response, body := do(t, ts, http.MethodPost, "/api/v1/photos/assets/timeline", nil, request)
+	require.Equal(t, http.StatusOK, response.StatusCode, body)
+	var timeline api.PhotoTimeline
+	require.NoError(t, json.Unmarshal([]byte(body), &timeline))
+	require.Equal(t, int64(1), *timeline.Facets[0].Total)
+	require.NotNil(t, timeline.Covers)
+	require.False(t, timeline.Covers.Available)
+	require.Equal(t, "read_failed", timeline.Covers.Reason)
+	require.Empty(t, timeline.Covers.Items)
 }

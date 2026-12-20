@@ -3846,6 +3846,35 @@ it.each([true, false])(
   },
 );
 
+it("reloads covers after a month jump and cancels a pending counts-only refresh", async () => {
+  const counts = photoTimelineCounts([["2024-02-29", 1]]);
+  const oldCovers = { available: true, items: [] };
+  const newCovers = {
+    available: true,
+    items: [{ period: "2024", asset_id: "new", generation_id: "new", rotation: 0 as const }],
+  };
+  let finishCounts!: (value: snapshots.PhotoTimelineCounts) => void;
+  const timeline = vi
+    .spyOn(snapshots, "fetchPhotoTimeline")
+    .mockResolvedValueOnce({ ...counts, covers: oldCovers })
+    .mockImplementationOnce(() => new Promise((resolve) => (finishCounts = resolve)))
+    .mockResolvedValueOnce({ ...counts, covers: newCovers });
+  stubPhotoFetch(async () => response([photo(1)]));
+  const photos = new Photos("scoped", vi.fn());
+  photos.setView("months");
+  await waitFor(() => expect(photos.covers).toEqual(oldCovers));
+  await photos.jumpTo("2024-02", false);
+  expect(photos.covers).toBeUndefined();
+  const pending = photos.loadTimeline();
+  photos.setView("years");
+  await waitFor(() => expect(photos.covers).toEqual(newCovers));
+  finishCounts(counts);
+  await pending;
+  expect(photos.covers).toEqual(newCovers);
+  expect(timeline.mock.calls.map((call) => call[3])).toEqual([true, false, true]);
+  photos.dispose();
+});
+
 it("clears a timeline error only when a retry succeeds", async () => {
   const counts = vi
     .spyOn(snapshots, "fetchPhotoTimeline")

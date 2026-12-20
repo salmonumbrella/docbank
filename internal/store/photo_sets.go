@@ -127,8 +127,8 @@ func (s *Store) photoSetCoverSQL() string {
 		`photo_files f ON f.file_id=a.display_file_id` + join +
 		`nodes n ON n.id=f.node_id` + join +
 		`content_versions v ON v.version_id=n.current_version_id` + join +
-		`visual_preview_generations g ON g.content_version_id=v.version_id AND g.source_sha256=v.blob_hash
- WHERE m.set_id=$1 AND ` + photoBrowseLiveDisplay + ` AND ` + photoVisibilityPredicate(false) + ` AND g.recipe_fingerprint=$2 AND g.state='ready' AND g.output_blob_hash IS NOT NULL`
+		readyPhotoCoverJoin + `
+ WHERE m.set_id=$1 AND ` + photoBrowseLiveDisplay + ` AND ` + photoVisibilityPredicate(false) + ` AND g.recipe_fingerprint=$2`
 }
 
 // PhotoSet returns one live album summary using the given grid preview recipe.
