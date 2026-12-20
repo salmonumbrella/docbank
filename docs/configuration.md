@@ -699,23 +699,35 @@ policy from [Text-service configuration](#text-service-configuration). For
 [Document OCR with Mistral](#document-ocr-with-mistral).
 
 The profile's ordinary build consent authorizes both stages; a watch embedding
-grant does not. Run `docbank processing plan <path> --profile <name>` on one
-file in the folder to review both endpoints, then grant consent once with
-`docbank processing build <path> --profile <name> --plan-fingerprint <fingerprint> --consent`,
-using the fingerprint the plan prints. The `process:folder:<profile>` worker then
-processes the files already in the folder as well as new ones. If the profile's
-build consent is already active, adding the route and restarting the daemon
-backfills the whole folder immediately. To count the files in the folder first,
-resolve a source fence with `under_path` through
-`POST /api/v1/processing/source-fences/resolve`.
+grant does not. Preview the folder directly, even before adding the TOML route:
+
+Not in the latest release yet:
+
+```bash
+docbank processing plan /scans --folder --profile <name>
+```
+
+The folder preview is read-only. It shows the sanitized rendition and embedding
+endpoints, eligible media types, the profile's current consent state, the
+pending document count, and durable conversion/embedding counts split into
+pending, blocked, failed, and completed. It never grants consent or calls a
+provider. Existing directories are recognized automatically; `--folder` is
+required for a destination that has not been created yet. Review the same
+profile with a file plan, then grant ordinary build
+consent once with `docbank processing build <path> --profile <name>
+--plan-fingerprint <fingerprint> --consent`. The `process:folder:<profile>`
+worker then processes files already in the folder as well as new ones. If build
+consent is already active, adding the route and restarting the daemon backfills
+the whole folder immediately.
 
 The worker skips files the profile can't convert, reuses retained Markdown when
 only embedding failed, and catches up after a restart or an embedding server
 outage. A file that Docling rejects for good is logged once per version and
-retried after the next restart. Until per-stage status exists, the daemon log is
-the only place to see these failures. While Docling is unreachable, the
-rendition retries without a limit, so an automatically started daemon keeps
-running until Docling returns.
+retried after the next restart. Re-run the folder preview to inspect durable
+per-stage pending, blocked, failed, and completed counts; it remains useful
+after a daemon restart and does not list source paths. While Docling is
+unreachable, the rendition retries without a limit, so an automatically started
+daemon keeps running until Docling returns.
 
 A file moved into the folder is processed; a file moved out keeps its published
 results and gets no new work. Revoking consent or changing either endpoint stops

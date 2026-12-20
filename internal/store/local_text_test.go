@@ -108,6 +108,35 @@ func checkMissingFolderProcessingTargets(t *testing.T, open func(*testing.T) *St
 	require.Empty(t, list("", 10, old.ID), "a trashed folder selects nothing")
 }
 
+func checkFolderProcessingReport(t *testing.T, open func(*testing.T) *Store) {
+	t.Helper()
+	s := open(t)
+	ctx := t.Context()
+	directory, err := s.Mkdir(ctx, s.RootID(), "scans")
+	require.NoError(t, err)
+	_, err = s.CreateFile(ctx, directory.ID, "normalized.pdf", fakeHash("folder-pdf"), 12, "APPLICATION/PDF; charset=binary")
+	require.NoError(t, err)
+	_, err = s.CreateFile(ctx, directory.ID, "unsupported.txt", fakeHash("folder-text"), 12, "text/plain")
+	require.NoError(t, err)
+	profile := catalogProcessingProfileWith(t, true, func(profile *document.ProcessingProfileV1) {
+		profile.Embeddings[0].InputKind = document.EmbeddingInputRenditionChunk
+		profile.Embeddings[0].MaxInputTokens = 128
+		profile.Embeddings[0].Chunk = &document.EmbeddingChunkPolicyV1{
+			ContextFingerprint: testSHA256([]byte("folder-context")), Formatter: "evidence-text/v1",
+			MaxTokens: 128, Tokenizer: "catalog-runes", TokenizerRevision: "v1",
+			TruncationPolicy: document.TruncationPolicyReject,
+		}
+	})
+	report, err := s.FolderProcessingReport(ctx, profile.Fingerprint, []int64{directory.ID},
+		[]string{"application/pdf"}, []string{"optional"})
+	require.NoError(t, err)
+	require.Equal(t, 1, report.Documents, "MIME parameters and casing normalize to the provider format")
+	require.Zero(t, report.PendingDocuments)
+	require.Equal(t, 1, report.UninspectedDocuments)
+	require.Equal(t, FolderProcessingStageCounts{}, report.Rendition)
+	require.Equal(t, FolderProcessingStageCounts{}, report.Embedding)
+}
+
 func checkLocalTextEmbeddingHeads(t *testing.T, open func(*testing.T) *Store) {
 	t.Helper()
 	s, version, profile, attachment := seedEmbeddingCatalog(t, open(t))

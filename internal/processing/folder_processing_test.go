@@ -29,6 +29,17 @@ func folderFile(t *testing.T, fixture publicationFixture, directory, name string
 	return node
 }
 
+func folderTextFile(t *testing.T, fixture publicationFixture, directory, name string) store.Node {
+	t.Helper()
+	written, err := fixture.blobs.WriteDetailedContext(t.Context(), bytes.NewReader([]byte("synthetic text\n")))
+	require.NoError(t, err)
+	parent, err := fixture.catalog.MkdirAll(t.Context(), directory)
+	require.NoError(t, err)
+	node, err := fixture.catalog.CreateFile(t.Context(), parent.ID, name, written.Hash, written.Size, "text/plain", processingBlobPhysical(t, written))
+	require.NoError(t, err)
+	return node
+}
+
 func targetVersions(t *testing.T, lane *LocalTextSetup) []string {
 	t.Helper()
 	items, err := lane.targets(t.Context(), "", 100)
@@ -141,6 +152,12 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		profile := service.profiles["pdf"]
 		before, err := fixture.catalog.ActiveRendition(ctx, node.CurrentVersionID, profile.record.Fingerprint)
 		require.NoError(t, err, "the rendition publishes although embedding failed")
+		outagePlan, err := service.PlanFolder(ctx, "/scans", "pdf")
+		require.NoError(t, err)
+		require.Equal(t, []FolderStage{
+			{Name: "conversion", Completed: 1},
+			{Name: "embedding", Blocked: 1},
+		}, outagePlan.Stages)
 
 		// After a restart the folder lane lists the item again and reuses the
 		// saved Markdown rather than repeating OCR; the waiting embedding job
@@ -172,4 +189,92 @@ func TestFolderProcessingRecoversEmbeddingOutageWithoutRerendering(t *testing.T)
 		require.NoError(t, err)
 		require.Empty(t, targetVersions(t, restarted), "the recovered chunks settle the folder target")
 	})
+}
+
+func TestPlanFolderReportsScopeConsentAndStages(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	folderFile(t, fixture, "/scans", "first.pdf")
+	folderFile(t, fixture, "/scans/nested", "second.pdf")
+	folderTextFile(t, fixture, "/scans", "unsupported.txt")
+	folderFile(t, fixture, "/other", "outside.pdf")
+
+	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Equal(t, "/scans", plan.Path)
+	require.Equal(t, "pdf", plan.Profile)
+	require.Equal(t, "active", plan.ConsentState)
+	require.Zero(t, plan.PendingDocuments)
+	require.Equal(t, 2, plan.UninspectedDocuments)
+	require.Contains(t, plan.EligibleMediaTypes, "application/pdf")
+	require.Len(t, plan.Flow, 2, "folder preview exposes conversion and rendition-chunk embedding")
+	require.Equal(t, []FolderStage{
+		{Name: "conversion"},
+		{Name: "embedding"},
+	}, plan.Stages)
+	_, err = local.Service.RevokeConsent(ctx)
+	require.NoError(t, err)
+	blocked, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Equal(t, "revoked", blocked.ConsentState)
+	require.Equal(t, []FolderStage{
+		{Name: "conversion"},
+		{Name: "embedding"},
+	}, blocked.Stages)
+}
+
+func TestPlanFolderExcludesSuppressedEmbeddingVersion(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	node := folderFile(t, fixture, "/scans", "purged.pdf")
+	lane := local.Service.FolderProcessing("pdf", scansFolder)
+	items, err := lane.targets(ctx, "", 100)
+	require.NoError(t, err)
+	require.Len(t, items, 1)
+	require.NoError(t, lane.process(ctx, items[0]))
+	_, err = fixture.catalog.PurgeDerivatives(ctx, store.PurgeRequest{ContentVersionIDs: []string{node.CurrentVersionID}})
+	require.NoError(t, err)
+
+	plan, err := local.Service.PlanFolder(ctx, "/scans", "pdf")
+	require.NoError(t, err)
+	require.Zero(t, plan.PendingDocuments)
+	require.Zero(t, plan.UninspectedDocuments)
+	require.Equal(t, []FolderStage{{Name: "conversion"}, {Name: "embedding"}}, plan.Stages)
+}
+
+func TestFolderReportUninspectedAfterWorkerSkipAndRestart(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, local := newLocalTextBackfillFixture(t, newWorkerProvider(t))
+	folderFile(t, fixture, "/scans", "good.pdf")
+	written, err := fixture.blobs.WriteDetailedContext(ctx, bytes.NewReader([]byte("not a PDF")))
+	require.NoError(t, err)
+	parent, err := fixture.catalog.MkdirAll(ctx, "/scans")
+	require.NoError(t, err)
+	bad, err := fixture.catalog.CreateFile(ctx, parent.ID, "bad.pdf", written.Hash, written.Size, "application/pdf", processingBlobPhysical(t, written))
+	require.NoError(t, err)
+	lane := local.Service.FolderProcessing("pdf", scansFolder)
+	items, err := lane.targets(ctx, "", 100)
+	require.NoError(t, err)
+	found := false
+	for _, item := range items {
+		if item.ContentVersionID == bad.CurrentVersionID {
+			found = true
+			require.NoError(t, lane.process(ctx, item))
+		}
+	}
+	require.True(t, found, "malformed file must reach the skip path")
+	source := local.Service.profiles["pdf"]
+	restarted, err := NewService(ctx, ServiceConfig{Catalog: fixture.catalog, Blobs: fixture.blobs, Gate: newWorkerTestGate(), SpoolDirectory: t.TempDir(), Principal: local.Service.principal, Scope: local.Service.scope, Profiles: map[string]ProfileConfig{"pdf": {Profile: source.portable, RenditionProvider: source.provider, EmbeddingProviders: source.embedders, Tokenizers: source.tokenizers}}})
+	require.NoError(t, err)
+	t.Cleanup(restarted.Stop)
+	for _, service := range []*Service{local.Service, restarted} {
+		plan, err := service.PlanFolder(ctx, "/scans", "pdf")
+		require.NoError(t, err)
+		require.Equal(t, 2, plan.UninspectedDocuments)
+		require.Zero(t, plan.PendingDocuments)
+		require.Zero(t, plan.Stages[0].Pending)
+	}
 }

@@ -182,6 +182,25 @@ whenever the source, profile, or provider destination changes. The consent state
 shown in a plan is advisory and does not change the fingerprint; execution
 checks consent again.
 
+For a folder route, the same command accepts a directory path:
+
+Not in the latest release yet:
+
+```bash
+docbank processing plan /scans --folder --profile <configured-profile>
+```
+
+This read-only folder preview works before the `[[processing_folder]]` entry is
+added. Existing directories are detected automatically; use `--folder` when
+the destination has not been created yet. It reports eligible media types, both
+sanitized provider endpoints, the ordinary profile consent state, the pending
+document count, uninspected candidates, and durable
+conversion/embedding stage counts (`pending`, `blocked`, `failed`, and
+`completed`). A conversion that produces only omissions is settled without embedding vectors and is excluded from embedding stage counts. Uninspected candidates match a media type but have no conversion job or output; content eligibility is unknown, even after a worker skip or restart. They are excluded from pending counts. When consent is missing, they are waiting on consent before the worker can inspect them. It does not grant consent or start provider work. Folder routes
+use the ordinary profile build consent for both stages; a watch-only embedding
+grant is not sufficient. The stage counts are aggregate and path-free, so they
+remain safe to share and continue to describe work after a daemon restart.
+
 If local inspection admits a file but the profile's provider doesn't accept its
 format, the plan reports `unsupported_media_type`, and starting that plan fails
 with `rendition_source_ineligible`. The web app doesn't offer that profile for

@@ -7901,6 +7901,78 @@ export interface ProcessingEstimate {
   vector_spaces: number;
 }
 
+export type ProcessingFolderPlanConsentState = typeof ProcessingFolderPlanConsentState[keyof typeof ProcessingFolderPlanConsentState];
+
+
+export const ProcessingFolderPlanConsentState = {
+  active: 'active',
+  required: 'required',
+  expired: 'expired',
+  revoked: 'revoked',
+} as const;
+
+export type ProcessingFolderStageName = typeof ProcessingFolderStageName[keyof typeof ProcessingFolderStageName];
+
+
+export const ProcessingFolderStageName = {
+  conversion: 'conversion',
+  embedding: 'embedding',
+} as const;
+
+export interface ProcessingFolderStage {
+  /** @minimum 0 */
+  blocked: number;
+  /** @minimum 0 */
+  completed: number;
+  /** @minimum 0 */
+  failed: number;
+  name: ProcessingFolderStageName;
+  /** @minimum 0 */
+  pending: number;
+}
+
+export interface ProcessingFolderPlan {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  consent_state: ProcessingFolderPlanConsentState;
+  eligible_media_types: string[];
+  flow: ProcessingFlowHop[];
+  /** @minimum 0 */
+  node_id: number;
+  path: string;
+  /** @minimum 0 */
+  pending_documents: number;
+  profile: string;
+  /** @pattern ^[0-9a-f]{64}$ */
+  profile_fingerprint: string;
+  retained_classes: string[];
+  routed_folders: string[];
+  stages: ProcessingFolderStage[];
+  /**
+     * MIME-matched candidates not yet admitted to conversion; content eligibility is unknown.
+     * @minimum 0
+     */
+  uninspected_documents: number;
+  vault_uid: string;
+}
+
+export interface ProcessingFolderPlanRequest {
+  /** A URL to the JSON Schema for this object. */
+  readonly $schema?: string;
+  /**
+     * @minLength 2
+     * @maxLength 4096
+     * @pattern ^/[^/].*
+     */
+  path: string;
+  /**
+     * @minLength 1
+     * @maxLength 128
+     * @pattern ^[a-z][a-z0-9_-]*$
+     */
+  profile: string;
+}
+
 export interface ProcessingJob {
   /** @pattern ^[0-9a-f]{64}$ */
   attachment_id?: string;
@@ -20632,6 +20704,45 @@ return sessionJSON<LocalTextPlan>(getApplyFacesUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(faceSetupApplyRequest)
+  }
+);}
+
+
+
+export const getPlanProcessingFolderUrl = () => {
+
+
+
+
+  return `/api/v1/processing/folder-plans`
+}
+
+/**
+ * Read-only preview of the configured profile disclosure, consent state, scope count, and durable conversion and embedding stage counts.
+ * @summary Preview automatic processing for one folder
+ */
+export const planProcessingFolder = async (processingFolderPlanRequest: ProcessingFolderPlanRequest, options?: Parameters<typeof sessionJSON>[1]): Promise<ProcessingFolderPlan> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return sessionJSON<ProcessingFolderPlan>(getPlanProcessingFolderUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(processingFolderPlanRequest)
   }
 );}
 
