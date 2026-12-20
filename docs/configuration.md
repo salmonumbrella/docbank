@@ -540,7 +540,9 @@ automatically." Both clear after recovery.
 A newer save can supersede older queued work.
 Consent skips and missing or stale document authority end admission quietly, and
 imports stay accepted. A daemon stop between import and queue admission can
-leave a version unprocessed; run explicit processing for that version.
+leave a version unprocessed; run explicit processing for that version, or route
+the destination as a [processing folder](#processing-folders), which reconciles
+after a restart.
 
 Watches queue renditions only at import. If you grant consent or add a profile
 later, use explicit processing for earlier imports that lack a rendition.
@@ -573,7 +575,8 @@ providers for current and future matching files. The worker runs
 The watch worker picks up existing qualifying renditions when you grant
 consent or add a route, including renditions created by an explicit build.
 Files added by hand to a watch destination and files routed elsewhere fall
-outside this worker's scope. Vault-wide local text search has its own scope
+outside this worker's scope; a [processing folder](#processing-folders) covers
+every import method. Vault-wide local text search has its own scope
 and consent. Revoking processing consent through the web app or API stops
 future watch embedding calls. Published embeddings remain available subject
 to the usual search consent. After restoring a vault, renew watch consent to
@@ -621,6 +624,106 @@ portable metadata preserves the watch name, relative path, node mapping, and
 last accepted content identity. The watcher does not pack content itself. To
 pack accumulated loose content automatically, configure
 `[storage] pack_interval`. GC and repack still run only on request.
+
+### Processing folders
+
+A `[[processing_folder]]` entry builds and embeds every current version below
+one vault folder, whatever added it: a watch, the web app, `docbank document
+add`, the API, or MCP. Files outside the folder are never sent to either
+endpoint.
+
+```toml
+[[processing_folder]]
+path = "/scans"
+profile = "docling-nemotron"
+```
+
+`path` must be a clean absolute virtual path other than `/`, and each path may
+appear once. Each route applies independently, so a file under nested routes
+with different profiles, such as `/scans` and `/scans/2026`, goes to each
+profile's endpoints. The profile needs an original-document rendition with
+`retain_sanitized_markdown = true`, and every embedding binding must use
+`rendition_chunk` input, so only extracted text reaches the embedder. The
+`docling-nemotron` profile below converts with Docling Serve and embeds with
+Nemotron 3.5 Embed 8B on a shared Kennembed server, using the model, prefixes,
+width, and compatibility identity that `processing local --embedding-server`
+selects for it:
+
+```toml
+[rendition_profiles.docling]
+adapter_contract = "docbank-docling-document/v1"
+descriptor_id = "docling.serve-v1"
+descriptor_fingerprint = "21bcb9a189ebd0c285637a3d0b7bb1f29310080b997a0c043ae5dce05c908b4f"
+trust_boundary = "operator_network"
+credential_binding = "credential:docling"
+requested_artifacts = ["provider_markdown", "structured_evidence"]
+
+[embedding_profiles.nemotron]
+input_kind = "rendition_chunk"
+compatibility_id = "server/1f8582258bd15fff419337b6b1bf3118cbc5ed391e49e552c622ec9bb3bc1cdd/search/v1"
+
+[embedding_profiles.nemotron.embedder]
+api = "kit"
+base_url = "http://192.168.1.20:8080/v1"
+model = "maternion/Nemotron-3.5-Embed-8B-GGUF:Q4_K_M"
+dims = 4096
+batch_size = 8
+timeout_seconds = 120
+trust_private_network = true
+
+[embedding_profiles.nemotron.model_input]
+profile = "custom/v1"
+compatibility_id = "server/1f8582258bd15fff419337b6b1bf3118cbc5ed391e49e552c622ec9bb3bc1cdd/search/v1"
+
+[embedding_profiles.nemotron.model_input.document]
+mode = "text"
+template = "passage: {{content}}"
+
+[embedding_profiles.nemotron.model_input.query]
+mode = "text"
+template = "query: {{content}}"
+
+[processing_profiles.docling-nemotron]
+rendition = "docling"
+embeddings = ["nemotron"]
+retain_sanitized_markdown = true
+```
+
+Replace the example Kennembed address with your server's, then add each
+table's deployment-specific fields. For `docling`, add the
+`[credential_bindings.docling]` entry, limits, fingerprints, and `runtime` table
+from [Document conversion with Docling](#document-conversion-with-docling). For
+`nemotron`, add the credential, pinned fingerprints, byte limits, and chunk
+policy from [Text-service configuration](#text-service-configuration). For
+`docling-nemotron`, add the remaining processing-profile fields shown in
+[Document OCR with Mistral](#document-ocr-with-mistral).
+
+The profile's ordinary build consent authorizes both stages; a watch embedding
+grant does not. Run `docbank processing plan <path> --profile <name>` on one
+file in the folder to review both endpoints, then grant consent once with
+`docbank processing build <path> --profile <name> --plan-fingerprint <fingerprint> --consent`,
+using the fingerprint the plan prints. The `process:folder:<profile>` worker then
+processes the files already in the folder as well as new ones. If the profile's
+build consent is already active, adding the route and restarting the daemon
+backfills the whole folder immediately. To count the files in the folder first,
+resolve a source fence with `under_path` through
+`POST /api/v1/processing/source-fences/resolve`.
+
+The worker skips files the profile can't convert, reuses retained Markdown when
+only embedding failed, and catches up after a restart or an embedding server
+outage. A file that Docling rejects for good is logged once per version and
+retried after the next restart. Until per-stage status exists, the daemon log is
+the only place to see these failures. While Docling is unreachable, the
+rendition retries without a limit, so an automatically started daemon keeps
+running until Docling returns.
+
+A file moved into the folder is processed; a file moved out keeps its published
+results and gets no new work. Revoking consent or changing either endpoint stops
+the worker until you grant consent for the changed profile. Route changes take
+effect when the daemon restarts.
+
+`docbank processing local --embedding-server` selects a profile for the whole
+vault, so the folder limit no longer applies to that profile.
 
 ### Photo descriptions
 

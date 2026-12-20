@@ -1525,6 +1525,62 @@ func TestWatchProcessingProfileValidation(t *testing.T) {
 	require.ErrorContains(t, cfg.Validate(), "requires an original-document rendition")
 }
 
+func TestLoadProcessingFolder(t *testing.T) {
+	dir := privateTestConfigDir(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "config.toml"),
+		[]byte("[[processing_folder]]\npath = \"/scans\"\nprofile = \"archive\"\n"), 0o600))
+	cfg, err := Load(dir)
+	require.NoError(t, err)
+	require.Equal(t, []ProcessingFolderConfig{{Path: "/scans", Profile: "archive"}}, cfg.ProcessingFolders)
+}
+
+func TestProcessingFolderValidation(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		folders []ProcessingFolderConfig
+		mutate  func(*Config)
+		want    string
+	}{
+		{name: "valid", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans/2026", "archive"}}},
+		{name: "relative", folders: []ProcessingFolderConfig{{"scans", "archive"}}, want: "clean absolute virtual path"},
+		{name: "root", folders: []ProcessingFolderConfig{{"/", "archive"}}, want: "clean absolute virtual path"},
+		{name: "unclean", folders: []ProcessingFolderConfig{{"/scans/", "archive"}}, want: "clean absolute virtual path"},
+		{name: "duplicate", folders: []ProcessingFolderConfig{{"/scans", "archive"}, {"/scans", "archive"}}, want: "duplicated"},
+		{name: "unknown profile", folders: []ProcessingFolderConfig{{"/scans", "missing"}}, want: `processing folder "/scans" profile: processing profile "missing" is not defined`},
+		{name: "no chunk binding", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.Embeddings = nil
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: "requires only rendition_chunk embeddings"},
+		{name: "original file binding", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			direct := cfg.EmbeddingProfiles["semantic"]
+			direct.InputKind, direct.Chunk, direct.MaxInputTokens = "original_file", EmbeddingChunkConfig{}, 0
+			cfg.EmbeddingProfiles["direct"] = direct
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.Embeddings = append(profile.Embeddings, "direct")
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: `processing folder "/scans" profile "archive" requires only rendition_chunk embeddings`},
+		{name: "no retained markdown", folders: []ProcessingFolderConfig{{"/scans", "archive"}}, mutate: func(cfg *Config) {
+			profile := cfg.ProcessingProfiles["archive"]
+			profile.RetainSanitizedMarkdown = false
+			cfg.ProcessingProfiles["archive"] = profile
+		}, want: `processing folder "/scans" profile "archive" requires retain_sanitized_markdown = true`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validProcessingConfig()
+			cfg.ProcessingFolders = tc.folders
+			if tc.mutate != nil {
+				tc.mutate(&cfg)
+			}
+			if tc.want == "" {
+				require.NoError(t, cfg.Validate())
+			} else {
+				require.ErrorContains(t, cfg.Validate(), tc.want)
+			}
+		})
+	}
+}
+
 func TestWatchProcessingProfileMapValidation(t *testing.T) {
 	for _, tc := range []struct {
 		name, shorthand string
