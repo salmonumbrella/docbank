@@ -1,5 +1,10 @@
+import type { Source } from "pmtiles";
+import { APIError, sessionResponse } from "./api-transport.js";
+
 export interface MapTiles {
   tile_url: string;
+  /** The daemon's byte-range route for a local PMTiles basemap, present only when one is set. */
+  pmtiles_url?: string;
   host: string;
   attribution: string;
   max_zoom: number;
@@ -17,8 +22,51 @@ function isMapTiles(value: unknown): value is MapTiles {
   return (
     typeof value === "object" &&
     value !== null &&
-    Object.entries(kinds).every(([key, kind]) => typeof Reflect.get(value, key) === kind)
+    Object.entries(kinds).every(([key, kind]) => typeof Reflect.get(value, key) === kind) &&
+    ["undefined", "string"].includes(typeof Reflect.get(value, "pmtiles_url"))
   );
+}
+
+/** The world outline every non-raster Map draws, fetched with the browser session. */
+export const mapOutlineURL = "/api/daemon/web-map-outline";
+
+/**
+ * Reads a local PMTiles archive one byte range at a time through the daemon, so the session
+ * credential only ever reaches the daemon's own fixed path. Both a ranged-read refusal and a
+ * body the daemon did not slice are errors: a 200 would mean the whole archive.
+ */
+export function sessionSource(
+  url: string,
+  session: string,
+  onauthfailure?: (cause: unknown) => void,
+): Source {
+  return {
+    getKey: () => url,
+    async getBytes(offset, length, signal) {
+      let response: Response;
+      try {
+        response = await sessionResponse(url, {
+          session,
+          signal,
+          headers: {
+            Accept: "application/octet-stream",
+            Range: `bytes=${offset}-${offset + length - 1}`,
+          },
+        });
+      } catch (cause) {
+        if (cause instanceof APIError && (cause.status === 401 || cause.status === 403))
+          onauthfailure?.(cause);
+        throw cause;
+      }
+      if (response.status !== 206) {
+        await response.body?.cancel();
+        throw new Error("The basemap archive did not answer a byte range.");
+      }
+      const data = await response.arrayBuffer();
+      if (data.byteLength > length) throw new Error("The basemap archive sent too many bytes.");
+      return { data };
+    },
+  };
 }
 export function mapTiles(): MapTiles {
   const value = document.querySelector<HTMLMetaElement>('meta[name="docbank-map-tiles"]')?.content;

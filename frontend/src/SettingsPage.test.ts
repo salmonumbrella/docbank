@@ -681,10 +681,10 @@ it("saves a Geoapify key for maps and asks for a restart", async () => {
       return Response.json(current);
     },
   });
-  const privacy = "The map provider receives Docbank's IP address and viewed map areas.";
+  const privacy = "This online provider receives Docbank's IP address and viewed map areas.";
   open("photos");
-  await screen.findByRole("combobox", { name: "Maps: Off" });
-  // With maps off, nothing is sent to a provider.
+  await screen.findByRole("combobox", { name: "Maps: None (world outline)" });
+  // With no provider, nothing is sent to a provider.
   expect(screen.queryByText(privacy)).toBeNull();
   expect(screen.queryByLabelText("API key")).toBeNull();
   await choose("Maps", "Geoapify");
@@ -726,9 +726,9 @@ it("offers USGS over a custom map without a key and shows the server's refusal",
   open("photos");
   expect(await screen.findByRole("combobox", { name: "Maps: Custom (config.toml)" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
-  expect(screen.queryByText(/replaces the custom map address/)).toBeNull();
+  expect(screen.queryByText(/replaces the custom map in config/)).toBeNull();
   await choose("Maps", "USGS (US only)");
-  expect(screen.getByText(/replaces the custom map address/)).toBeTruthy();
+  expect(screen.getByText(/replaces the custom map in config/)).toBeTruthy();
   expect(screen.queryByLabelText("API key")).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "Save" }));
   expect((await screen.findByRole("alert")).textContent).toBe(
@@ -768,12 +768,12 @@ it("keeps photo display usable when Maps fails to load, and Maps usable when dis
   expect(screen.getByRole("radio", { name: "Automatic" })).toBeTruthy();
   failing = "/api/v1/photos/settings";
   await fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect(await screen.findByRole("combobox", { name: "Maps: Off" })).toBeTruthy();
+  expect(await screen.findByRole("combobox", { name: "Maps: None (world outline)" })).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
   cleanup();
   open("photos");
   expect((await screen.findByRole("alert")).textContent).toBe("Photo settings unavailable");
-  expect(screen.getByRole("combobox", { name: "Maps: Off" })).toBeTruthy();
+  expect(screen.getByRole("combobox", { name: "Maps: None (world outline)" })).toBeTruthy();
   expect(screen.queryByRole("radio", { name: "Automatic" })).toBeNull();
 });
 

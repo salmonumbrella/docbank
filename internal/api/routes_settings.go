@@ -46,10 +46,9 @@ type windowSettings struct {
 	MapRestartRequired bool   `json:"map_restart_required"`
 }
 
-// mapRestartRequired reports whether the saved map differs from the running
-// one. With no tile URL on either side, there is no map to change.
+// mapRestartRequired reports whether the saved map differs from the running one.
 func mapRestartRequired(saved, running config.MapTilesConfig) bool {
-	return saved != running && (saved.TileURL != "" || running.TileURL != "")
+	return saved != running
 }
 
 // loadSavedForRestart reads config.toml and refuses any hand-edited setting

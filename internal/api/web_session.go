@@ -563,6 +563,9 @@ func webSessionRequestAllowed(r *http.Request) bool {
 	if method != http.MethodGet {
 		return false
 	}
+	if path == webMapArchivePath || path == webMapOutlinePath {
+		return r.URL.RawQuery == ""
+	}
 	if after, ok := strings.CutPrefix(path, webMapTilePath+"/"); ok {
 		return r.URL.RawQuery == "" && len(strings.Split(after, "/")) == 3
 	}

@@ -250,7 +250,7 @@ live path for display or for a one-shot operation on that location.
 
 API-key callers receive source fields marked sensitive, such as GPS
 coordinates. Browser source metadata omits those fields, though compact Map
-browse rows include latitude and longitude when map tiles are configured. The
+browse rows include latitude and longitude even with the offline outline. The
 same browser session can still download the original file; the omission
 controls display, not access to information in the original.
 

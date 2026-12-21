@@ -70,7 +70,7 @@
   const mapOptions = $derived(
     withCurrent(
       [
-        { value: "off", label: "Off" },
+        { value: "off", label: "None (world outline)" },
         { value: "geoapify", label: "Geoapify" },
         { value: "usgs", label: "USGS (US only)" },
       ],
@@ -254,10 +254,10 @@
       <SettingsField
         label="Maps"
         hint={replacesCustomMap
-          ? "Saving replaces the custom map address in config.toml."
-          : mapProvider === "off"
-            ? undefined
-            : "The map provider receives Docbank's IP address and viewed map areas."}
+          ? "Saving replaces the custom map in config.toml."
+          : mapProvider === "geoapify" || mapProvider === "usgs"
+            ? "This online provider receives Docbank's IP address and viewed map areas."
+            : undefined}
         error={errorAt === "map" ? error : ""}
       >
         <div class="row">

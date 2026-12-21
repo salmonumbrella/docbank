@@ -170,10 +170,9 @@ func registerPhotoQueryRoutes(api huma.API, d Deps, service *documentQueryServic
 		default:
 			wire.Items = make([]PhotoBrowseRow, len(page.Items))
 		}
-		hideCoordinates := browserSessionRequest(ctx) && d.Cfg.Web.MapTiles.TileURL == ""
 		for i, row := range page.Items {
 			if isMapProjection {
-				mapped := photoMapRow(row, hideCoordinates)
+				mapped := photoMapRow(row)
 				grid := row.Previews["grid"]
 				if in.Body.Projection == "map_compact" {
 					wire.MapCompactItems[i] = mapped.compact(grid)
@@ -452,16 +451,13 @@ func photoQualityWire(row store.PhotoBrowseRow) *PhotoQuality {
 	return q
 }
 
-func photoMapRow(row store.PhotoBrowseRow, hideCoordinates bool) PhotoMapRow {
-	mapped := PhotoMapRow{
+func photoMapRow(row store.PhotoBrowseRow) PhotoMapRow {
+	return PhotoMapRow{
+		Latitude: row.Fields.Latitude, Longitude: row.Fields.Longitude,
 		AssetID: row.AssetID, DisplayFileID: row.DisplayFileID, Revision: row.Revision, Name: row.Name,
 		Rotation: row.Rotation, CaptureTime: row.Fields.CaptureTime, FileModifiedTime: row.FileModifiedTime,
 		WidthPX: row.Fields.WidthPX, HeightPX: row.Fields.HeightPX,
 	}
-	if !hideCoordinates {
-		mapped.Latitude, mapped.Longitude = row.Fields.Latitude, row.Fields.Longitude
-	}
-	return mapped
 }
 
 func (row PhotoMapRow) compact(grid store.PhotoPreviewSlot) PhotoMapCompactRow {
