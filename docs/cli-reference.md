@@ -626,7 +626,8 @@ record on stderr is compact JSON with a trailing newline:
 ```
 
 The CLI `error.code` values are `error`, `usage`, `not_found`, `stale`, `busy`,
-`integrity`, and `claim_required`, corresponding to exits `1` through `7`.
+`integrity`, `claim_required`, and `quote_not_unique`, corresponding to exits
+`1` through `8`.
 When a command suggestion already provides recovery, `error.hint` is omitted.
 These are process categories; HTTP problem codes keep their richer meanings.
 
@@ -652,6 +653,7 @@ inspecting state before retrying a write whose outcome is uncertain.
 | `5` | Vault maintenance is active, or a vault, backup repository, or physical pack resource is busy or locked | Wait and retry, or release the known owner; do not blindly force-unlock |
 | `6` | A completed verification reported integrity findings, or a content stream failed terminal size/hash/digest proof | Do not trust or publish the affected bytes |
 | `7` | The backup repository has history this vault installation has not claimed, as after upgrading or restoring | Review it with `docbank backup claim`, then confirm |
+| `8` | A quote search found zero or multiple matches | Inspect the printed status and candidates or refine the quote |
 
 Integrity commands may write their complete human or JSON report before
 exiting `6`. Treat that report as evidence, not as a success indicator.
@@ -1749,6 +1751,30 @@ by fingerprint. `window` prints a pinned continuation command and does not
 verify the complete artifact. See
 [Read and continue a text window](usage/document-processing.md#read-and-continue-a-text-window)
 for offsets, limits, JSON fields, and discovery costs.
+
+Not in the latest release yet
+
+```sh
+docbank rendition locate /invoice.pdf --quote "Payment due"
+docbank rendition locate id:12 --quote INV-5 --match normalized --profile archive
+```
+
+`locate` searches a verified rendition up to 4 MiB. It uses the same current
+profile and attachment selection as `window`, also including verified empty
+renditions. For a historical `--version`,
+supply `--attachment` with an attachment still active for that version. The
+command checks the version's own source hash and never switches versions.
+If an attachment has been superseded, use the
+[HTTP operation](architecture/http-api.md#locate-a-retained-quote) or
+[MCP tool](usage/mcp.md#find-a-quote) with its saved identities.
+
+Supply 1–2,000 code points with `--quote`. Matching defaults to `exact`.
+Use `--match normalized` to allow whitespace runs and Markdown punctuation
+escapes. The command prints JSON with the stored text and citation for each
+candidate; `--json` is accepted explicitly. Long normalized matches can reduce
+the number of candidates returned, and `truncated` reports omissions. It exits
+`0` for `unique`, or `8` for either `ambiguous` or `not_found` after writing
+the result. Check the status before using a range.
 
 ## docbank tui
 

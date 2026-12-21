@@ -382,7 +382,7 @@ func resolveProcessingSelector(cmd *cobra.Command, c *daemonconn.Connection, raw
 	if err != nil {
 		return api.ProcessingSelector{}, err
 	}
-	if node.Kind != "file" {
+	if node.Kind != fileNoun {
 		return api.ProcessingSelector{}, fmt.Errorf("processing %q: %w", rawSelector, store.ErrNotFile)
 	}
 	if node.CurrentVersionID == "" {

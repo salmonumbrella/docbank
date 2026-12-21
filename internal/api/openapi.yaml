@@ -22707,6 +22707,147 @@ components:
       x-go-type-import:
         path: go.kenn.io/docbank/document
         name: document
+    TextQuoteMatch:
+      additionalProperties: false
+      properties:
+        after:
+          maxLength: 80
+          type: string
+        before:
+          maxLength: 80
+          type: string
+        citation:
+          $ref: "#/components/schemas/TextCitation"
+        line_end:
+          format: int64
+          minimum: 1
+          type: integer
+        line_start:
+          format: int64
+          minimum: 1
+          type: integer
+        text:
+          maxLength: 16000
+          minLength: 1
+          type: string
+      required:
+        - citation
+        - text
+        - before
+        - after
+        - line_start
+        - line_end
+      type: object
+      x-go-type: document.TextQuoteMatch
+      x-go-type-import:
+        path: go.kenn.io/docbank/document
+        name: document
+    TextQuoteRequest:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/TextQuoteRequest.json
+          format: uri
+          readOnly: true
+          type: string
+        build_id:
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        content_sha256:
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        content_version_id:
+          format: uuid
+          maxLength: 36
+          minLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          type: string
+        match:
+          enum:
+            - exact
+            - normalized
+          type: string
+        node_id:
+          format: int64
+          minimum: 1
+          type: integer
+        quote:
+          maxLength: 2000
+          minLength: 1
+          type: string
+        rendition_attachment_id:
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        rendition_sha256:
+          pattern: ^[0-9a-f]{64}$
+          type: string
+        vault_uid:
+          format: uuid
+          maxLength: 36
+          minLength: 36
+          pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+          type: string
+        within:
+          $ref: "#/components/schemas/TextSectionRange"
+      required:
+        - vault_uid
+        - node_id
+        - content_version_id
+        - content_sha256
+        - rendition_attachment_id
+        - build_id
+        - rendition_sha256
+        - quote
+      type: object
+      x-go-type: document.TextQuoteRequest
+      x-go-type-import:
+        path: go.kenn.io/docbank/document
+        name: document
+    TextQuoteResult:
+      additionalProperties: false
+      properties:
+        $schema:
+          description: A URL to the JSON Schema for this object.
+          examples:
+            - https://example.com/schemas/TextQuoteResult.json
+          format: uri
+          readOnly: true
+          type: string
+        match:
+          enum:
+            - exact
+            - normalized
+          type: string
+        matches:
+          items:
+            $ref: "#/components/schemas/TextQuoteMatch"
+          maxItems: 20
+          type: array
+        status:
+          enum:
+            - unique
+            - ambiguous
+            - not_found
+          type: string
+        total_matches:
+          format: int64
+          minimum: 0
+          type: integer
+        truncated:
+          type: boolean
+      required:
+        - status
+        - match
+        - total_matches
+        - truncated
+        - matches
+      type: object
+      x-go-type: document.TextQuoteResult
+      x-go-type-import:
+        path: go.kenn.io/docbank/document
+        name: document
     TextSectionPage:
       additionalProperties: false
       properties:
@@ -35589,6 +35730,81 @@ paths:
                 $ref: "#/components/schemas/Error"
           description: Error
       summary: List live and trashed nodes carrying a tag
+  /api/v1/text-citations/locate:
+    post:
+      operationId: locateTextQuote
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TextQuoteRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TextQuoteResult"
+          description: OK
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+        "400":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Bad Request
+        "401":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unauthorized
+        "404":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Not Found
+        "408":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Timeout
+        "413":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Request Entity Too Large
+        "422":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Unprocessable Entity
+        "500":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Internal Server Error
+        "503":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Service Unavailable
+        "504":
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Gateway Timeout
+      summary: Locate a quote in an exact retained rendition
   /api/v1/text-citations/outline:
     post:
       operationId: getTextOutline

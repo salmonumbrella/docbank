@@ -101,7 +101,7 @@ func runGet(cmd *cobra.Command, rawSelector, rawOutput string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	if node.Kind != "file" {
+	if node.Kind != fileNoun {
 		return fmt.Errorf("%q: %w", rawSelector, store.ErrNotFile)
 	}
 	stream, err := c.VersionContent(cmd.Context(), node.CurrentVersionID)

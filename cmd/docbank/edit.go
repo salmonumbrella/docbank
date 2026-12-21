@@ -70,7 +70,7 @@ func runEdit(cmd *cobra.Command, vaultPath string) (retErr error) {
 	if err != nil {
 		return err
 	}
-	if node.Kind != "file" {
+	if node.Kind != fileNoun {
 		return fmt.Errorf("%q: %w", vaultPath, store.ErrNotFile)
 	}
 

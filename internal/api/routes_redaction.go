@@ -39,7 +39,7 @@ func registerRedactionRoutes(mux *http.ServeMux, api huma.API, d Deps) {
 			logRedactionFailure(ctx, d, problem, err)
 			return nil, (*redactionWireError)(problem)
 		}
-		return &output{CacheControl: "no-store", Body: result}, nil
+		return &output{CacheControl: cacheControlNoStore, Body: result}, nil
 	})
 	registerNumberedReservationRoute(api, d)
 	registerRedactionPublicationRoute(api, d)
@@ -144,7 +144,7 @@ func serveRedactionRender(w http.ResponseWriter, r *http.Request, run redactionR
 			}
 		}()
 		w.Header().Set("Content-Type", "application/zip")
-		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Cache-Control", cacheControlNoStore)
 		w.Header().Set("Content-Disposition", `attachment; filename="redacted.zip"`)
 		w.Header().Set("Content-Length", strconv.FormatInt(result.Size, 10))
 		w.Header().Set("X-Content-Sha256", result.SHA256)
@@ -193,6 +193,6 @@ func registerNumberedReservationRoute(api huma.API, d Deps) {
 			logRedactionFailure(ctx, d, problem, err)
 			return nil, (*redactionWireError)(problem)
 		}
-		return &output{CacheControl: "no-store", Body: result}, nil
+		return &output{CacheControl: cacheControlNoStore, Body: result}, nil
 	})
 }

@@ -104,7 +104,7 @@ func TestTextCitationCaptureOrdering(t *testing.T) {
 
 func TestTextCitationHTTPDeadline(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{citationPath, outlinePath, sectionPath} {
+	for _, path := range []string{citationPath, outlinePath, sectionPath, locatePath} {
 		for _, cancelRead := range []bool{false, true} {
 			name := map[bool]string{false: "daemon timeout", true: "caller cancellation"}[cancelRead]
 			t.Run(path+"/"+name, func(t *testing.T) {
@@ -127,6 +127,9 @@ func TestTextCitationHTTPDeadline(t *testing.T) {
 					ctx, cancel := context.WithCancel(t.Context())
 					defer cancel()
 					var input any = f.citation
+					if path == locatePath {
+						input = locateRequest(f.citation)
+					}
 					if path == outlinePath {
 						input = document.TextOutlineRequest{Citation: f.citation}
 					}

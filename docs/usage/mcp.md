@@ -313,8 +313,8 @@ rejects unknown fields. Every successful tool result includes both structured
 content and its JSON text representation, with the complete result, including
 resource links, capped at 1 MiB.
 
-Tests cap the default catalog at 164,647 bytes and the catalog with all write
-flags enabled at 262,730 bytes.
+Tests cap the default catalog at 168,601 bytes and the catalog with all write
+flags enabled at 266,684 bytes.
 They measure compact JSON of the complete client-decoded `tools/list` result
 with HTML escaping disabled to match the SDK, including output schemas,
 metadata, and cache fields; a larger catalog requires a reviewed budget edit.
@@ -343,6 +343,7 @@ metadata, and cache fields; a larger catalog requires a reviewed budget edit.
 | `read_document_content` | Reads original bytes from a selected immutable version as base64. Requires the vault ID from `get_vault_info` and the node, version, SHA-256 and size from `list_document_versions`. Originals are limited to 32 MiB; byte windows default to 64 KiB and are capped at 256 KiB. Returns offset, next offset and EOF. Verify the assembled size and SHA-256 before using the bytes. No export job or local file is created. |
 | `list_document_versions` | Lists immutable versions, including each original's `blob_hash` and size, for one live file. Limit defaults to 100 and is capped at 250; offset is capped at 1,000,000. |
 | `find_documents_by_hash` | Finds live current documents by canonical lowercase `sha256`, with optional exact byte `size`. Returns node and version IDs, path, size, media type, and hash. Limit defaults to 50 and is capped at 100. Pass the nonnegative `next_offset` as `offset` to continue a shortened page. An oversized single match has `metadata_truncated=true` and a bare media type; its media type or path can be empty to fit. Use the HTTP `getNode` operation with the node ID for full current path metadata and `getContentVersion` with the version ID for the full immutable media type. Unknown hashes return an empty page. |
+| `locate_text_quote` | Finds [citation ranges for a quote](#find-a-quote) in one verified rendition, including overlapping matches. |
 | `resolve_text_citation` | Reopens a [saved quotation](#saved-text-citations) from exact retained rendition text. |
 | `check_answer` | Checks [answer figures](#check-figures-in-an-answer) against saved citations. |
 | `get_kata_context` | Reads an issue's [Docbank evidence and current source states](kata-evidence.md). |
@@ -842,6 +843,32 @@ to check whether their sources remain current.
 The [HTTP contract](../architecture/http-api.md#retained-text-citations) owns the
 complete field and error table. Current/live rendition resources and windows
 keep their existing behavior.
+
+### Find a quote
+
+When you have the words, call `locate_text_quote` with the seven identities
+from steps 1–3 above and a `quote` of 1–2,000 code points. You can use a
+one-character window to get the rendition identity. The tool searches the
+whole verified Markdown body, including passages that cross window boundaries.
+It is read-only on stdio and HTTP, with private cache scope and zero TTL.
+
+- For `unique`, save the one match's `citation`. Reopen it unchanged with
+  `resolve_text_citation`.
+- For `ambiguous`, compare each match's `before`, `after` and body line numbers.
+  Choose the intended occurrence or retry with `within` set to the `start` and
+  `end` of a section from `get_text_outline`. Check `total_matches` because only
+  at most the first 20 appear, and long normalized matches can reduce that
+  number.
+- For `not_found`, check whether the excerpt is contiguous. Exact matching does
+  not trim leading or trailing whitespace from the quote. If a line break or
+  Markdown escape could explain the miss, ask for `match: "normalized"`.
+  For example, `INV-5` can find `INV\-5`. Use the stored `text` in the result
+  when quoting the source.
+
+The [HTTP contract](../architecture/http-api.md#locate-a-retained-quote)
+explains normalization and bounds. An invalid range can return
+`invalid_text_quote`. A rendition over 4 MiB, an unrepresentable citation or
+an oversized result returns `text_navigation_limit`.
 
 ## Check figures in an answer
 

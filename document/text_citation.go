@@ -15,6 +15,8 @@ var (
 	ErrCitationIntegrity    = errors.New("cited rendition failed verification")
 )
 
+const MaxTextCitationChars = 16_000
+
 // TextCitation identifies a quotation without keeping its evidence alive.
 // Start and End delimit Unicode code points in the retained sanitized Markdown.
 type TextCitation struct {
@@ -42,7 +44,7 @@ type ResolvedTextCitation struct {
 func ValidateTextCitation(citation TextCitation) error {
 	if citation.Version != 1 || citation.NodeID < 1 || citation.Start < 0 ||
 		citation.End > 2147483647 || citation.End <= citation.Start ||
-		citation.End-citation.Start > 16_000 {
+		citation.End-citation.Start > MaxTextCitationChars {
 		return ErrInvalidTextCitation
 	}
 	for _, id := range []uuid.UUID{citation.VaultUID, citation.ContentVersionID} {

@@ -20,8 +20,9 @@ type lexicalSearchJSON struct {
 	Hints []searchHint `json:"hints,omitzero"`
 }
 
+const fileNoun = "file"
+
 func emptySearchHints(query string, coverage api.SearchTextCoverage, lexical, scoped, fuzzy bool) []searchHint {
-	const fileNoun = "file"
 	var hints []searchHint
 	if coverage.PDFPageCoverageUnavailable > 0 {
 		hints = append(hints, searchHint{Code: "pdf_page_coverage_unavailable", Message: "PDF page coverage is unavailable; some pages may lack searchable text."})
