@@ -1,6 +1,6 @@
-# Natural Earth gazetteer — provenance
+# Photo gazetteer — provenance
 
-These GeoJSON files are vendored from Natural Earth 1:10m cultural vectors
+The GeoJSON files are vendored from Natural Earth 1:10m cultural vectors
 and embedded gzip-compressed into the `docbank` binary by `internal/store`,
 which decompresses them when the first GPS lookup loads the gazetteer. Update
 this file every time the data is re-vendored.
@@ -10,6 +10,10 @@ this file every time the data is re-vendored.
 - `ne_10m_admin_0_countries`: Natural Earth 5.1.1
 - `ne_10m_admin_1_states_provinces`: Natural Earth 5.1.1
 - `ne_10m_populated_places`: Natural Earth 5.1.2
+
+The populated-place data is retained to reproduce the original English location
+labels used by existing saved filters. GeoNames supplies the separate city IDs
+and translated city names.
 
 ## Sources
 
@@ -71,24 +75,55 @@ cannot reject a city. The admin_1 `admin` field is not read either: each region
 belongs to the country polygon containing a point inside the region's largest
 polygon, and a photo's label only uses regions of its own country.
 
+## Multilingual place names
+
+Use the three Natural Earth archives above and these [GeoNames daily
+extracts](https://download.geonames.org/export/dump/) from 2026-12-17.
+The upstream names are rolling URLs. Verify the hashes before rebuilding.
+
+| Archive | SHA256 |
+|---|---|
+| `cities5000.zip` | `d2e5a25f37b6d37a33a787fd1405de615e0fe48d04aea1c8bc1d2076690718a1` |
+| `alternateNamesV2.zip` | `01c1e946118a64f6d35a5f2b7250e9e69e69907fdb2d12e6a51d713f6ab3bea4` |
+
+In a scratch directory containing the five archives and the two compressed
+polygon files from the conversion above, run
+`uv run --with pyshp==2.3.1 python /path/to/internal/store/geodata/build_places.py`.
+The script reads Natural Earth's DBF records in polygon order. It adds
+`place_id` from `ADM0_A3` or `adm1_code` and localized names without changing
+coordinates. The original populated places file still supplies English
+labels for saved searches.
+
+The compressed TSV contains 64,537 settlements. Each row holds the GeoNames
+ID, latitude, longitude, population, source name and translations in
+`query.PlaceLanguages` order. Names marked short, colloquial or historic are
+excluded. Preferred translations take precedence. Natural Earth supplies
+missing names by GeoNames ID. An empty translation uses the English column,
+which falls back to the source name.
+
 ## Output checksums
 
-Verified by `internal/store/geo_test.go::TestEmbeddedDataChecksums`, which
-hashes the decompressed bytes of each embedded `.geojson.gz` file. The
-checksums pin the GeoJSON content, not a particular gzip encoding. Update
+Verified by `internal/store/photo_technical_metadata_test.go::TestPhotoTechnicalProjectionRecipeIsPinnedToMapData`, which
+hashes the decompressed bytes of each embedded gzip file. The
+checksums pin the content, not a particular gzip encoding. Update
 these checksums when re-vendoring, and bump
 `store.PhotoTechnicalProjectionRecipe` so stored location labels are
 re-derived. Bump the recipe for resolver changes too.
-`TestPhotoTechnicalProjectionRecipeIsPinnedToMapData` fails when the data
-changes, as a reminder; it cannot verify that the recipe was bumped.
+The test fails when the data changes, as a reminder; it cannot verify that
+the recipe was bumped.
 
 | File | SHA256 |
 |---|---|
-| `ne_10m_admin_0_countries.geojson` | `27db73de0818a97f9c7beda9590d39a0c39e9ff45e8f2f32fe6c9f284945d572` |
-| `ne_10m_admin_1_states_provinces.geojson` | `ae0d6d65975daead72e054f3715273eda770e89386df5fc299b4cc198f9f4f20` |
+| `ne_10m_admin_0_countries.geojson` | `bb61434faa02dcb150103b8b0f4d4eff55c4bbea6a8dc98e0787dfac0d4abcbf` |
+| `ne_10m_admin_1_states_provinces.geojson` | `cc715da2dbf6ae7e9e7f1aa80d9532704aa716e6b9be644f598646204963ce80` |
 | `ne_10m_populated_places.geojson` | `91fdec1d0d1efae4d152f4ce08f11263a7e66fc7ee7a08553f7d1060e3234cc6` |
+| `geonames_cities5000.tsv` | `f289c5c285073bee4cdec6b9e15cb18db63fe68c7fc4bbd95a5fd38ce2fd0535` |
 
 ## License
+
+City data adapted from [GeoNames](https://www.geonames.org/) under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 
 Natural Earth data is in the public domain. Full terms in `LICENSE` in
 this directory; canonical text at https://www.naturalearthdata.com/about/terms-of-use/.

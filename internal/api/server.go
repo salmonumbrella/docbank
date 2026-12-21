@@ -377,7 +377,8 @@ func NewServer(d Deps) *Server {
 	queryHandler := photoHiddenMiddleware(http.Handler(mux))
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, zone := d.Settings.values(d.Cfg)
-		queryHandler.ServeHTTP(w, r.WithContext(store.WithQueryDefaultTimezone(r.Context(), zone)))
+		ctx := store.WithQueryDefaultTimezone(r.Context(), zone)
+		queryHandler.ServeHTTP(w, r.WithContext(store.WithQueryPlaceLanguage(ctx, d.Cfg.Web.PlaceLanguage)))
 	})
 	h = authMiddleware(h, d.Cfg.Server.APIKey, s.webSessions, s.masterOwner)
 	h = webHostMiddleware(h, s.webSessions.login)

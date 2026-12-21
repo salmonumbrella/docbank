@@ -560,7 +560,10 @@ CREATE TABLE IF NOT EXISTS photo_technical_metadata (
     orientation            INTEGER,
     latitude               REAL,
     longitude              REAL,
-    location_label         TEXT
+    location_label         TEXT,
+    place_city_id TEXT,
+    place_region_id TEXT,
+    place_country_id TEXT
 );
 
 CREATE INDEX IF NOT EXISTS photo_technical_metadata_camera
@@ -569,6 +572,12 @@ CREATE INDEX IF NOT EXISTS photo_technical_metadata_lens
     ON photo_technical_metadata(lens_make_folded, lens_model_folded);
 CREATE INDEX IF NOT EXISTS photo_technical_metadata_iso
     ON photo_technical_metadata(iso);
+CREATE INDEX IF NOT EXISTS photo_technical_metadata_city
+    ON photo_technical_metadata(place_city_id);
+CREATE INDEX IF NOT EXISTS photo_technical_metadata_region
+    ON photo_technical_metadata(place_region_id);
+CREATE INDEX IF NOT EXISTS photo_technical_metadata_country
+    ON photo_technical_metadata(place_country_id);
 CREATE INDEX IF NOT EXISTS photo_technical_metadata_location
     ON photo_technical_metadata(latitude, longitude);
 

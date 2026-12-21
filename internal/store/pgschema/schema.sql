@@ -289,7 +289,10 @@ CREATE TABLE {{schema}}.photo_technical_metadata (
     orientation            BIGINT,
     latitude               DOUBLE PRECISION,
     longitude              DOUBLE PRECISION,
-    location_label         BYTEA
+    location_label         BYTEA,
+    place_city_id TEXT COLLATE "C",
+    place_region_id TEXT COLLATE "C",
+    place_country_id TEXT COLLATE "C"
 );
 
 CREATE TABLE {{schema}}.tags (
@@ -421,6 +424,12 @@ CREATE INDEX photo_technical_metadata_lens
 CREATE INDEX photo_technical_metadata_iso
     ON {{schema}}.photo_technical_metadata(iso);
 
+CREATE INDEX photo_technical_metadata_city
+    ON {{schema}}.photo_technical_metadata(place_city_id);
+CREATE INDEX photo_technical_metadata_region
+    ON {{schema}}.photo_technical_metadata(place_region_id);
+CREATE INDEX photo_technical_metadata_country
+    ON {{schema}}.photo_technical_metadata(place_country_id);
 CREATE INDEX photo_technical_metadata_location
     ON {{schema}}.photo_technical_metadata(latitude, longitude);
 

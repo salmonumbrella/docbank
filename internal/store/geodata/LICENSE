@@ -10,3 +10,11 @@ No permission is needed to use Natural Earth. Crediting the authors is
 unnecessary.
 
 Source: https://www.naturalearthdata.com/about/terms-of-use/
+
+Photo places
+
+City coordinates, populations and names adapted from GeoNames
+(https://www.geonames.org/), licensed under Creative Commons Attribution 4.0
+International (https://creativecommons.org/licenses/by/4.0/). Docbank filters
+populated places and translations and supplements them with public domain
+Natural Earth names. See internal/store/geodata/PROVENANCE.md.

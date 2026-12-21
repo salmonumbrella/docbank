@@ -67,6 +67,7 @@ type ServerConfig struct {
 
 // WebConfig controls the built-in web UI.
 type WebConfig struct {
+	PlaceLanguage       string         `toml:"place_language"`
 	TimelineTimezone    string         `toml:"timeline_timezone"`
 	BasePath            string         `toml:"base_path"`
 	Enabled             bool           `toml:"enabled"` // default true

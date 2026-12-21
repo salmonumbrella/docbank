@@ -409,8 +409,20 @@ func finishSnapshotFacet(
 	if err := fillSelectedSnapshotFacetLabels(ctx, q, dimension, visible, observation.labels); err != nil {
 		return SnapshotFacet{}, err
 	}
+	var places *NaturalEarth
+	if dimension == compiledLocationField && len(values) > 0 {
+		var err error
+		places, err = photoNaturalEarth()
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+	}
+	language, _ := ctx.Value(placeLanguageKey{}).(int)
 	for i := range values {
 		values[i].Label = observation.labels[values[i].Key]
+		if places != nil {
+			values[i].Label = places.placeLabel(values[i].Key, language)
+		}
 		if dimension == compiledCameraField || dimension == compiledLensField {
 			values[i].Key = values[i].Label
 		}
@@ -698,7 +710,7 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 	}
 	options.MaterializeFacet = func(ctx context.Context, dimension string) (SnapshotFacet, error) {
 		if facet, ok := results[dimension]; ok {
-			return facet, nil
+			return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, facet)
 		}
 		if searchOnce && options.SearchMatch == nil {
 			match, err := listPhotoSearchMatch(ctx, q, unpicked, compiled.photoHidden, generation, coverage, options.SearchRead)
@@ -724,7 +736,7 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 				for _, facet := range facets {
 					results[facet.Dimension] = facet
 				}
-				return results[dimension], nil
+				return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, results[dimension])
 			}
 		}
 		facets, err := materializeSharedPhotoFacets(ctx, q, compiled, generation, coverage, shared, options)
@@ -734,9 +746,45 @@ func materializePhotoFacets(ctx context.Context, q metadataQuerier, compiled Com
 		for _, facet := range facets {
 			results[facet.Dimension] = facet
 		}
-		return results[dimension], nil
+		return selectedPhotoLocationCounts(ctx, q, compiled, generation, coverage, results[dimension])
 	}
 	return materializeSnapshotFacets(ctx, q, compiled, generation, coverage, dimensions, nil, options, used)
+}
+
+// Selected names and legacy labels can span several leaf buckets. Count them
+// with the same predicate as a page, without changing the cached leaf counts.
+func selectedPhotoLocationCounts(ctx context.Context, q metadataQuerier, compiled CompiledQuery, generation string, coverage CoverageSelection, facet SnapshotFacet) (SnapshotFacet, error) {
+	if facet.Dimension != compiledLocationField || !facet.Available || len(compiled.Query.Filters.Locations) == 0 {
+		return facet, nil
+	}
+	places, err := photoNaturalEarth()
+	if err != nil {
+		return SnapshotFacet{}, err
+	}
+	for i := range facet.Values {
+		row := &facet.Values[i]
+		if !row.Selected || places.places[row.Key] != nil {
+			continue
+		}
+		value := compiled.Query
+		value.Filters.Locations = []string{row.Key}
+		resolved, err := (queryCompiler{photoDisplayMetadata: true, photoMetadataSet: true, photoHidden: compiled.photoHidden}).compile(ctx, value, queryResolver{q: q, postgres: compiled.postgres})
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		scope, err := newPhotoBrowseScope(ctx, q, resolved, generation, coverage, compiled.photoHidden)
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		statement, args, err := scope.bind(`SELECT COUNT(*) FROM ` + photoJoins(photoBrowseDisplayFrom, compiled.postgres) + ` WHERE ` + scope.where())
+		if err != nil {
+			return SnapshotFacet{}, err
+		}
+		if err := q.QueryRowContext(ctx, statement, args...).Scan(&row.Count); err != nil {
+			return SnapshotFacet{}, fmt.Errorf("count selected location: %w", err)
+		}
+	}
+	return facet, nil
 }
 
 // photoSearchMatchStatement describes the asset match shared across photo requests.
@@ -880,10 +928,10 @@ func materializeSharedPhotoFacets(ctx context.Context, q metadataQuerier, compil
 	if compiled.postgres {
 		blank = `CAST('' AS bytea)`
 	}
-	blankMetadata := strings.TrimSuffix(strings.Repeat(blank+",", 5), ",")
+	blankMetadata := strings.Repeat(blank+",", 4) + `''`
 	project := func(dimension, expression string) string {
 		if observations[dimension] == nil {
-			if dimension == compiledCameraField || dimension == compiledLensField || dimension == compiledLocationField {
+			if dimension == compiledCameraField || dimension == compiledLensField {
 				return blank
 			}
 			return `''`
@@ -913,7 +961,7 @@ func materializeSharedPhotoFacets(ctx context.Context, q metadataQuerier, compil
 	cameraModel := project(compiledCameraField, `COALESCE(p.camera_model,'')`)
 	lensMake := project(compiledLensField, `COALESCE(p.lens_make,'')`)
 	lensModel := project(compiledLensField, `COALESCE(p.lens_model,'')`)
-	location := project(compiledLocationField, `COALESCE(p.location_label,'')`)
+	location := project(compiledLocationField, locationBucket)
 	if len(grouped) > 0 {
 		metadata := ` LEFT JOIN source_metadata_heads h ON h.source_sha256=v.blob_hash
  LEFT JOIN photo_technical_metadata p ON p.generation_id=h.generation_id`
