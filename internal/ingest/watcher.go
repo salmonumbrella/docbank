@@ -205,13 +205,15 @@ func openWatchDirectory(parent *os.Root, name string) (*os.Root, error) {
 type watchSource struct {
 	root *watchRoot
 	ref  string
+	// A hinted read has no preceding directory inventory to check ancestors.
+	guard *Watcher
 }
 
 func (source watchSource) open() (*os.File, error) {
 	if err := source.root.verify(); err != nil {
 		return nil, err
 	}
-	f, err := openWatchFile(source.root.root, source.ref)
+	f, err := source.openFile()
 	if err != nil {
 		return nil, err
 	}
@@ -222,16 +224,30 @@ func (source watchSource) open() (*os.File, error) {
 	return f, nil
 }
 
-func openWatchFile(root *os.Root, ref string) (*os.File, error) {
-	parts := strings.Split(ref, "/")
-	dir := root
+func (source watchSource) openFile() (*os.File, error) {
+	parts := strings.Split(source.ref, "/")
+	dir := source.root.root
 	owned := false
 	defer func() {
 		if owned {
 			_ = dir.Close()
 		}
 	}()
-	for _, component := range parts[:len(parts)-1] {
+	for i, component := range parts {
+		if w := source.guard; w != nil {
+			// On case-insensitive filesystems a stale spelling can still
+			// open the same inode after a rename into an excluded path.
+			if w.beforeReadDir != nil {
+				w.beforeReadDir(dir)
+			}
+			absent, err := watchExactRefAbsent(dir, parts[i:i+1])
+			if absent || err != nil {
+				return nil, errors.Join(ErrSourceChanged, err)
+			}
+		}
+		if i == len(parts)-1 {
+			break
+		}
 		child, err := openWatchDirectory(dir, component)
 		if err != nil {
 			return nil, err
@@ -240,6 +256,19 @@ func openWatchFile(root *os.Root, ref string) (*os.File, error) {
 			_ = dir.Close()
 		}
 		dir, owned = child, true
+		if w := source.guard; w != nil {
+			info, err := child.Stat(".")
+			if err != nil {
+				return nil, err
+			}
+			mount, err := watchMountForRoot(child)
+			if err != nil {
+				return nil, err
+			}
+			if matchesWatchDirectory(info, w.vaultDirs) || !w.sourceMount.same(mount) {
+				return nil, ErrSourceChanged
+			}
+		}
 	}
 	name := parts[len(parts)-1]
 	before, err := dir.Lstat(name)
@@ -314,6 +343,8 @@ type Watcher struct {
 	mutate           func(context.Context, func() error) error
 	logger           *slog.Logger
 	now              func() time.Time
+	beforeReadDir    func(*os.Root)
+	beforeEntryStat  func(string)
 	beforeDescend    func(string)
 	beforeObserve    func(string)
 	observeFile      func(watchSource, bool) (watchFileState, error)
@@ -510,6 +541,19 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 		if beforeScan != nil {
 			beforeScan()
 		}
+		// Only a complete inventory can restore health or retire subscriptions.
+		// Folder scans also have traversal callbacks that must see the tree.
+		if !hints.Reconcile && !blocked && !degraded && w.scanFailure == nil &&
+			w.process == nil && len(w.admissions) == 0 {
+			handled, err := w.scanKnownEdits(ctx, root, hints)
+			if err != nil {
+				return w.holdScanFailure(ctx, err, report)
+			}
+			if handled {
+				report()
+				return nil
+			}
+		}
 		complete, err := w.scanWithHints(ctx, root, hints)
 		failure := w.notificationErr
 		w.notificationErr = nil
@@ -607,8 +651,14 @@ func (w *Watcher) run(ctx context.Context, root *watchRoot, beforeScan func()) e
 				return err
 			}
 		case err := <-failures:
-			// Not a scan, so the next park keeps the work already recorded.
+			resume()
+			w.worked = false
+			hints := source.Drain()
+			hints.Reconcile = true
 			disable(err)
+			if err := scan(hints); err != nil {
+				return err
+			}
 		case <-retry:
 			resume()
 			if err := w.retryAdmissions(ctx, false); err != nil {
@@ -1199,6 +1249,63 @@ func (w *Watcher) scanChecking(ctx context.Context, root *watchRoot, seen map[st
 	return err
 }
 
+// scanKnownEdits validates the entire batch before admitting any edit. If
+// one name could be a rename or replacement, the full inventory owns it all.
+func (w *Watcher) scanKnownEdits(ctx context.Context, root *watchRoot, hints watchScanHints) (bool, error) {
+	// Preflight, content open and final recheck each list every ancestor
+	// for exact spelling. Limit shared ancestors to nine such listings
+	// per batch and send wider bursts straight to a single inventory.
+	const maxPromptEdits = 3
+	if len(hints.Dirty) > maxPromptEdits {
+		return false, ctx.Err()
+	}
+	refs := slices.Sorted(maps.Keys(hints.Dirty))
+	entries := make([]watchInventoryEntry, 0, len(refs))
+	for _, ref := range refs {
+		if err := ctx.Err(); err != nil {
+			return true, err
+		}
+		prior := w.observations[ref].accepted
+		if prior == nil || !matchableWatchIdentity(prior.identity) || validateSourcePath(ref) != nil {
+			return false, ctx.Err()
+		}
+		for name := ref; name != "."; name = path.Dir(name) {
+			if w.excludes.matchRelative(name) {
+				return false, ctx.Err()
+			}
+		}
+		source := watchSource{root: root, ref: ref, guard: w}
+		state, err := w.observe(source, true)
+		if err != nil || !w.sourceMount.same(state.mount) ||
+			state.identity != prior.identity || !os.SameFile(prior.info, state.info) {
+			return false, ctx.Err()
+		}
+		entries = append(entries, watchInventoryEntry{state: state, observedAt: w.now()})
+	}
+	seen := make(map[string]struct{}, len(refs))
+	for i, ref := range refs {
+		source := watchSource{root: root, ref: ref, guard: w}
+		entry := entries[i]
+		if err := w.processObservation(ctx, source, entry.state, entry.observedAt, seen, hints); err != nil && !onlyUnavailableTags(err) {
+			if errors.Is(err, ErrSourceChanged) || transientWatchObservationError(err) {
+				return false, ctx.Err()
+			}
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+func (w *Watcher) observe(source watchSource, withChange bool) (watchFileState, error) {
+	if w.beforeObserve != nil {
+		w.beforeObserve(source.ref)
+	}
+	if w.observeFile != nil {
+		return w.observeFile(source, withChange)
+	}
+	return source.observe(withChange)
+}
+
 func (w *Watcher) scanWithHints(ctx context.Context, root *watchRoot, hints watchScanHints) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -1418,6 +1525,9 @@ func (w *Watcher) scanDirectory(
 		}
 		return failure
 	}
+	if w.beforeReadDir != nil {
+		w.beforeReadDir(dir)
+	}
 	entries, readErr := f.ReadDir(-1)
 	closeErr := f.Close()
 	if readErr != nil || closeErr != nil {
@@ -1459,6 +1569,9 @@ func (w *Watcher) scanDirectory(
 				}
 			}
 			continue
+		}
+		if w.beforeEntryStat != nil {
+			w.beforeEntryStat(rel)
 		}
 		info, err := dir.Lstat(entry.Name())
 		if err != nil {
@@ -1628,14 +1741,7 @@ func (w *Watcher) scanDirectory(
 			}
 		}
 		source := watchSource{root: root, ref: rel}
-		if w.beforeObserve != nil {
-			w.beforeObserve(rel)
-		}
-		observe := source.observe
-		if w.observeFile != nil {
-			observe = func(withChange bool) (watchFileState, error) { return w.observeFile(source, withChange) }
-		}
-		state, err := observe(w.process == nil || !w.immediate)
+		state, err := w.observe(source, w.process == nil || !w.immediate)
 		if err != nil {
 			err = w.sourceDenied(err)
 			if inventory != nil {
@@ -1715,6 +1821,7 @@ func (w *Watcher) processObservation(ctx context.Context, source watchSource, st
 	}
 	if hints.matches(rel) && exists {
 		observation.processed = false
+		w.observations[rel] = observation
 	}
 	// A matching native change time vouches for the bytes between periodic scans.
 	if observation.digest != "" && (hints.matches(rel) || fingerprintChanged || (hints.Reconcile && fingerprint.change == 0)) {
@@ -1774,7 +1881,7 @@ func (w *Watcher) processObservation(ctx context.Context, source watchSource, st
 	}
 	if errors.Is(err, ErrSourceChanged) || errors.Is(err, ErrRetryLater) ||
 		transientWatchObservationError(err) {
-		if w.immediate {
+		if w.immediate || (source.guard != nil && !errors.Is(err, ErrRetryLater)) {
 			return err
 		}
 		if observation.digest == "" && observation.accepted == nil {
