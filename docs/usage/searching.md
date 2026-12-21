@@ -113,12 +113,20 @@ For example, `insur` finds `insurance-renewal.pdf`, and `invoices` finds
 remaining word and quoted phrase must match in the same name or text segment.
 Quoted phrases require adjacent words in order.
 
+Simple content search also finds whole unquoted terms of at least two Han,
+kana (including ー), Hangul, or Thai characters inside longer unspaced text.
+For example, `北京 photo` finds a passage containing `去年在北京拍的照片`
+and `photographs`. These terms match exact code points. Single characters,
+quoted phrases, advanced syntax, filenames, and photo searches retain their
+existing matching rules.
+
 Docbank does not interpret unquoted `AND`, `OR`, `NOT`, or parentheses as
 Boolean operators. Use balanced quotes to delimit phrases.
 
 Name matches appear before content-only matches. Within each group, Docbank
-ranks results with BM25, a text-relevance score, and then breaks ties
-consistently by name and ID. The `MATCH` column tells you which group produced
+ranks results by relevance and then breaks ties consistently by name and ID.
+For searches containing only unspaced terms, PostgreSQL orders content matches
+by name and ID; SQLite ranks them by pair frequency. The `MATCH` column tells you which group produced
 each result.
 
 ## What if I remember a misspelled filename or path?

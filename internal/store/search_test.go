@@ -31,7 +31,7 @@ func TestSearchContentHydrationCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	queryer := &searchHydrationCancelQuerier{metadataQuerier: s.db, cancel: cancel}
-	hits, err := leadingContentHits(ctx, queryer, "mercury", ftsQuery("mercury"), "", nil, 2)
+	hits, err := leadingContentHits(ctx, queryer, "mercury", contentTerms{match: ftsQuery("mercury")}, "", nil, 2)
 	require.ErrorIs(t, err, context.Canceled)
 	require.ErrorContains(t, err, "loading content hits")
 	require.Nil(t, hits)
@@ -2309,7 +2309,7 @@ func checkLexicalGenerationReadSnapshotCannotMixPublicationEpochs(t *testing.T, 
 		}}, s.LeasedLexicalGenerationRoots(), "the selected old generation remains externally rooted")
 
 		if s.postgresSchema != "" {
-			statement, err := postgresContentSearch("epoch", generation.ID, SearchOptions{})
+			statement, err := postgresContentSearch("epoch", generation.ID, SearchOptions{}, nil)
 			if err != nil {
 				return err
 			}
@@ -3731,7 +3731,7 @@ func TestSearchPageLeadingContentMatchesGrouped(t *testing.T) {
 			require.Len(t, grouped, 1)
 			require.Equal(t, "mercury.txt", grouped[0].Node.Name)
 			require.NoError(t, s.withLexicalGenerationRead(ctx, func(queryer metadataQuerier, generation LexicalGeneration) error {
-				cte, from, rank, args := contentSearchMatches(ftsQuery("mercury"), generation.ID, nil)
+				cte, from, rank, args := contentSearchMatches(contentTerms{match: ftsQuery("mercury")}, generation.ID, nil)
 				rows, err := queryer.QueryContext(ctx, `WITH `+cte+` SELECT `+nodeCols+` FROM `+from+` WHERE n.trashed_at IS NULL ORDER BY `+rank+`,n.name,n.id`, args...)
 				if err != nil {
 					return err
@@ -3772,5 +3772,59 @@ func TestSearchPageLeadingContentMatchesGrouped(t *testing.T) {
 			require.Equal(t, expected[:7], ids)
 			require.True(t, truncated)
 		})
+	}
+}
+
+func TestSplitUnspaced(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		terms, groups, ordinary []string
+		words                   []string
+	}{
+		{[]string{"photo", "北京", "alpha"}, []string{"(photo OR photos)", "北京*", "alpha*"}, []string{"(photo OR photos)", "alpha*"}, []string{"北京"}},
+		{[]string{"京都", "서울", "คำ", "カー"}, []string{"京都*", "서울*", "คำ*", "カー*"}, nil, []string{"京都", "서울", "คำ", "カー"}},
+		{[]string{"北", "北京2024", `"北京"`, "北京。京拍"}, []string{"北*", "北京2024*", `"北京"`, "北京。京拍*"}, []string{"北*", "北京2024*", `"北京"`, "北京。京拍*"}, nil},
+	} {
+		words, ordinary := splitUnspaced(tc.terms, tc.groups)
+		require.Equal(t, tc.words, words)
+		require.Equal(t, tc.ordinary, ordinary)
+	}
+}
+
+func TestReplaceUnspacedExtraction(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ctx := t.Context()
+	result := ExtractionResult{Extractor: "synthetic", ExtractorVersion: 1, Status: ExtractionOK, Text: "在北京"}
+	result.BlobHash = seedLegacyMigrationRow(t, s, "text.txt", "c7", result)
+	hits, _, err := s.SearchPage(ctx, "北京", 10)
+	require.NoError(t, err)
+	require.Len(t, hits, 1)
+	result.ExtractorVersion++
+	result.Text = "ordinary"
+	require.NoError(t, s.RecordExtraction(ctx, result))
+	var count int
+	require.NoError(t, s.db.QueryRowContext(ctx, `SELECT count(*) FROM content_pair_fts`).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestUnspacedContentRank(t *testing.T) {
+	t.Parallel()
+	s := newTestStore(t)
+	ctx := t.Context()
+	for _, row := range []struct{ name, hash, text string }{
+		{"a.txt", "f1", "在北京拍照片"},
+		{"z.txt", "f2", "北京北京北京"},
+	} {
+		seedLegacyMigrationRow(t, s, row.name, row.hash, ExtractionResult{
+			Extractor: "synthetic", ExtractorVersion: 1, Status: ExtractionOK, Text: row.text,
+		})
+	}
+	for _, opts := range []SearchOptions{{}, {MIMEType: "text/plain"}} {
+		hits, more, err := s.SearchPageWithOptions(ctx, "北京", 1, opts)
+		require.NoError(t, err)
+		require.Len(t, hits, 1)
+		assert.True(t, more)
+		assert.Equal(t, "z.txt", hits[0].Node.Name)
 	}
 }

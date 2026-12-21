@@ -1085,6 +1085,13 @@ func (s *Store) importMetadata(ctx context.Context, r io.Reader, beforeCommit fu
 		} else if _, err := tx.ExecContext(ctx, `INSERT INTO content_fts(rowid,blob_hash,extractor,text)
 			SELECT rowid,blob_hash,extractor,text FROM extracted_text WHERE status=$1 AND text IS NOT NULL`, ExtractionOK); err != nil {
 			return fmt.Errorf("restoring extracted-text search projection: %w", err)
+		} else if _, err := tx.ExecContext(ctx, `INSERT INTO content_pair_fts(rowid,pairs)
+			-- OFFSET prevents flattening, so the projection is computed once per row.
+			SELECT rowid,pairs FROM (
+				SELECT rowid,docbank_unspaced_pairs_v1(text) AS pairs FROM extracted_text
+				WHERE status=$1 AND text IS NOT NULL LIMIT -1 OFFSET 0
+			) WHERE pairs<>''`, ExtractionOK); err != nil {
+			return fmt.Errorf("restoring extracted-text search pairs: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, allocationQuery, header.NodeSequence); err != nil {
 			return fmt.Errorf("restoring node ID high-water mark: %w", err)
@@ -1127,7 +1134,7 @@ var metadataPristineStateTables = []string{
 	"derivative_pack_purge_pending", "document_people_generations", "document_people_heads",
 	"document_people_builds", "document_people", "package_preflights", "media_sources",
 	"media_source_versions", "media_occurrences", "media_input_artifacts", "media_operations",
-	"audit_baselines", "email_document_relations", "mailbox_chunks", "page_frames", "content_fts",
+	"audit_baselines", "email_document_relations", "mailbox_chunks", "page_frames", "content_fts", "content_pair_fts",
 	"export_plans",
 }
 

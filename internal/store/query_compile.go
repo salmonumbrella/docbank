@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"go.kenn.io/docbank/internal/query"
 )
@@ -410,13 +411,13 @@ func (c queryCompiler) compileExpressionLeaf(expression *query.ResolvedExpressio
 			for _, name := range names {
 				phrases = append(phrases, postgresLiteralQuery(name, false))
 			}
-			return postgresDocumentContentPredicate(joinCompiledFragments(phrases, ` || `)), nil
+			return postgresDocumentContentPredicate(joinCompiledFragments(phrases, ` || `), nil), nil
 		}
 		parts := make([]string, 0, len(names))
 		for _, name := range names {
 			parts = append(parts, quoteFTSOperand(name, false))
 		}
-		return compileDocumentContentPredicate(strings.Join(parts, ` OR `)), nil
+		return compileDocumentContentPredicate(contentTerms{match: strings.Join(parts, ` OR `)}), nil
 	case field == "tag":
 		if expression.Dependency == nil {
 			return compiledQueryFragment{}, errors.New("resolved tag operand lacks a dependency")
@@ -762,22 +763,40 @@ func (c queryCompiler) compileMediaFamilyFilter(values []string) compiledQueryFr
 }
 
 func (c queryCompiler) compileSimpleLexicalPredicate(text string) compiledQueryFragment {
-	if c.postgres && !c.photoDisplayMetadata {
-		words := strings.Fields(text)
-		if len(words) == 0 {
-			return trueCompiledFragment()
-		}
-		terms := make([]compiledQueryFragment, 0, len(words))
-		for _, word := range words {
-			terms = append(terms, postgresLiteralQuery(word, true))
-		}
-		return postgresDocumentLexicalPredicate(joinCompiledFragments(terms, ` && `), true)
-	}
-	fts := ftsQuery(text)
-	if fts == "" {
+	words := strings.Fields(text)
+	if len(words) == 0 {
 		return trueCompiledFragment()
 	}
-	return c.compileLexicalPredicate(fts, true)
+	if c.photoDisplayMetadata {
+		return c.compileLexicalPredicate(ftsQuery(text), true)
+	}
+	candidates := make([]string, len(words))
+	for i, word := range words {
+		candidates[i] = strings.TrimFunc(word, func(r rune) bool {
+			return !unicode.Is(unicode.Quotation_Mark, r) && (unicode.IsPunct(r) || unicode.IsSymbol(r) || unicode.IsSpace(r))
+		})
+	}
+	var pairs []string
+	ordinary := words
+	if !strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Quotation_Mark, r) }) {
+		pairs, ordinary = splitUnspaced(candidates, words)
+	}
+	if c.postgres {
+		full := postgresSimpleQuery(words)
+		if len(pairs) == 0 {
+			return postgresDocumentLexicalPredicate(full, true)
+		}
+		name := postgresDocumentLexicalPredicate(full, false)
+		body := postgresDocumentContentPredicate(postgresSimpleQuery(ordinary), pairs)
+		return joinCompiledFragments([]compiledQueryFragment{name, body}, ` OR `)
+	}
+	full := ftsQuery(text)
+	if len(pairs) == 0 {
+		return c.compileLexicalPredicate(full, true)
+	}
+	name := c.compileLexicalPredicate(full, false)
+	body := compileDocumentContentPredicate(contentTerms{match: ftsQuery(strings.Join(ordinary, " ")), words: pairs})
+	return joinCompiledFragments([]compiledQueryFragment{name, body}, ` OR `)
 }
 
 func (c queryCompiler) compileLexicalPredicate(fts string, includeContent bool) compiledQueryFragment {
@@ -790,7 +809,7 @@ func (c queryCompiler) compileLexicalPredicate(fts string, includeContent bool) 
 	if !includeContent {
 		return name
 	}
-	content := compileDocumentContentPredicate(fts)
+	content := compileDocumentContentPredicate(contentTerms{match: fts})
 	metadata := compiledQueryFragment{sql: `cv.rowid IN (SELECT v.rowid FROM photo_metadata_fts JOIN source_metadata_heads h ON h.generation_id=photo_metadata_fts.generation_id JOIN content_versions v ON v.blob_hash=h.source_sha256 WHERE photo_metadata_fts MATCH ?)`, args: []any{"text : (" + fts + ")"}}
 	parts := []compiledQueryFragment{name, content}
 	if c.photoDisplayMetadata {
@@ -799,29 +818,30 @@ func (c queryCompiler) compileLexicalPredicate(fts string, includeContent bool) 
 	return joinCompiledFragments(parts, ` OR `)
 }
 
-func compileDocumentContentPredicate(fts string) compiledQueryFragment {
+func compileDocumentContentPredicate(terms contentTerms) compiledQueryFragment {
+	legacy, retained := terms.sqliteMatch(false), terms.sqliteMatch(true)
 	marker := compiledGenerationArgument{}
 	return compiledQueryFragment{
 		sql: `(
 			(?='' AND cv.blob_hash IN (
-				SELECT content_fts.blob_hash FROM content_fts WHERE content_fts MATCH ?
+				SELECT content_fts.blob_hash FROM ` + legacy.from + ` WHERE ` + legacy.where + `
 			) AND EXISTS (SELECT 1 FROM text_searchable_versions tsv WHERE tsv.version_id=cv.version_id))
 			OR (?<>'' AND cv.version_id IN (
-				SELECT a.content_version_id FROM rendition_lexical_fts
+				SELECT a.content_version_id FROM ` + retained.from + `
 				JOIN rendition_attachments a ON a.build_id=rendition_lexical_fts.build_id
 				JOIN rendition_heads rh
 				  ON rh.content_version_id=a.content_version_id
 				 AND rh.profile_fingerprint=a.profile_fingerprint
 				 AND rh.attachment_id=a.attachment_id
 				WHERE (? IS NULL OR a.profile_fingerprint=?)
-				  AND rendition_lexical_fts MATCH ?
+				  AND ` + retained.where + `
 				  AND EXISTS (
 					SELECT 1 FROM rendition_lexical_generation_builds gb
 					WHERE gb.generation_id=? AND gb.build_id=rendition_lexical_fts.build_id
 				  )
 			))
 		)`,
-		args: []any{marker, fts, marker, compiledProfileArgument{}, compiledProfileArgument{}, fts, marker},
+		args: slices.Concat([]any{marker}, legacy.args, []any{marker, compiledProfileArgument{}, compiledProfileArgument{}}, retained.args, []any{marker}),
 	}
 }
 

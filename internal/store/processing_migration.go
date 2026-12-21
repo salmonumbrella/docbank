@@ -306,6 +306,9 @@ func (s *Store) migrateLegacyPlainTextTx(
 	// extracted_text remains portable and recoverable. Its FTS projection is
 	// deliberately empty after the new lexical head becomes authoritative.
 	if s.postgresSchema == "" {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM content_pair_fts`); err != nil {
+			return LegacyMigrationReport{}, fmt.Errorf("fencing legacy plain-text pairs: %w", err)
+		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM content_fts`); err != nil {
 			return LegacyMigrationReport{}, fmt.Errorf("fencing legacy plain-text search authority: %w", err)
 		}

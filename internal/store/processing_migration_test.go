@@ -250,7 +250,7 @@ func TestMigrateLegacyPlainTextRollsBackOneAtomicCutover(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
 	seedLegacyMigrationRow(t, s, "atomic.txt", "71", ExtractionResult{
-		Extractor: "plain-text", ExtractorVersion: 1, Status: ExtractionOK, Text: "atomic legacy text",
+		Extractor: "plain-text", ExtractorVersion: 1, Status: ExtractionOK, Text: "atomic legacy text 在北京",
 	})
 	_, err := s.db.ExecContext(t.Context(), `
 		CREATE TRIGGER reject_legacy_head BEFORE INSERT ON rendition_heads BEGIN
@@ -272,6 +272,10 @@ func TestMigrateLegacyPlainTextRollsBackOneAtomicCutover(t *testing.T) {
 	var legacyFTS int
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM content_fts`).Scan(&legacyFTS))
 	assert.Equal(t, 1, legacyFTS, "legacy serving remains intact when cutover aborts")
+	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM content_pair_fts`).Scan(&legacyFTS))
+	assert.Equal(t, 1, legacyFTS)
+	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM rendition_lexical_pair_fts`).Scan(&legacyFTS))
+	assert.Zero(t, legacyFTS)
 }
 
 // Mutation caught: completing a staged generation whose exact FTS projection
@@ -624,7 +628,7 @@ func TestLegacyMigrationRestartKeepsUnsuppressedVersionSharingPurgedBlob(t *test
 func TestLegacyMigrationPreservesSearchAcrossSegmentBoundary(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
-	text := "left-boundary " + strings.Repeat("x", legacyPlainTextSegmentRunes) +
+	text := "去年在北京 left-boundary " + strings.Repeat("x", legacyPlainTextSegmentRunes) +
 		" right-boundary"
 	hash := fakeHash("73")
 	_, err := s.CreateFile(
@@ -636,14 +640,17 @@ func TestLegacyMigrationPreservesSearchAcrossSegmentBoundary(t *testing.T) {
 		Status: ExtractionOK, Text: text,
 	}))
 
-	before, _, err := s.SearchPage(t.Context(), "left-boundary right-boundary", 20)
+	before, _, err := s.SearchPage(t.Context(), "北京 left-boundary right-boundary", 20)
 	require.NoError(t, err)
 	require.Len(t, before, 1, "legacy whole-row FTS proves the compatibility expectation")
 	_, err = s.MigrateLegacyPlainText(t.Context())
 	require.NoError(t, err)
-	after, _, err := s.SearchPage(t.Context(), "left-boundary right-boundary", 20)
+	after, _, err := s.SearchPage(t.Context(), "北京 left-boundary right-boundary", 20)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
+	var count int
+	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM content_pair_fts`).Scan(&count))
+	assert.Zero(t, count)
 }
 
 // Mutation caught: comparing raw legacy catalog segments with their coalesced

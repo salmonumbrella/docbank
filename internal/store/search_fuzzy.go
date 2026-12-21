@@ -37,8 +37,7 @@ func parseFuzzyQuery(raw string) (fuzzyQuery, error) {
 	if raw == "" {
 		return fuzzyQuery{}, ErrFuzzyQuery
 	}
-	_, _, phrase := prepareSearch(raw)
-	if phrase || len(raw) > 256 || !fuzzyASCII(raw) {
+	if prepareSearch(raw).phrase || len(raw) > 256 || !fuzzyASCII(raw) {
 		return fuzzyQuery{}, nil
 	}
 	q := fuzzyQuery{rooted: strings.HasPrefix(raw, "/")}
