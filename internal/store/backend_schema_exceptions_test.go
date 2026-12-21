@@ -3,6 +3,7 @@ package store
 // These exact exceptions describe the current boundary, not permission to omit
 // future objects. The comparison fails when an exception is stale or resolved.
 var sqliteOnlyBackendTables = map[string]string{
+	"photo_location_index":        "Stable SQLite R*Tree keys; PostgreSQL indexes the point expression directly",
 	"photo_timeline_pending":      "SQLite trigger intermediate; PostgreSQL recomputes directly in document_maintenance.go",
 	"photo_xmp_unsettled_pending": "SQLite trigger intermediate; PostgreSQL queues directly in document_maintenance.go",
 }

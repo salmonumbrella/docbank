@@ -26,6 +26,8 @@ type PhotoFlagRow struct {
 	Flag    string `json:"flag" enum:",pick,reject"`
 }
 
+const photoSortAddedTime = "added_time"
+
 // LookupPhotoFlags returns current display flags for live, visible assets in ID order.
 func (s *Store) LookupPhotoFlags(ctx context.Context, assetIDs []string) ([]PhotoFlagRow, error) {
 	for _, id := range assetIDs {
@@ -196,7 +198,7 @@ func (s *Store) ListPhotoAssets(
 		if len(request.assetIDs) > 0 {
 			// Selected exports seek asset IDs before sorting their small result.
 			from = photoJoins(photoBrowseDisplayFrom, postgres)
-			if sortField == "added_time" {
+			if sortField == photoSortAddedTime {
 				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
 			}
 		}
@@ -245,7 +247,7 @@ func (s *Store) ListPhotoAssets(
 			scope.match.sql = `a.asset_id=xq.asset_id AND (` + scope.match.sql + `)`
 			scope.queue = ` CROSS JOIN photo_xmp_unsettled xq`
 			from = displayFrom
-			if sortField == "added_time" {
+			if sortField == photoSortAddedTime {
 				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
 			}
 		}
@@ -311,6 +313,20 @@ func (s *Store) ListPhotoAssets(
 				}
 			}
 		}
+		// Burst probes use their own FROM. Keep the spatial driver local
+		// to count, page, missing-key and session-edge statements.
+		stackScope := scope
+		if seek := compiled.locationSeek; seek.from != "" && scope.queue == "" && len(request.assetIDs) == 0 {
+			countFrom = seek.from
+			displayFrom = countFrom + `
+ LEFT JOIN source_metadata_generations mg ON mg.generation_id=h.generation_id
+ LEFT JOIN photo_timeline pl ON pl.file_id=f.file_id`
+			from = displayFrom
+			if sortField == photoSortAddedTime {
+				from += photoJoins(` CROSS JOIN photo_set_members sm ON sm.asset_id=a.asset_id`, postgres)
+			}
+			scope.match = joinCompiledFragments([]compiledQueryFragment{seek.filter, scope.match}, ` AND `)
+		}
 		counted := false
 		for _, facet := range page.Facets {
 			if facet.Available && reflect.DeepEqual(compiled.Query.Filters, queryWithoutSnapshotFacet(compiled.Query, facet.Dimension).Filters) {
@@ -339,7 +355,7 @@ func (s *Store) ListPhotoAssets(
 		// Stored-key sorts count here; relevance ranking counts the matches it ranks.
 		if boundary == nil && !counted && ok {
 			countScope := scope
-			if len(request.assetIDs) == 0 && searchMatch == nil {
+			if len(request.assetIDs) == 0 && searchMatch == nil && compiled.locationSeek.from == "" {
 				countCompiled, err := (queryCompiler{photoDisplayMetadata: true, photoMetadataSet: true, photoHidden: request.Hidden}).compile(ctx, request.Query, queryResolver{q: q, postgres: postgres})
 				if err != nil {
 					return err
@@ -422,13 +438,13 @@ func (s *Store) ListPhotoAssets(
 				order := key + ` ` + primary + `,a.asset_id ASC`
 				where := key + `>''`
 				var args []any
-				if sortField == "added_time" {
+				if sortField == photoSortAddedTime {
 					where = `sm.set_id=? AND ` + where
 					args = append(args, compiled.Query.Filters.SetIDs[0])
 				}
 				if missing {
 					pageFrom = displayFrom
-					if sortField == "added_time" {
+					if sortField == photoSortAddedTime {
 						continue
 					}
 					key = photoBrowseMissingKeyForBackend(sortField, postgres)
@@ -548,7 +564,7 @@ func (s *Store) ListPhotoAssets(
 			}
 		}
 		if stackSort {
-			err = s.listPhotoStackPage(ctx, q, scope, settings.BurstGapSeconds, primary == "DESC", request.PageSize, boundary, identity, readRaw, &page, request.SourceMetadataFingerprint, jump, sessionEdge)
+			err = s.listPhotoStackPage(ctx, q, stackScope, settings.BurstGapSeconds, primary == "DESC", request.PageSize, boundary, identity, readRaw, &page, request.SourceMetadataFingerprint, jump, sessionEdge)
 		} else {
 			page.Items, err = readRaw(boundary, request.PageSize+1)
 			if len(page.Items) > request.PageSize {
@@ -660,7 +676,7 @@ func photoIndexHint(index string, postgres bool) string {
 
 func photoBrowseOrderForBackend(field string, postgres bool) (from, key string, ok bool) {
 	switch field {
-	case "added_time":
+	case photoSortAddedTime:
 		from = `photo_set_members sm CROSS JOIN photo_assets a ON a.asset_id=sm.asset_id ` + strings.TrimPrefix(photoBrowseDisplayFrom, `photo_assets a`)
 		key = "sm.added_at"
 	case "capture_time":
@@ -704,7 +720,7 @@ func photoBrowseOrderForBackend(field string, postgres bool) (from, key string, 
 }
 
 func validatePhotoQuerySort(value query.Query) error {
-	if value.Sort.Field == "added_time" && len(value.Filters.SetIDs) != 1 {
+	if value.Sort.Field == photoSortAddedTime && len(value.Filters.SetIDs) != 1 {
 		return fmt.Errorf("%w: added_time requires exactly one filters.set_ids album", ErrInvalidPhotoQuery)
 	}
 	return nil

@@ -402,6 +402,9 @@ CREATE INDEX photo_technical_metadata_iso
 CREATE INDEX photo_technical_metadata_location
     ON {{schema}}.photo_technical_metadata(latitude, longitude);
 
+CREATE INDEX photo_technical_metadata_point
+    ON {{schema}}.photo_technical_metadata USING gist (point(longitude, latitude));
+
 CREATE INDEX node_tags_tag_node ON {{schema}}.node_tags(tag_id, node_id);
 
 CREATE INDEX node_supersessions_predecessor

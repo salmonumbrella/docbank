@@ -396,7 +396,9 @@ func TestPhotoTechnicalMetadataRecipeChangeReprojectsOnOpen(t *testing.T) {
 	gained, err := s.CreateFile(ctx, s.RootID(), "gained.jpg", fakeHash("b3"), 1, "image/jpeg")
 	require.NoError(t, err)
 	gainedGeneration, err := s.PublishSourceMetadata(ctx, gained.BlobHash, fakeHash("e3"), photoCanonical(t,
-		photoMetadataField("image.exif.camera_model", "image.exif", "Model", photoString("Gained"))))
+		photoMetadataField("image.exif.camera_model", "image.exif", "Model", photoString("Gained")),
+		photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString("1")),
+		photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString("2"))))
 	require.NoError(t, err)
 	// Simulate rows from an older recipe: one stale row and one generation it left without a row.
 	_, err = s.db.ExecContext(ctx, `UPDATE photo_technical_metadata SET camera_model='Stale', body_serial_number=NULL,
@@ -420,6 +422,7 @@ func TestPhotoTechnicalMetadataRecipeChangeReprojectsOnOpen(t *testing.T) {
 			require.Equal(t, new("Body-001"), projection.Fields.BodySerialNumber)
 		}
 	}
+	requirePhotoLocations(t, reopened, 1)
 	current, err := photoTechnicalRecipeCurrent(ctx, reopened.db)
 	require.NoError(t, err)
 	assert.True(t, current)
@@ -563,6 +566,19 @@ func TestPhotoTechnicalMetadataMembershipIndependence(t *testing.T) {
 	assert.Equal(t, "Replacement", *replacementProjection.Fields.CameraModel)
 }
 
+func requirePhotoLocations(t *testing.T, s *Store, want int) {
+	t.Helper()
+	var located, keys, boxes, linked int
+	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT
+ (SELECT COUNT(*) FROM photo_technical_metadata WHERE latitude IS NOT NULL AND longitude IS NOT NULL),
+ (SELECT COUNT(*) FROM photo_location_index),
+ (SELECT COUNT(*) FROM photo_location_rtree),
+ (SELECT COUNT(*) FROM photo_location_rtree r`+photoLocationJoin+`
+ WHERE r.min_latitude<=p.latitude AND r.max_latitude>=p.latitude
+ AND r.min_longitude<=p.longitude AND r.max_longitude>=p.longitude)`).Scan(&located, &keys, &boxes, &linked))
+	require.Equal(t, []int{want, want, want, want}, []int{located, keys, boxes, linked})
+}
+
 func TestPhotoTechnicalMetadataGenerationCascade(t *testing.T) {
 	t.Parallel()
 	s := newTestStore(t)
@@ -571,9 +587,12 @@ func TestPhotoTechnicalMetadataGenerationCascade(t *testing.T) {
 	require.NoError(t, err)
 	canonical := photoCanonical(t,
 		photoMetadataField("image.exif.camera_model", "image.exif", "Model", photoString("DeletedCamera")),
+		photoMetadataField("image.exif.gps_latitude", "image.exif", "GPSLatitude", photoString("1")),
+		photoMetadataField("image.exif.gps_longitude", "image.exif", "GPSLongitude", photoString("2")),
 	)
 	generation, err := s.PublishSourceMetadata(ctx, node.BlobHash, fakeHash("fb"), canonical)
 	require.NoError(t, err)
+	requirePhotoLocations(t, s, 1)
 	_, err = s.db.ExecContext(ctx, `DELETE FROM source_metadata_heads WHERE source_sha256=?`, node.BlobHash)
 	require.NoError(t, err)
 	_, err = s.db.ExecContext(ctx, `DELETE FROM source_metadata_generations WHERE generation_id=?`, generation.GenerationID)
@@ -582,6 +601,7 @@ func TestPhotoTechnicalMetadataGenerationCascade(t *testing.T) {
 	require.NoError(t, s.db.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM photo_technical_metadata WHERE generation_id=?`, generation.GenerationID).Scan(&projections))
 	assert.Zero(t, projections)
+	requirePhotoLocations(t, s, 0)
 	require.NoError(t, s.db.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM photo_metadata_fts WHERE generation_id=?`, generation.GenerationID).Scan(&projections))
 	require.Zero(t, projections)
 }
@@ -675,11 +695,12 @@ func TestPhotoTechnicalMetadataRestoreRebuildsFromSourceMetadata(t *testing.T) {
 	require.NoError(t, err)
 	var exported bytes.Buffer
 	require.NoError(t, source.ExportMetadata(ctx, &exported))
-	for _, derivedType := range []string{"photo_technical_metadata", "photo_technical_metadata_state"} {
+	for _, derivedType := range []string{"photo_technical_metadata", "photo_technical_metadata_state", "photo_location_index", "photo_location_rtree"} {
 		assert.NotContains(t, exported.String(), `"type":"`+derivedType+`"`)
 	}
 	target := newTestStore(t)
 	require.NoError(t, target.ImportMetadata(ctx, bytes.NewReader(exported.Bytes())))
+	requirePhotoLocations(t, target, 1)
 	projection, err := target.ContentVersionPhotoMetadata(ctx, node.CurrentVersionID)
 	require.NoError(t, err)
 	assert.Equal(t, "Roundtrip", *projection.Fields.CameraModel)

@@ -74,19 +74,18 @@ func (c queryCompiler) compilePhotoMetadataPredicate(headsFirst bool, predicate 
 			metadata = `source_metadata_heads h
  CROSS JOIN photo_technical_metadata p ON p.generation_id=h.generation_id`
 		}
-		// Like xmp, match assets once, then expand them to their members.
-		return compiledQueryFragment{sql: `n.id IN (WITH m AS MATERIALIZED (
- SELECT asset.asset_id FROM ` + photoJoins(metadata+`
- CROSS JOIN content_versions v ON v.blob_hash=h.source_sha256
- CROSS JOIN nodes dn ON dn.id=v.node_id AND dn.current_version_id=v.version_id
- CROSS JOIN photo_files display ON display.node_id=dn.id
- CROSS JOIN photo_assets asset ON asset.asset_id=display.asset_id AND asset.display_file_id=display.file_id
- WHERE `+predicate+`)
- SELECT member.node_id FROM m CROSS JOIN photo_files member ON member.asset_id=m.asset_id)`, c.postgres), args: args}
+		return photoMetadataMembers(photoJoins(metadata+photoMetadataDisplay, c.postgres), compiledQueryFragment{sql: predicate, args: args}, c.postgres)
 	}
 	return c.compilePhotoVersionPredicate(func(alias string) string {
 		return `EXISTS (SELECT 1 FROM source_metadata_heads h JOIN photo_technical_metadata p ON p.generation_id=h.generation_id WHERE h.source_sha256=` + alias + `.blob_hash AND ` + predicate + `)`
 	}, args...)
+}
+
+// Match display files once, then expand their assets to all members.
+func photoMetadataMembers(from string, filter compiledQueryFragment, postgres bool) compiledQueryFragment {
+	return compiledQueryFragment{sql: `n.id IN (WITH m AS MATERIALIZED (
+ SELECT a.asset_id FROM ` + from + ` WHERE ` + filter.sql + `)
+ SELECT member.node_id FROM m ` + photoJoins(`CROSS JOIN photo_files member ON member.asset_id=m.asset_id)`, postgres), args: filter.args}
 }
 
 type photoMetadataDensityError struct{ error }
@@ -220,15 +219,12 @@ func (c queryCompiler) compilePhotoScalarPredicate(field, value string) (compile
 }
 
 func (c queryCompiler) compilePhotoGPSPredicate(bounds query.GPSBounds) compiledQueryFragment {
-	south, _ := strconv.ParseFloat(bounds.South, 64)
-	west, _ := strconv.ParseFloat(bounds.West, 64)
-	north, _ := strconv.ParseFloat(bounds.North, 64)
-	east, _ := strconv.ParseFloat(bounds.East, 64)
+	b := parsePhotoBounds(bounds)
 	operator := ` AND `
-	if west > east {
+	if b.west > b.east {
 		operator = ` OR `
 	}
-	return c.compilePhotoMetadataPredicate(false, `p.latitude>=? AND p.latitude<=? AND (p.longitude>=?`+operator+`p.longitude<=?)`, south, north, west, east)
+	return c.compilePhotoMetadataPredicate(false, `p.latitude>=? AND p.latitude<=? AND (p.longitude>=?`+operator+`p.longitude<=?)`, b.south, b.north, b.west, b.east)
 }
 
 func (c queryCompiler) compilePhotoFilters(filters query.Filters, start, end int) (compiledQueryFragment, error) {
@@ -296,13 +292,20 @@ func (c queryCompiler) compilePhotoFilters(filters query.Filters, start, end int
 			parts = append(parts, part)
 		}
 	}
-	if filters.GPSBounds != nil {
-		b := filters.GPSBounds
-		part, err := c.compileScalarPredicate("gps", strings.Join([]string{b.South, b.West, b.North, b.East}, ","), start, end)
-		if err != nil {
-			return compiledQueryFragment{}, err
+	if bounds := filters.GPSBounds; bounds != nil {
+		if c.locationSeek != nil {
+			seek, err := c.locationSeek(bounds)
+			if err != nil {
+				return compiledQueryFragment{}, err
+			}
+			if seek.from != "" {
+				parts = append(parts, photoMetadataMembers(seek.from, seek.filter, c.postgres))
+				// Recheck just these candidates instead of building a second
+				// set from the entire latitude range.
+				c.photoMetadataSet = false
+			}
 		}
-		parts = append(parts, part)
+		parts = append(parts, c.compilePhotoGPSPredicate(*bounds))
 	}
 	return joinCompiledFragments(parts, ` AND `), nil
 }

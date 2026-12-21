@@ -66,6 +66,7 @@ type CompiledQuery struct {
 	safePeople        bool
 	safeDates         bool
 	captureSeek       bool
+	locationSeek      photoLocationSeek
 	eventState        DocumentEventState
 }
 
@@ -90,6 +91,7 @@ type queryCompiler struct {
 	photoDisplayNode     bool
 	photoMetadataDensity func(string) (bool, error)
 	captureSeek          bool
+	locationSeek         func(*query.GPSBounds) (photoLocationSeek, error)
 	pdfOnly              bool
 	photoHidden          bool
 	safePeople           bool
@@ -136,6 +138,18 @@ func (c queryCompiler) compile(
 			}
 		}
 	}
+	var location photoLocationSeek
+	if r, ok := resolver.(queryResolver); ok && c.photoDisplayMetadata {
+		c.locationSeek = func(bounds *query.GPSBounds) (photoLocationSeek, error) {
+			seek, err := r.photoLocationSeek(ctx, parsePhotoBounds(*bounds))
+			// Only a top-level filter is required of every asset. A saved
+			// query may occur under OR or NOT.
+			if bounds == resolved.Query.Filters.GPSBounds {
+				location = seek
+			}
+			return seek, err
+		}
+	}
 	predicate, err := c.compileResolvedQuery(resolved)
 	if err != nil {
 		return CompiledQuery{}, err
@@ -154,6 +168,7 @@ func (c queryCompiler) compile(
 		safePeople:        c.safePeople,
 		safeDates:         c.safeDates,
 		captureSeek:       c.captureSeek,
+		locationSeek:      location,
 	}
 	compiled.roleMatches, err = c.collectRoleMatches(resolved)
 	if err != nil {
