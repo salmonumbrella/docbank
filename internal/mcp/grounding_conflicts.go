@@ -7,7 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/rivo/uniseg"
+	"go.kenn.io/docbank/internal/sentenceboundary"
 )
 
 type GroundingComparedFigure struct {
@@ -34,11 +34,7 @@ type Source struct {
 	Start, End int
 }
 
-var (
-	paragraphBreak       = regexp.MustCompile("(?m)\\n[ \\t\\r]*\\n|^[ \\t]*(?:`{3,}|~{3,})[ \\t\\r]*(?:\\n|$)")
-	trailingAbbreviation = regexp.MustCompile(`(?:^|[^\p{L}])\p{Lu}\p{L}{0,3}\.$`)
-	hardWrap             = strings.NewReplacer("\n", " ", "\r", " ")
-)
+var trailingAbbreviation = regexp.MustCompile(`(?:^|[^\p{L}])\p{Lu}\p{L}{0,3}\.$`)
 
 // CompareGrounding returns disagreements only between complete, unambiguous sentences
 // with the same words around a supported figure. Passage references start at 1.
@@ -119,21 +115,11 @@ func sourceSentences(source Source) []string {
 	if source.Start < 0 || source.End <= source.Start || source.End > len(source.Text) {
 		return sentences
 	}
-	start := 0
-	breaks := paragraphBreak.FindAllStringIndex(source.Text, -1)
-	breaks = append(breaks, []int{len(source.Text), len(source.Text)})
-	for _, boundary := range breaks {
-		text := hardWrap.Replace(source.Text[start:boundary[0]])
-		offset, state := start, -1
-		for text != "" {
-			var sentence string
-			sentence, text, state = uniseg.FirstSentenceInString(text, state)
-			if offset < source.End && offset+len(sentence) > source.Start {
-				sentences = append(sentences, sentence)
-			}
-			offset += len(sentence)
+	normalized := sentenceboundary.Normalize(source.Text)
+	for _, span := range sentenceboundary.Spans(source.Text) {
+		if span.Start < source.End && span.End > source.Start {
+			sentences = append(sentences, normalized[span.Start:span.End])
 		}
-		start = boundary[1]
 	}
 	return sentences
 }

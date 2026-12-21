@@ -511,6 +511,22 @@ content, then recounts the complete rendered input against the provider limits.
 Overlap is measured in emitted tokens, and every input keeps its heading path
 and the source span it came from.
 
+With the [optional sentence formatter](configuration.md#embedding-workers-and-credentials),
+generation 3 keeps the plain passage in `Content`, its source span and search
+excerpts. Only the embedding input includes the adjacent parts of sentences
+cut by the passage. A single line break can continue a sentence. Blank lines,
+bare code fences and unit boundaries stop the expansion. The sentence formatter
+does not add heading context to the embedding input.
+
+Docbank reserves one sixteenth of `MaxTokens` (rounded down) on each side
+in both the content and provider token budgets. With Nomic's 1,024-rune limit,
+the 17-rune document prefix leaves 879 runes for the passage and up to 64 on
+each side. This reservation also shortens passages when no context is needed;
+it bounds worst-case indexing cost instead of adapting the passage budget per cut.
+Long sentences may still be incomplete. Docbank recounts the
+expanded text and the full provider input. If either exceeds its limits, or
+the passage was truncated, Docbank embeds the plain passage.
+
 Generation limits can reject a build, and they cannot change its output or
 enter the fingerprints. All other policy values enter the generation's policy
 fingerprint. If you declare `AttachmentContextSnapshot`, it also binds the
@@ -551,7 +567,19 @@ usage evidence remain unavailable, skipped rerank calls add no usage or pricing
 basis, and cost totals use only observations from stages that ran. Keep raw as
 the default until measured results justify a different recipe.
 
-To run the live comparison, set `COHERE_API_KEY` and `TYPESAFE_API_KEY`, then
+To compare chunk policies offline, run `go test -tags fts5 ./scripts/rerank-eval
+-run '^TestSyntheticChunkPolicyComparison$' -count=1 -v`. The fixture ranks
+individual passages by cosine similarity for six queries about sentences cut by
+either policy and three whole-sentence controls. A passage is relevant when its
+plain source span overlaps non-whitespace text in the target sentence. It
+reports passage-level hit@1, mean reciprocal rank and total rendered rune counts.
+Hashed words exercise the comparison only. Model quality remains unmeasured.
+
+For the same comparison with a local OpenAI-compatible Nomic service, set
+`CHUNK_EVAL_LIVE=1` and `CHUNK_EVAL_ORIGIN` to its loopback origin (for example,
+`http://127.0.0.1:8080`) and select `^TestLiveChunkPolicyComparison$` instead.
+
+To run the live reranker comparison, set `COHERE_API_KEY` and `TYPESAFE_API_KEY`, then
 run `RERANK_EVAL_LIVE=1 go test -tags fts5 ./scripts/rerank-eval -run
 '^TestLiveRerankComparison$' -count=1 -v` from the repository root. Ordinary
 tests compile the live adapter setup and check pricing inputs without making

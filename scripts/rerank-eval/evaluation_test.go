@@ -183,7 +183,12 @@ type corpusJudgment struct {
 
 func loadCorpus(t *testing.T) embeddingeval.Corpus {
 	t.Helper()
-	data, err := os.ReadFile(filepath.Join("testdata", "corpus.json"))
+	return loadComparisonCorpus(t, "corpus.json")
+}
+
+func loadComparisonCorpus(t *testing.T, name string) embeddingeval.Corpus {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("testdata", name))
 	require.NoError(t, err)
 	var source comparisonCorpus
 	require.NoError(t, json.Unmarshal(data, &source))
