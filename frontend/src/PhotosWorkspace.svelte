@@ -41,7 +41,6 @@
   import ImageIcon from "@lucide/svelte/icons/image";
   import { activeFilterCount, isFilterSet } from "./photoSearch.js";
   import {
-    mapPhotoLimit,
     maxComparePhotos,
     capturedNewest,
     datedPhotoFacets,
@@ -786,12 +785,7 @@
     const id = current.asset_id;
     const index = ordered.findIndex((item) => item.asset_id === id);
     if (index < 0) return;
-    if (
-      photos.cursor &&
-      (!mapMode || photos.items.length < mapPhotoLimit) &&
-      direction === 1 &&
-      index === ordered.length - 1
-    ) {
+    if (photos.cursor && direction === 1 && index === ordered.length - 1) {
       const moved = await photos.moveGroup([id], direction, preserve);
       if (controller.signal.aborted || photoID !== id) return;
       if (moved.status === "moved") onphotochange(moved.ids[0]!, "step");
@@ -1187,11 +1181,6 @@
           <span>{photos.total.toLocaleString()} located photo{photos.total === 1 ? "" : "s"}</span>
         </div>{/if}
       {@render searchStatus()}
-      {#if photos.mapCapped}<p class="photo-search-limit" role="status">
-          Showing the {photos.query.sort?.field === "relevance" ? "best" : "newest"}
-          {photos.items.length.toLocaleString()} of {photos.total.toLocaleString()}
-          located photos. Narrow your search to see the rest.
-        </p>{/if}
       <div class="map-tabs">
         <Button
           size="sm"
@@ -1205,10 +1194,7 @@
       </div>
     {/if}
     {#if mapMode && photos.blocking}<div class="photo-loading" role="status">
-        <Spinner size={14} />Loading located photos: {photos.items.length.toLocaleString()} of {Math.min(
-          photos.total,
-          mapPhotoLimit,
-        ).toLocaleString()}
+        <Spinner size={14} />Loading located photos: {photos.items.length.toLocaleString()} of {photos.total.toLocaleString()}
       </div>{/if}
     {#if mapMode && photos.error}
       <div class="photo-error" role="alert">
@@ -1788,9 +1774,11 @@
               items={photos.items as PhotoMapRow[]}
               appendedFrom={photos.appendedFrom}
               {tiles}
+              {cache}
               session={photos.session}
               onauthfailure={photos.onauthfailure}
               view={photos.mapView}
+              loading={photos.loading}
               onopen={(id, element) => open(id, element)}
               onvisible={(rows) => {
                 visible = rows;
@@ -1828,7 +1816,7 @@
       {photos}
       {cache}
       items={fromGrid ? ordered : []}
-      canLoadMore={fromGrid && (!mapMode || photos.items.length < mapPhotoLimit) && !!photos.cursor}
+      canLoadMore={fromGrid && !!photos.cursor}
       onmove={move}
       onchoose={(id) => editor.canChangeTarget() && onphotochange(id, "step")}
       onclose={() => {

@@ -4,6 +4,7 @@ import { vi } from "vite-plus/test";
 import { fireEvent } from "@testing-library/svelte";
 import * as snapshots from "./snapshots.js";
 import type {
+  PhotoMapCompactRow,
   PhotoMapRow,
   PhotoAlbumSummary,
   PhotoPreparedTarget,
@@ -254,6 +255,33 @@ export function mapPhoto(id: number): PhotoMapRow {
     longitude: 12,
     previews: { grid: previews.grid },
   };
+}
+
+/** The compact wire form of Map rows, which Photos decodes back into rows. */
+export function compactMapRows(rows: PhotoMapRow[]): PhotoMapCompactRow[] {
+  return rows.map((row) => {
+    const grid = row.previews.grid;
+    return {
+      asset_id: row.asset_id,
+      display_file_id: row.display_file_id,
+      revision: row.revision,
+      name: row.name,
+      latitude: row.latitude,
+      longitude: row.longitude,
+      capture_time: row.capture_time ?? undefined,
+      file_modified_time: row.file_modified_time ?? undefined,
+      width_px: row.width_px ?? undefined,
+      height_px: row.height_px ?? undefined,
+      rotation: row.rotation || undefined,
+      ...(grid.state === "ready"
+        ? {
+            grid_generation_id: grid.generation_id,
+            grid_width: grid.width,
+            grid_height: grid.height,
+          }
+        : { grid_state: grid.state }),
+    } as PhotoMapCompactRow;
+  });
 }
 
 // photoSelectionLastModified is a fixed last-modified time (ms since epoch)

@@ -2251,7 +2251,7 @@ trashed, excluded, and deleted assets).
 `POST /photos/assets/query` runs
 [photo asset browsing](../usage/photos.md#browse-photo-assets-over-http). It
 accepts strict `query`, optional `coverage`, `page_size` from 1 through 250
-(default 50, or up to 1,000 with `projection: "map"`; larger pages fail
+(default 50, or up to 1,000 with `projection: "map"` or `"map_compact"`; larger pages fail
 validation), `facets`, `jump_month`, `cursor`, `snapshot_id`, `stacks`, and `hidden` (default
 false; true lists only hidden assets and validates the unlock on every
 request). It returns one item per eligible matching asset, the full `total`,
@@ -2391,6 +2391,18 @@ rotation, coordinates, and the grid preview state/generation/dimensions;
 `items` is empty, and `map_items` is omitted when empty. It uses the same
 query, total, and cursor contract; omit the projection for viewer metadata and
 fit/large previews.
+
+Optional `projection: "map_compact"` returns the same assets, order, total, and
+paging as `"map"` in `map_compact_items`, which the bundled web app uses to load
+every located photo. Each row always carries asset ID, display file ID,
+revision, name, and coordinates. Capture time, file modified time, dimensions,
+and `rotation` appear only when set. A ready grid preview sends just
+`grid_generation_id` with `grid_width` and `grid_height`, and any other grid
+sends `grid_state`. Rows carry no preview URL, SHA-256, size, or media type.
+Coordinates are null for a
+browser session whose map tiles are off, as with `"map"`. A snapshot cursor
+belongs to the projection that opened it, so reusing it with another projection
+fails with `invalid_cursor`.
 
 Browse rows include current-display camera make/model, lens make/model, ISO,
 aperture, exposure time/bias, focal length, orientation, `rotation` (0, 90,

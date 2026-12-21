@@ -157,7 +157,7 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
     const initialRefresh = page.waitForResponse(
       (response) =>
         response.url().endsWith("/photos/assets/query") &&
-        response.request().postDataJSON()?.projection === "map" &&
+        response.request().postDataJSON()?.projection === "map_compact" &&
         listings > Math.max(1, listingsAtConnection),
     );
     await page.goto(enabledURL.href);
@@ -166,6 +166,11 @@ test("photo map privacy, clusters, marker return and mobile grid", async ({ page
     await expect(page.getByText("14 located photos", { exact: true })).toBeVisible();
     expect(libraryReads).toBe(beforeMap);
     await expect(page.locator(".photo-map-cluster").first()).toBeVisible();
+    // A cluster shows one of its photos, with its count beside it.
+    await expect(
+      page.locator(".photo-map-cluster-cover .photo-map-cover img").first(),
+    ).toBeVisible();
+    await expect(page.locator(".photo-map-cluster-cover .photo-map-count").first()).toBeVisible();
     expect(mapChunks).toBe(1);
     await expect(
       page.getByText(`${providerHost} receives Docbank's IP address and viewed map areas.`, {

@@ -794,6 +794,12 @@ func TestOpenAPIPhotoBrowseContract(t *testing.T) {
 	require.Equal(t, "readPhotoPreview", doc.Paths["/api/v1/photos/assets/{asset_id}/previews/{generation_id}"].Get.OperationID)
 	schemas := doc.Components.Schemas.Map()
 	require.True(t, schemas["PhotoBrowseRow"].Properties["capture_time"].Nullable)
+	require.ElementsMatch(t, []any{"map", "map_compact"}, schemas["PhotoBrowseRequest"].Properties["projection"].Enum)
+	require.Equal(t, "#/components/schemas/PhotoMapCompactRow", schemas["PhotoBrowsePage"].Properties["map_compact_items"].Items.Ref)
+	compact := schemas["PhotoMapCompactRow"]
+	require.ElementsMatch(t, []string{"asset_id", "display_file_id", "revision", "name", "latitude", "longitude"}, compact.Required)
+	require.True(t, compact.Properties["latitude"].Nullable)
+	require.True(t, compact.Properties["longitude"].Nullable)
 	pageSize := schemas["PhotoBrowseRequest"].Properties["page_size"]
 	require.InDelta(t, float64(store.MaxPhotoMapPageSize), *pageSize.Maximum, 0)
 	require.ElementsMatch(t, []any{"missing", "ready", "unsupported", "failed"}, schemas["PhotoPreviewSlot"].Properties["state"].Enum)

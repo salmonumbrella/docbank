@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { cleanup, render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
-import { mapPhoto } from "./photo-test-fixtures.js";
+import { compactMapRows, mapPhoto } from "./photo-test-fixtures.js";
 const mocks = vi.hoisted(() => {
   const frames = new Map<number, () => void>();
   let serial = 0;
@@ -12,12 +12,15 @@ const mocks = vi.hoisted(() => {
     }),
     cancelAnimFrame: vi.fn((id: number) => frames.delete(id)),
   };
-  const bounds = { latitude: 2 };
+  // The view's northern edge. Photos at or south of it are in view.
+  const bounds = { latitude: 1.5 };
   const map = {
     fitBounds: vi.fn(),
-    project: vi.fn((position: number[]) => ({ lat: position[0], lng: position[1] })),
-    getPixelBounds: vi.fn(() => ({
-      contains: (position: { lat: number }) => position.lat < bounds.latitude,
+    getBounds: vi.fn(() => ({
+      getSouth: () => -90,
+      getNorth: () => bounds.latitude,
+      getWest: () => -180,
+      getEast: () => 180,
     })),
     getZoom: () => 0,
     getCenter: () => ({ lat: 10, lng: 20 }),
@@ -36,8 +39,10 @@ const mocks = vi.hoisted(() => {
     on: vi.fn(),
     addTo: vi.fn(),
     getVisibleParent: vi.fn(),
+    refreshClusters: vi.fn(),
+    options: undefined as undefined | Record<string, unknown>,
   };
-  const marker = vi.fn((coordinates: number[]) => ({
+  const marker = vi.fn((coordinates: number[], options?: Record<string, unknown>) => ({
     getLatLng: () => ({
       lat: coordinates[0],
       lng: coordinates[1],
@@ -46,7 +51,7 @@ const mocks = vi.hoisted(() => {
     setLatLng: vi.fn((value: number[]) => {
       coordinates = value;
     }),
-    options: { title: "Photo " + coordinates[0] + ".jpg" },
+    options: { title: "Photo " + coordinates[0] + ".jpg", ...options },
     getElement: () => undefined,
     on: vi.fn(),
   }));
@@ -85,8 +90,11 @@ vi.mock("leaflet", () => ({
     map: mocks.makeMap,
     marker: mocks.marker,
     TileLayer: { extend: mocks.extend },
-    markerClusterGroup: () => mocks.cluster,
-    divIcon: vi.fn(),
+    markerClusterGroup: (options: Record<string, unknown>) => {
+      mocks.cluster.options = options;
+      return mocks.cluster;
+    },
+    divIcon: vi.fn((options: unknown) => options),
   },
 }));
 vi.mock("leaflet.markercluster", () => ({}));
@@ -100,7 +108,9 @@ afterEach(() => {
   mocks.frames.clear();
   vi.clearAllMocks();
   vi.restoreAllMocks();
-  mocks.bounds.latitude = 2;
+  mocks.cluster.addLayers.mockReset();
+  mocks.cluster.refreshClusters.mockReset();
+  mocks.bounds.latitude = 1.5;
   vi.unstubAllGlobals();
 });
 function frame() {
@@ -113,6 +123,7 @@ function setup(
   items: PhotoMapRow[] = [{ ...mapPhoto(1), latitude: 1, longitude: 1 }],
   onauthfailure?: (cause: unknown) => void,
   tiles: Partial<{ host: string; attribution: string; provider: string }> = {},
+  extra: { loading?: boolean } = {},
 ) {
   vi.stubGlobal(
     "ResizeObserver",
@@ -133,11 +144,14 @@ function setup(
       provider: "custom",
       ...tiles,
     },
+    cache: {
+      get: vi.fn(() => Promise.resolve(new Blob(["jpeg"]))),
+    } as unknown as PhotoPreviewCache,
     onopen: vi.fn(),
     onvisible: vi.fn(),
     onauthfailure,
   };
-  return { props, view: render(PhotoMap, props) };
+  return { props, view: render(PhotoMap, { ...props, ...extra }) };
 }
 it("renders located rows and cancels pending batches on replacement and disposal", async () => {
   const first = { ...mapPhoto(1), latitude: 1, longitude: 1 },
@@ -186,7 +200,7 @@ it("renders located rows and cancels pending batches on replacement and disposal
 it("recomputes visible rows when the map moves", () => {
   const second = { ...mapPhoto(2), latitude: 2, longitude: 2 };
   const { props } = setup([second]);
-  mocks.bounds.latitude = 3;
+  mocks.bounds.latitude = 2.5;
   const moved = mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1];
   moved();
   expect(props.onvisible).toHaveBeenLastCalledWith([second]);
@@ -212,6 +226,7 @@ it("restores and reports the map view", () => {
       provider: "custom",
     },
     view: { lat: 5, lng: 6, zoom: 7 },
+    cache: { get: vi.fn() } as unknown as PhotoPreviewCache,
     onopen: vi.fn(),
     onvisible: vi.fn(),
     onview,
@@ -296,8 +311,8 @@ function tileFlow(fetcher: ReturnType<typeof vi.fn>) {
   const onauthfailure = vi.fn();
   setup(undefined, onauthfailure);
   vi.stubGlobal("fetch", fetcher);
-  const created = vi.fn((_blob: Blob) => "blob:tile");
-  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: created, revokeObjectURL: vi.fn() }));
+  const created = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:tile");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   const layer = { getTileUrl: () => "/api/daemon/web-map-tiles/2/1/1" };
   const make = (done = vi.fn()) => ({
     done,
@@ -417,26 +432,24 @@ it("shows one provider notice when tiles fail repeatedly", async () => {
 
 it("scans only appended rows and recomputes replacements", async () => {
   const first = mapPhoto(1),
-    second = mapPhoto(2),
+    second = { ...mapPhoto(2), latitude: -2 },
     third = mapPhoto(3);
   const { props, view } = setup([first]);
   frame();
   const marker = mocks.marker.mock.results[0]!.value;
   const position = vi.spyOn(marker, "getLatLng");
-  mocks.map.project.mockClear();
+  // The first row is now out of view, but only appended rows are scanned again.
+  mocks.bounds.latitude = -1;
   const appended = [first, second];
   await view.rerender({ items: appended, appendedFrom: props.items });
-  expect(mocks.map.project).toHaveBeenCalledTimes(1);
   expect(position).not.toHaveBeenCalled();
   frame();
   expect(mocks.marker).toHaveBeenCalledTimes(2);
   expect(props.onvisible).toHaveBeenLastCalledWith([first, second]);
-  mocks.map.project.mockClear();
   const replacement = { ...first, latitude: 3 };
   await view.rerender({ items: [replacement, third, second], appendedFrom: undefined });
-  expect(mocks.map.project).toHaveBeenCalledTimes(3);
   expect(position).toHaveBeenCalledOnce();
-  expect(props.onvisible).toHaveBeenLastCalledWith([third, second]);
+  expect(props.onvisible).toHaveBeenLastCalledWith([second]);
 });
 
 it("keeps unfinished marker batches when another page appends", async () => {
@@ -476,7 +489,11 @@ it.each(["append", "hide", "trash"])(
       return body.cursor
         ? new Promise<Response>((resolve) => (finish = resolve))
         : Promise.resolve(
-            Response.json({ map_items: [first, second], total: 3, next_cursor: "page-two" }),
+            Response.json({
+              map_compact_items: compactMapRows([first, second]),
+              total: 3,
+              next_cursor: "page-two",
+            }),
           );
     });
     vi.stubGlobal("fetch", fetcher);
@@ -502,13 +519,11 @@ it.each(["append", "hide", "trash"])(
     expect(screen.getByText("Loading located photos: 2 of 3")).toBeTruthy();
     expect(photos.loading).toBe(true);
     expect(finish).toBeTypeOf("function");
-    mocks.map.project.mockClear();
     if (action === "append") {
-      finish(Response.json({ map_items: [third], total: 3 }));
+      finish(Response.json({ map_compact_items: compactMapRows([third]), total: 3 }));
       await loading;
       await screen.findByRole("button", { name: "Open Photo 3.jpg" });
       expect(screen.getByText("3 photos", { exact: true })).toBeTruthy();
-      expect(mocks.map.project).toHaveBeenCalledTimes(1);
     } else {
       if (action === "hide") await photos.setHidden(first.asset_id);
       else {
@@ -520,8 +535,7 @@ it.each(["append", "hide", "trash"])(
       );
       expect(screen.getByRole("button", { name: "Open Photo 2.jpg" })).toBeTruthy();
       expect(screen.getByText("1 photo", { exact: true })).toBeTruthy();
-      expect(mocks.map.project).toHaveBeenCalledTimes(1);
-      finish(Response.json({ map_items: [third], total: 3 }));
+      finish(Response.json({ map_compact_items: compactMapRows([third]), total: 3 }));
       await loading;
       expect(photos.items.map((row) => row.asset_id)).toEqual([second.asset_id]);
     }
@@ -554,4 +568,258 @@ it("updates visible rows when a reloaded interior row moves out of and into view
   const inside = { ...outside, latitude: 0 };
   await view.rerender({ items: [inside, second] });
   expect(props.onvisible).toHaveBeenLastCalledWith([inside]);
+});
+
+type Icon = { className: string; html: string; iconSize: number[] };
+const iconOf = () => mocks.cluster.options!.iconCreateFunction as (group: unknown) => Icon;
+const child = (assetId: string, generation: string, rank: number) => ({
+  options: { assetId, generation, rank, rotation: 0 },
+});
+const group = (children: ReturnType<typeof child>[], count = children.length) => ({
+  getChildCount: () => count,
+  getAllChildMarkers: () => children,
+});
+
+it("covers a cluster with its first ready photo in Map order, recomputed on every build", () => {
+  setup([]);
+  const create = iconOf();
+  const cover = create(
+    group([child("late", "g2", 5), child("first", "g1", 1), child("none", "", 0)]),
+  );
+  expect(cover).toMatchObject({ iconSize: [52, 52] });
+  expect(cover.className).toBe("photo-map-cluster photo-map-cluster-cover");
+  expect(cover.html).toContain('data-cover-asset="first" data-cover-generation="g1"');
+  expect(cover.html).toContain('<span class="photo-map-count">3</span>');
+  // The same number of children with other members has another cover: nothing is cached.
+  const moved = create(group([child("none", "", 0), child("other", "g9", 3), child("x", "g8", 4)]));
+  expect(moved.html).toContain('data-cover-asset="other"');
+  expect(create(group([child("a", "", 0), child("b", "", 1)]))).toEqual({
+    className: "photo-map-cluster",
+    html: "2",
+    iconSize: [36, 36],
+  });
+  expect(create(group([child("a", "g", 0)], 1234)).html).toContain(">1.2K<");
+});
+
+/** A cluster whose child walks can be counted. */
+function crowd(ready = true) {
+  const children = [child("none", "", 0), child("first", ready ? "g1" : "", 1)];
+  return { ...group(children, children.length), getAllChildMarkers: vi.fn(() => children) };
+}
+const located = (count: number) =>
+  Array.from({ length: count }, (_, index) => ({
+    ...mapPhoto(index + 1),
+    latitude: index % 80,
+    longitude: index % 170,
+  }));
+
+it.each(["loading ends first", "batches end first"])(
+  "walks a huge cluster's children once after loading, not per batch (%s)",
+  async (order) => {
+    const huge = crowd();
+    const icons: Icon[] = [];
+    mocks.cluster.addLayers.mockImplementation(() => icons.push(iconOf()(huge)));
+    mocks.cluster.refreshClusters.mockImplementation(() => icons.push(iconOf()(huge)));
+    const { view } = setup(located(200), undefined, {}, { loading: true });
+    while (mocks.frames.size) frame();
+    // A later page appends while the owner still loads.
+    await view.rerender({ items: located(401) });
+    while (mocks.cluster.addLayers.mock.calls.length < 2) frame();
+    const lastBatch = () => {
+      while (mocks.cluster.addLayers.mock.calls.length < 3) frame();
+      while (mocks.frames.size) frame();
+    };
+    if (order === "loading ends first") {
+      await view.rerender({ loading: false });
+      expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+      lastBatch();
+    } else {
+      lastBatch();
+      expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+      await view.rerender({ loading: false });
+    }
+    expect(mocks.cluster.addLayers).toHaveBeenCalledTimes(3);
+    expect(icons).toHaveLength(4);
+    expect(icons.slice(0, 3).every((icon) => icon.html === "2")).toBe(true);
+    expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+    expect(huge.getAllChildMarkers).toHaveBeenCalledOnce();
+    expect(icons[3]!.html).toContain('data-cover-asset="first"');
+  },
+);
+
+it("keeps a cluster's built cover while loading unless its marker is replaced", async () => {
+  const ready = (row: PhotoMapRow) => ({
+    ...row,
+    previews: { grid: { state: "ready" as const, generation_id: "g" + row.asset_id } },
+  });
+  const rows = located(10).map((row, index) => (index === 3 ? ready(row) : row));
+  const { view } = setup(rows);
+  frame();
+  const markers = () => mocks.marker.mock.results.map(({ value }) => value);
+  const crowded = { ...group(markers(), 10), getAllChildMarkers: vi.fn(() => markers()) };
+  expect(iconOf()(crowded).html).toContain(`data-cover-asset="${rows[3]!.asset_id}"`);
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // While a load runs, the same cluster keeps its cover without another walk.
+  await view.rerender({ loading: true });
+  expect(iconOf()(crowded).html).toContain(`data-cover-asset="${rows[3]!.asset_id}"`);
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // A replaced marker is never kept: the cluster shows its count until the load ends.
+  await view.rerender({ items: [...rows.slice(0, 3), { ...rows[3]!, name: "Renamed.jpg" }] });
+  while (mocks.frames.size) frame();
+  expect(iconOf()(crowded).html).toBe("10");
+  expect(crowded.getAllChildMarkers).toHaveBeenCalledOnce();
+  // A load that ends by abort or failure leaves rows as they are and still refreshes once.
+  await view.rerender({ loading: false });
+  expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+});
+
+function coverElement(view: ReturnType<typeof setup>["view"], asset: string, generation: string) {
+  const element = document.createElement("span");
+  Object.assign(element.dataset, {
+    coverAsset: asset,
+    coverGeneration: generation,
+  });
+  element.dataset.coverRotation = "90";
+  view.container.querySelector(".photo-map")!.append(element);
+  return element;
+}
+
+it("loads thumbnails only for markers on the page, and releases them as they leave", async () => {
+  vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:cover");
+  const revoked = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const { props, view } = setup([]);
+  const get = props.cache.get as ReturnType<typeof vi.fn>;
+  const moved = mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1];
+  const sweep = () => {
+    moved();
+    frame();
+  };
+  const element = coverElement(view, "asset-1", "g1");
+  sweep();
+  await waitFor(() => expect(element.querySelector("img")?.getAttribute("src")).toBe("blob:cover"));
+  expect(get).toHaveBeenCalledWith("asset-1", "g1", expect.anything(), false, undefined);
+  expect(element.classList.contains("photo-map-covered")).toBe(true);
+  expect(element.querySelector("img")!.style.transform).toBe("rotate(90deg)");
+  sweep();
+  expect(get).toHaveBeenCalledTimes(1);
+  element.dataset.coverGeneration = "g2";
+  sweep();
+  expect(revoked).toHaveBeenCalledTimes(1);
+  expect(element.classList.contains("photo-map-covered")).toBe(false);
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(element.querySelector("img")).not.toBeNull());
+  element.remove();
+  sweep();
+  expect(revoked).toHaveBeenCalledTimes(2);
+  const other = coverElement(view, "asset-2", "g3");
+  sweep();
+  await waitFor(() => expect(other.querySelector("img")).not.toBeNull());
+  view.unmount();
+  expect(revoked).toHaveBeenCalledTimes(3);
+});
+
+it("keeps the numbered circle or dot when a thumbnail cannot load", async () => {
+  const { props, view } = setup([]);
+  (props.cache.get as ReturnType<typeof vi.fn>).mockRejectedValue(new Error("gone"));
+  const element = coverElement(view, "asset-1", "g1");
+  mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1]();
+  frame();
+  await waitFor(() => expect(props.cache.get).toHaveBeenCalled());
+  await tick();
+  expect(element.querySelector("img")).toBeNull();
+  expect(element.classList.contains("photo-map-covered")).toBe(false);
+});
+
+it("refreshes cluster covers when a replacement changes a preview", async () => {
+  const first = mapPhoto(1),
+    second = mapPhoto(2);
+  const { view } = setup([first, second]);
+  frame();
+  expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+  const ready = {
+    ...first,
+    previews: { grid: { state: "ready" as const, generation_id: "new" } },
+  };
+  mocks.cluster.removeLayers.mockClear();
+  await view.rerender({ items: [ready, second] });
+  frame();
+  expect(mocks.cluster.removeLayers.mock.calls.at(-1)![0]).toHaveLength(1);
+  expect(mocks.marker).toHaveBeenLastCalledWith(
+    [0, 12],
+    expect.objectContaining({ generation: "new", rank: 0 }),
+  );
+});
+
+it("keeps cluster icons when rows shift together and refreshes only when kept rows swap", async () => {
+  const [first, second, third] = [mapPhoto(1), mapPhoto(2), mapPhoto(3)];
+  const { view } = setup([first, second]);
+  frame();
+  // An import at the top, then a trash in the middle, move later rows without reordering them.
+  await view.rerender({ items: [third, first, second] });
+  frame();
+  await view.rerender({ items: [third, second] });
+  expect(mocks.cluster.refreshClusters).not.toHaveBeenCalled();
+  await view.rerender({ items: [second, third] });
+  expect(mocks.cluster.refreshClusters).toHaveBeenCalledOnce();
+});
+
+it("gives markers one icon and one set of handlers", () => {
+  const rows = Array.from({ length: 3 }, (_, index) => ({
+    ...mapPhoto(index + 1),
+    latitude: (index % 170) - 85,
+    longitude: (index % 360) - 180,
+  }));
+  setup(rows);
+  while (mocks.frames.size) frame();
+  expect(mocks.marker).toHaveBeenCalledTimes(3);
+  expect(new Set(mocks.marker.mock.calls.map(([, options]) => options!.icon)).size).toBe(1);
+  const handlers = new Map<string, Set<unknown>>();
+  for (const { value } of mocks.marker.mock.results)
+    for (const [name, handler] of value.on.mock.calls)
+      handlers.set(name, (handlers.get(name) ?? new Set()).add(handler));
+  expect([...handlers.keys()].sort()).toEqual(["add", "click", "keypress"]);
+  expect([...handlers.values()].map((set) => set.size)).toEqual([1, 1, 1]);
+});
+
+it("opens a photo from its marker's own options", () => {
+  const { props } = setup([
+    { ...mapPhoto(1), previews: { grid: { state: "ready", generation_id: "g1" } } },
+  ]);
+  frame();
+  const marker = mocks.marker.mock.results[0]!.value;
+  const element = document.createElement("div");
+  marker.getElement = () => element;
+  const event = {
+    target: marker,
+    originalEvent: { key: " ", preventDefault: vi.fn() },
+  };
+  const handler = (name: string) => marker.on.mock.calls.find(([n]: string[]) => n === name)[1];
+  handler("keypress")(event);
+  handler("click")(event);
+  expect(props.onopen).toHaveBeenCalledTimes(2);
+  expect(props.onopen).toHaveBeenCalledWith("photo-1", element);
+  handler("add")(event);
+  expect(element.dataset.mapAsset).toBe("photo-1");
+  expect(element.dataset.coverAsset).toBe("photo-1");
+  handler("keypress")({
+    ...event,
+    originalEvent: { key: "a", preventDefault: vi.fn() },
+  });
+  expect(props.onopen).toHaveBeenCalledTimes(2);
+});
+
+it("returns the in-view rows in list order, counting polar photos at the map's edge", () => {
+  const rows = [
+    { ...mapPhoto(1), latitude: 90 },
+    { ...mapPhoto(2), latitude: 0 },
+    { ...mapPhoto(3), latitude: -2 },
+    { ...mapPhoto(4), latitude: null, longitude: null },
+  ];
+  const { props } = setup(rows);
+  mocks.bounds.latitude = 89;
+  mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1]();
+  expect(props.onvisible).toHaveBeenLastCalledWith(rows.slice(0, 3));
+  mocks.bounds.latitude = 80;
+  mocks.map.on.mock.calls.find(([name]) => name === "moveend")![1]();
+  expect(props.onvisible).toHaveBeenLastCalledWith(rows.slice(1, 3));
 });
