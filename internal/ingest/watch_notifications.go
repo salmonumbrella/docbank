@@ -38,10 +38,11 @@ func (h watchScanHints) matches(ref string) bool {
 }
 
 type watchHintAccumulator struct {
-	root      string
-	maxHints  int
-	dirty     map[string]struct{}
-	reconcile bool
+	root       string
+	maxHints   int
+	dirty      map[string]struct{}
+	reconcile  bool
+	structural bool
 }
 
 func (a *watchHintAccumulator) hintLimit() int {
@@ -85,8 +86,8 @@ func (a *watchHintAccumulator) requestReconcile() {
 }
 
 func (a *watchHintAccumulator) Drain() watchScanHints {
-	hints := watchScanHints{Dirty: a.dirty, Reconcile: a.reconcile}
-	a.dirty, a.reconcile = nil, false
+	hints := watchScanHints{Dirty: a.dirty, Reconcile: a.reconcile || a.structural}
+	a.dirty, a.reconcile, a.structural = nil, false, false
 	return hints
 }
 
@@ -206,6 +207,11 @@ func (n *watchNotifications) collect() {
 				continue
 			}
 			n.mu.Lock()
+			// Keep dirty names for same-stamp saves in a mixed batch, but
+			// only a batch of writes can skip the rename inventory.
+			if event.Op&(fsnotify.Create|fsnotify.Rename|fsnotify.Remove) != 0 {
+				n.hints.structural = true
+			}
 			n.hints.Add(event.Name)
 			n.mu.Unlock()
 			select {

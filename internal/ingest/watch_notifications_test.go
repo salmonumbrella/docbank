@@ -902,3 +902,186 @@ func TestWatchNotificationDroppedDirectoryRecyclesKqueueBackend(t *testing.T) {
 	}
 	require.True(t, n.Drain().matches("after/new.txt"))
 }
+
+func TestPromptWatchKnownEditLimitsTraversal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ing := newTestIngester(t)
+		files := map[string]string{"nested/edit.txt": "first"}
+		for i := range 64 {
+			files[fmt.Sprintf("other-%d/file.txt", i)] = "original"
+		}
+		source, err := filepath.EvalSymlinks(writeTree(t, files))
+		require.NoError(t, err)
+		requireRenameEvidence(t, filepath.Join(source, "nested", "edit.txt"))
+		w, err := NewWatcher(ing, t.TempDir(), config.WatchConfig{
+			Name: "notes", Source: source, Destination: "/archive", CaptureOnChange: true,
+			SettleTime: config.Duration(time.Second), ScanInterval: config.Duration(time.Hour),
+		}, runTestMutation, slog.New(slog.DiscardHandler))
+		require.NoError(t, err)
+		// Count the discovery work separately from subscription refreshes
+		// and the confined reads that ingest the admitted file.
+		entryStats := 0
+		w.beforeEntryStat = func(string) { entryStats++ }
+		reads := map[string]int{}
+		w.beforeReadDir = func(dir *os.Root) { reads[dir.Name()]++ }
+		backend := newFakeWatchBackend()
+		w.newNotifications = func(root string, _ exclusions) (watchNotificationSource, error) {
+			return newWatchNotificationsWithBackend(root, backend), nil
+		}
+		stats := 0
+		w.observeFile = func(source watchSource, change bool) (watchFileState, error) {
+			stats++
+			return source.observe(change)
+		}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 1)
+		go func() { done <- w.Run(ctx) }()
+		defer func() { cancel(); require.ErrorIs(t, <-done, context.Canceled) }()
+		synctest.Wait()
+		require.Len(t, backend.added, len(files)+1)
+		require.Len(t, reads, len(files)+1)
+		require.Equal(t, 2*len(files), entryStats)
+		require.Equal(t, len(files), stats)
+		versions := func(ref string, want int) int64 {
+			t.Helper()
+			node, err := ing.Store.NodeByPath(ctx, "/archive/"+ref)
+			require.NoError(t, err)
+			_, count, err := ing.Store.ContentVersions(ctx, node.ID, 10, 0)
+			require.NoError(t, err)
+			require.Equal(t, want, count)
+			return node.ID
+		}
+		edit := filepath.Join(source, "nested", "edit.txt")
+		other := filepath.Join(source, "other-0", "file.txt")
+		id := versions("nested/edit.txt", 1)
+		info, err := os.Stat(edit)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(other, []byte("missed save"), 0600))
+		require.NoError(t, os.WriteFile(edit, []byte("again"), 0600))
+		require.NoError(t, os.Chtimes(edit, info.ModTime(), info.ModTime()))
+		clear(reads)
+		backend.added, stats, entryStats = nil, 0, 0
+		backend.events <- fsnotify.Event{Name: edit, Op: fsnotify.Write}
+		synctest.Wait()
+		require.Empty(t, backend.added)
+		// Preflight, content open and final path recheck each verify
+		// spelling only in the root and the edited file's parent.
+		require.Equal(t, map[string]int{source: 3, filepath.Dir(edit): 3}, reads)
+		require.Zero(t, entryStats)
+		require.Equal(t, 1, stats)
+		require.Empty(t, backend.removed)
+		require.Len(t, w.observations, len(files))
+		versions("nested/edit.txt", 2)
+		versions("other-0/file.txt", 1)
+
+		time.Sleep(time.Hour)
+		synctest.Wait()
+		versions("other-0/file.txt", 2)
+		require.NoError(t, os.WriteFile(other, []byte("overflow save"), 0600))
+		backend.errs <- fsnotify.ErrEventOverflow
+		synctest.Wait()
+		versions("other-0/file.txt", 3)
+
+		moved := filepath.Join(source, "moved.txt")
+		require.NoError(t, os.Rename(edit, moved))
+		backend.events <- fsnotify.Event{Name: edit, Op: fsnotify.Rename}
+		synctest.Wait()
+		require.NotNil(t, w.observations["moved.txt"].accepted)
+		require.Equal(t, id, w.observations["moved.txt"].accepted.nodeID)
+		if err := os.Symlink(other, edit); err == nil {
+			require.NoError(t, os.Remove(moved))
+			require.NoError(t, os.Rename(edit, moved))
+			backend.events <- fsnotify.Event{Name: moved, Op: fsnotify.Write}
+			synctest.Wait()
+			versions("nested/edit.txt", 2)
+			require.NotContains(t, w.observations, "moved.txt")
+		}
+
+		// A write hint can race a rename after preflight, while the
+		// mutation gate is waiting. Reconcile before another tick.
+		renamed := filepath.Join(source, "renamed.txt")
+		w.mutate = func(_ context.Context, fn func() error) error {
+			w.mutate = runTestMutation
+			if err := os.Rename(other, renamed); err != nil {
+				return err
+			}
+			return fn()
+		}
+		backend.events <- fsnotify.Event{Name: other, Op: fsnotify.Write}
+		synctest.Wait()
+		require.Contains(t, w.observations, "renamed.txt")
+		require.NotContains(t, w.observations, "other-0/file.txt")
+
+		require.NoError(t, os.WriteFile(renamed, []byte("missed before failure"), 0600))
+		backend.errs <- errors.New("subscription failed")
+		synctest.Wait()
+		versions("other-0/file.txt", 4)
+	})
+}
+
+func TestPromptWatchStaleHintExcludedCaseRename(t *testing.T) {
+	for _, tc := range []struct{ old, renamed, ref string }{
+		{"notes/a.md", "notes/A.md", "notes/A.md"},
+		{"notes", "Notes", "Notes/a.md"},
+	} {
+		t.Run(tc.renamed, func(t *testing.T) {
+			ing := newTestIngester(t)
+			source := writeTree(t, map[string]string{"notes/a.md": "first"})
+			requireRenameEvidence(t, filepath.Join(source, "notes", "a.md"))
+			w, err := NewWatcher(ing, t.TempDir(), config.WatchConfig{
+				Name: "notes", Source: source, Destination: "/archive", CaptureOnChange: true,
+				Exclude: []string{tc.renamed}, SettleTime: config.Duration(time.Second), ScanInterval: config.Duration(time.Hour),
+			}, runTestMutation, slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			root := openWatcherRoot(t, w)
+			require.NoError(t, w.scan(t.Context(), root))
+			require.NoError(t, os.Rename(filepath.Join(source, tc.old), filepath.Join(source, tc.renamed)))
+			require.NoError(t, os.WriteFile(filepath.Join(source, tc.ref), []byte("excluded"), 0600))
+			hints := watchScanHints{Dirty: map[string]struct{}{"notes/a.md": {}}}
+			handled, err := w.scanKnownEdits(t.Context(), root, hints)
+			require.NoError(t, err)
+			require.False(t, handled)
+			requireScanComplete(t, checkedScan(w.scanWithHints(t.Context(), root, hints)))
+			node, err := ing.Store.NodeByPath(t.Context(), "/archive/notes/a.md")
+			require.NoError(t, err)
+			_, total, err := ing.Store.ContentVersions(t.Context(), node.ID, 10, 0)
+			require.NoError(t, err)
+			require.Equal(t, 1, total)
+		})
+	}
+}
+
+func TestPromptWatchWideBatchBoundsDirectoryReads(t *testing.T) {
+	files := make(map[string]string)
+	for i := range 64 {
+		files[fmt.Sprintf("file-%d.txt", i)] = "first"
+	}
+	source := writeTree(t, files)
+	requireRenameEvidence(t, filepath.Join(source, "file-0.txt"))
+	w, err := NewWatcher(newTestIngester(t), t.TempDir(), config.WatchConfig{
+		Name: "notes", Source: source, Destination: "/archive", CaptureOnChange: true,
+		SettleTime: config.Duration(time.Second), ScanInterval: config.Duration(time.Hour),
+	}, runTestMutation, slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	root := openWatcherRoot(t, w)
+	require.NoError(t, w.scan(t.Context(), root))
+	hints := watchScanHints{Dirty: make(map[string]struct{})}
+	for ref := range files {
+		require.NoError(t, os.WriteFile(filepath.Join(source, ref), []byte("second"), 0600))
+		hints.Dirty[ref] = struct{}{}
+	}
+
+	reads, mutations := 0, 0
+	w.beforeReadDir = func(*os.Root) { reads++ }
+	w.mutate = func(_ context.Context, fn func() error) error {
+		mutations++
+		return fn()
+	}
+	handled, err := w.scanKnownEdits(t.Context(), root, hints)
+	require.NoError(t, err)
+	require.LessOrEqual(t, reads, 3, "a wide batch should cost at most one edit's spelling checks before fallback")
+	require.False(t, handled)
+	require.Zero(t, mutations, "the full scan owns the entire batch")
+	requireScanComplete(t, checkedScan(w.scanWithHints(t.Context(), root, hints)))
+	require.Equal(t, len(files), mutations)
+}
