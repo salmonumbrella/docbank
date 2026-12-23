@@ -1178,6 +1178,7 @@ func writeDaemonASRConfig(root string, cfg config.Config) error {
 		"retrieval_profiles":  cfg.RetrievalProfiles,
 		"processing_profiles": cfg.ProcessingProfiles,
 		"watch":               watches,
+		"processing_folder":   cfg.ProcessingFolders,
 	}); err != nil {
 		return fmt.Errorf("encoding daemon configuration: %w", err)
 	}

@@ -417,6 +417,17 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 			}
 		}
 	}
+	// Config checks folder paths lexically; node names follow the store's rule.
+	for _, folder := range cfg.ProcessingFolders {
+		if _, ok := processingProfiles[folder.Profile]; !ok {
+			return nil, fmt.Errorf("processing folder %q profile %q has no executable runtime", folder.Path, folder.Profile)
+		}
+		for segment := range strings.SplitSeq(strings.TrimPrefix(folder.Path, "/"), "/") {
+			if _, err := store.NormalizeName(segment); err != nil {
+				return nil, fmt.Errorf("processing folder %q: %w", folder.Path, err)
+			}
+		}
+	}
 	pdfName, pdfProfile, err := processing.NewPDFTextProfile()
 	if err != nil {
 		return nil, fmt.Errorf("configuring PDF text profile: %w", err)
@@ -579,6 +590,21 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 	for _, name := range selectedProfiles {
 		lanes = append(lanes, &processing.LocalTextSetup{Service: processingService, Selected: name, ActivityBegin: tracker.Begin, ActivityEnd: tracker.End})
 	}
+	// A vault-wide lane for the same profile already covers every folder.
+	var folderLanes []*processing.LocalTextSetup
+	for _, folder := range cfg.ProcessingFolders {
+		name := folder.Profile
+		if name == choice.Profile || slices.Contains(selectedProfiles, name) {
+			logger.Warn("processing folder profile is selected for the whole vault, so the folder limit does not apply", "folder", folder.Path, "profile", name)
+			continue
+		}
+		if slices.ContainsFunc(folderLanes, func(lane *processing.LocalTextSetup) bool { return lane.Selected == name }) {
+			continue
+		}
+		lane := processingService.FolderProcessing(name, cfg.ProcessingFolders)
+		lane.ActivityBegin, lane.ActivityEnd = tracker.Begin, tracker.End
+		folderLanes = append(folderLanes, lane)
+	}
 	pdfText := &processing.PDFTextRunner{Service: processingService}
 	if err := pdfText.Initialize(sigCtx); err != nil {
 		return nil, fmt.Errorf("initializing automatic PDF text: %w", err)
@@ -712,7 +738,7 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 			if processingService.PendingEmbeddingRetries() {
 				return true, nil
 			}
-			for _, lane := range lanes {
+			for _, lane := range slices.Concat(lanes, folderLanes) {
 				pending, err := lane.Pending(ctx)
 				if pending || err != nil {
 					return pending, err
@@ -929,6 +955,13 @@ func initializeDaemonVault(p daemonVaultParams) (_ *daemonVault, retErr error) {
 			if err := jobSupervisor.StartWorker("embed:watch:"+name, func(ctx context.Context) error { return setup.Backfill(ctx, logger) }); err != nil {
 				return nil, err
 			}
+		}
+	}
+	for _, lane := range folderLanes {
+		if err := jobSupervisor.StartWorker("process:folder:"+lane.Selected, func(ctx context.Context) error {
+			return lane.Backfill(ctx, logger)
+		}); err != nil {
+			return nil, err
 		}
 	}
 

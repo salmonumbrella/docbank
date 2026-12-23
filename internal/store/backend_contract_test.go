@@ -2284,6 +2284,10 @@ var backendSuites = []backendSuite{
 			t.Helper()
 			checkLocalTextEmbeddingHeads(t, newPostgresQueryStore)
 		}},
+		{"MissingFolderProcessingTargets", func(t *testing.T) { t.Helper(); checkMissingFolderProcessingTargets(t, newTestStore) }, func(t *testing.T) {
+			t.Helper()
+			checkMissingFolderProcessingTargets(t, newPostgresQueryStore)
+		}},
 		{"EmbeddingWriteRevision", func(t *testing.T) { t.Helper(); checkEmbeddingWriteRevision(t, newTestStore) }, func(t *testing.T) { t.Helper(); checkEmbeddingWriteRevision(t, newPostgresQueryStore) }},
 		{"EmbeddingAttachmentPurgeLeavesDirectBindingPublishable", func(t *testing.T) {
 			t.Helper()
